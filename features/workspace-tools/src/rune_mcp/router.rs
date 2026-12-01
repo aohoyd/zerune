@@ -66,6 +66,10 @@ fn route(
     let fk: FolderKey = (server.endpoint_key(), folder_key(&clean_dir(&call.directory)));
     if !hub.is_connection_active(&fk) {
         call.respond(McpResult::error(SESSION_NOT_OPEN_ERROR));
+        return;
+    }
+    if let Some(reason) = super::ext_local::refusal(&hub, server, &call.name) {
+        call.respond(McpResult::error(reason));
         return ControlFlow::Continue(());
     }
     // Hard enforcement at execution time (not merely hiding from `tools/list`): refuse `browser_*`
