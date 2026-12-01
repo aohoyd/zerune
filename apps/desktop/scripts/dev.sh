@@ -42,7 +42,9 @@ start=$SECONDS
 bin="$ROOT/target/$PROFILE/opencode-desktop"
 ( cd "$ROOT" && cargo build -p opencode-desktop ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"} ) || { say "build failed"; exit 1; }
 test -x "$bin" || { say "no binary at $bin after build"; exit 1; }
-sha=$(shasum "$bin" | cut -d" " -f1)
+agent_target="$ROOT/apps/agent-engine/target"
+cargo build --locked --manifest-path "$ROOT/apps/agent-engine/Cargo.toml" --target-dir "$agent_target" || exit 1
+sha=$(shasum "$bin" "$agent_target/debug/opencode-agent-engine" | shasum | cut -d" " -f1)
 if [ "$(cat "$STAMP" 2>/dev/null)" = "$sha" ] && [ -n "$(pids)" ]; then
   say "binary unchanged, not relaunching ($((SECONDS - start))s)"
   exit 0

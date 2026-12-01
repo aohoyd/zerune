@@ -240,6 +240,8 @@ impl RuneMcpHost for App {
         }
         // The host's own tools answer before any plugin's, woken or not.
         let call = crate::plugin_host::native::app_control::call(self, call, tx)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let call = crate::session::agents::delegation::dispatch(self, call)?;
         crate::plugin_host::mcp_call(self, session_id, call, tx)
     }
 

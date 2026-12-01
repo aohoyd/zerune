@@ -60,12 +60,20 @@ No Electron, no DOM, no Chromium at startup. Download the latest `dev` build:
 - **Headless eyes, zero tests.** By policy, this workspace (`packages/desktop`) has no automated tests or mocks (*"Application code is truth"*, see [AGENTS.md](AGENTS.md)). The binary renders any scene or 111-story playground view offscreen to PNG (`--snap`), dumps its live element tree (`--tree`), and replays scripted input (`--script`).
 - **Weird things built right in.** Pull on the final `e` of the wordmark on a new-session tab — something lives inside it, and pulling it out pops the letters into an 800-pin 3D GPU board and Brick Breaker with synthesized sound (`features/egg`). Press `⌘⇧⌥R` (`Dev › Rewind`) to enable Rewind recording (off by default), then press it again to freeze the last minute of layout frames and scrub a glitch frame by frame.
 
+## Local coding agents
+
+In a desktop **New session** draft, open the model picker and choose a model under **Codex** or **Claude Code**. Rune uses the CLI installed and signed in on this machine. The flyout beside each model lists its reasoning efforts. Its replies and tool calls appear in the timeline, and requests for input use the question dock.
+
+A chat can delegate through Rune’s MCP tools to a child using another agent. Children share the selected checkout by default. Request an isolated worktree when the child should edit independently. Open a child from the parent timeline to inspect its work. The parent can wait for the reply or send another message.
+
+Rune stores these chats in its application data directory. **Keep running in the background** controls whether their active turns continue after quitting the desktop app.
+
 ## Run from source
 
 Run all `cargo` and `scripts/*` commands below with `packages/desktop` as the working directory (`cd packages/desktop`), or run `bun run dev:desktop` from the monorepo root:
 
 ```sh
-cd packages/desktop
+cargo build --locked --manifest-path apps/agent-engine/Cargo.toml --target-dir apps/agent-engine/target
 cargo run -p opencode-desktop -- --live
 ```
 

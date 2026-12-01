@@ -1,0 +1,133 @@
+[
+  {
+    "description": "Start a child chat on another coding harness. Optionally isolate its edits in a new worktree.",
+    "inputSchema": {
+      "properties": {
+        "harness": {
+          "enum": [
+            "codex",
+            "claude-code",
+            "opencode"
+          ]
+        },
+        "model": {
+          "type": "string"
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "worktree": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "harness",
+        "prompt"
+      ],
+      "type": "object"
+    },
+    "name": "create_chat"
+  },
+  {
+    "description": "Launch several child chats before waiting. Each receives its own prompt.",
+    "inputSchema": {
+      "properties": {
+        "chats": {
+          "items": {
+            "properties": {
+              "harness": {
+                "enum": [
+                  "codex",
+                  "claude-code",
+                  "opencode"
+                ]
+              },
+              "model": {
+                "type": "string"
+              },
+              "prompt": {
+                "type": "string"
+              },
+              "worktree": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "harness",
+              "prompt"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "chats"
+      ],
+      "type": "object"
+    },
+    "name": "create_chats"
+  },
+  {
+    "description": "Read journal entries from a linked child chat after a cursor.",
+    "inputSchema": {
+      "properties": {
+        "after": {
+          "type": "integer"
+        },
+        "session": {
+          "description": "Child chat ID returned by create_chat",
+          "type": "string"
+        }
+      },
+      "required": [
+        "session"
+      ],
+      "type": "object"
+    },
+    "name": "read_chat"
+  },
+  {
+    "description": "Send a follow-up to an idle child chat.",
+    "inputSchema": {
+      "properties": {
+        "session": {
+          "description": "Child chat ID returned by create_chat",
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "session",
+        "text"
+      ],
+      "type": "object"
+    },
+    "name": "send_message"
+  },
+  {
+    "description": "Wait for a child turn to settle or request input. Returns its reply and outcome.",
+    "inputSchema": {
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "session": {
+          "description": "Child chat ID returned by create_chat",
+          "type": "string"
+        },
+        "timeoutSeconds": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "session",
+        "message"
+      ],
+      "type": "object"
+    },
+    "name": "wait_for_turn"
+  }
+]

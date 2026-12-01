@@ -631,6 +631,8 @@ pub(crate) fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             }
         }
         Incoming::Pending { session, directory, epoch, permissions, forms } => {
+            #[cfg(not(target_arch = "wasm32"))]
+            if crate::session::agents::managed(&session) { return false; }
             if s.request_reads.is_stale(&session, directory.as_deref(), epoch) {
                 return false;
             }
@@ -679,6 +681,8 @@ pub(crate) fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
                     merged.remove(&sid);
                 }
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            merged.extend(s.running.iter().filter(|id| crate::session::agents::managed(id)).cloned());
             let reconciled: Vec<String> = merged.iter().cloned().collect();
             if Tracked::untracked(&s.queue.starts).has_any_rollback() {
                 for id in &reconciled {

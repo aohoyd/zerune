@@ -369,7 +369,7 @@ impl Write {
         }
     }
 
-    fn session(&self) -> Option<&str> {
+    pub fn session(&self) -> Option<&str> {
         match self {
             Self::Prompt { session, .. } | Self::Permission { session, .. }
             | Self::Form { session, .. } | Self::CancelForm { session, .. }

@@ -180,6 +180,10 @@ if ($Payload) {
     $stage = Join-Path $Out 'stage'
     Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
     New-Item -ItemType Directory $stage | Out-Null
+    $agentTarget = Join-Path $root 'apps/agent-engine/target'
+    Invoke-Cargo (@('build', '--locked', '--manifest-path', (Join-Path $root 'apps/agent-engine/Cargo.toml'), '--target-dir', $agentTarget, '--target', $triple) + @(if ($Profile -eq 'release') { '--release' }))
+    $agentProfile = if ($Profile -eq 'release') { 'release' } else { 'debug' }
+    Copy-Item (Join-Path $agentTarget "$triple/$agentProfile/opencode-agent-engine.exe") $stage
     $exe = Join-Path $stage 'opencode-desktop.exe'
     if ($thin) {
         Copy-Item (Join-Path $appBin 'opencode-desktop-thin.exe') $exe

@@ -125,8 +125,18 @@ impl PickerHost for App {
     fn picker_search_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         self.shortcut(ev, tx)
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn picker_extra_variants(&self,key:&str)->Option<Vec<String>> { crate::session::agents::variants(self,key) }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn picker_model_rows(&self, rows: Vec<Item>) -> Vec<Item> { crate::session::agents::rows(self, rows) }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn picker_model_override(&self)->Option<ModelRef> { crate::session::agents::model(self) }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn picker_choose_model(&mut self,key:&str,effort:Option<&str>)->bool { crate::session::agents::pick(self,key,effort) }
     fn picker_model_opening(&mut self, tx: &mut Tx) {
         crate::model_prefs::ensure_loaded(self);
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::session::agents::opening(self);
         let dir = match &*self.route {
             Route::Session { id, .. } => self.session(id).map(|s| s.directory.clone()).filter(|d| !d.is_empty()),
             _ => Some(self.draft_dir().to_owned()).filter(|d| !d.is_empty()),
@@ -145,7 +155,6 @@ impl PickerHost for App {
         if !self.live() {
             return;
         }
-        crate::plugin_host::notify_picker_opening(self, Kind::Model, tx);
         // A valid list can still be incomplete while a provider starts or after upstream catalog
         // additions in a long-running desktop session. Route all picker-open refreshes (including
         // missing Integrations) through `picker_reads` so in-flight and failure cooldowns apply
@@ -248,7 +257,9 @@ impl PickerHost for App {
         }
     }
     fn picker_open_unpaid(&mut self, tx: &mut Tx) -> bool {
-        crate::connect::open_unpaid(self, tx);
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::local(self) && (self.picker_draft() || crate::session::agents::model(self).is_some()) { return false; }
+        crate::connect::unpaid::open(self, tx);
         true
     }
     fn picker_projects(&self) -> Vec<Item> {

@@ -8,6 +8,9 @@ use super::*;
 use crate::layout_state::SidebarPeekState;
 use opencode_i18n::t;
 
+mod auto_sections;
+mod project_panel;
+pub(crate) mod customized;
 mod dock;
 pub(crate) mod list_stamp;
 mod peek_chrome;
@@ -338,7 +341,8 @@ pub(super) fn region_inputs(s: &App, p: &Pal) -> impl std::hash::Hash {
         ),
         // Native gutters are measured after layout, outside Tracked state. A list must
         // rebuild once when its scrollbar appears/disappears, even if its rows are unchanged.
-        [crate::shell::navigation::list::SCROLL_KEY, crate::tabs::sections::SCROLL_KEY, "plugin-sidebar-footer-scroll"]
+        ["project-panel-scroll", "tab-groups-scroll", "customize-scroll", "recent-scroll", "consolidated-scroll",
+            crate::tabs::sections::SCROLL_KEY, "inbox-scroll", "inbox-working-rows"]
             .map(|key| opencode_ui::scroller::gutter(key) > 0.0),
     )
 }
@@ -346,7 +350,7 @@ pub(super) fn region_inputs(s: &App, p: &Pal) -> impl std::hash::Hash {
 /// Isolates the sidebar's contents in their own region so toggling `sidebar_open` or changing
 /// hover-peek state reuses the built session list, actions, and controls without rebuilding them.
 fn contents_region(s: &App, p: &Pal, top: f32, peek_shown: bool) -> El {
-    let inputs = (region_inputs(s, p), peek_shown);
+    let inputs = (region_inputs(s, p), top.to_bits(), peek_shown);
     rune::region_with("sidebar-contents", &inputs, || contents(s, p, top, peek_shown, &inputs))
 }
 

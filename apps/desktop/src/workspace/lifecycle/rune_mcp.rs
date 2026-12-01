@@ -40,6 +40,8 @@ pub mod tools {
 pub fn init() {
     #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
     {
+        #[cfg(not(target_arch = "wasm32"))]
+        ext_local::configure(crate::session::agents::delegation::tools());
         split::init_impl();
     }
 }
@@ -735,7 +737,9 @@ pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
 
 fn setup_rune_mcp_impl(s: &mut App, waker: Waker) {
     ensure_slots(s);
-    split::init_impl();
+    #[cfg(not(target_arch = "wasm32"))]
+        ext_local::configure(crate::session::agents::delegation::tools());
+        split::init_impl();
     opencode_feature_workspace_tools::rune_mcp::setup_rune_mcp(s, waker);
     if let Some(cell) = sync_stamp(s) {
         cell.sync.set(None);

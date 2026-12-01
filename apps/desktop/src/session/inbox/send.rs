@@ -75,17 +75,8 @@ impl App {
     /// Sends the composer's prompt with explicit [`SubmitMode`] (`Default`, `Alternate`, or
     /// `QueueFirst`).
     pub fn submit_mode(&mut self, mode: SubmitMode, tx: &mut Tx) {
-        self.submit_mode_from(mode, PromptOrigin::Editor, tx);
-    }
-
-    pub(crate) fn submit_mode_from(&mut self, mode: SubmitMode, origin: PromptOrigin<'_>, tx: &mut Tx) {
-        // Finish before capturing a draft or confirming a queue edit. Dictation
-        // resumes here with the original delivery mode and optional preview.
-        if matches!(origin, PromptOrigin::Editor | PromptOrigin::Deferred)
-            && crate::dictation::submit_mode(self, mode, tx) { return; }
-        if crate::location_missing::replaces_composer(self) {
-            return;
-        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::submit(self, tx) { return; }
         let alternate = mode == SubmitMode::Alternate;
         if !self.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() && attachments::stage_incompatible_audio(self) {
             crate::status_toast::say(self, opencode_i18n::t!("rune.send.uploading.title"), opencode_i18n::t!("rune.send.uploading.description"));
@@ -733,6 +724,17 @@ impl App {
 
     /// Hands `w` to the server's writer: whether it went, or why this window has none to hand it to.
     fn offer(&mut self, w: Write) -> Result<bool, Unsent> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if w.session().is_some_and(|id| crate::session::agents::owns(self,id)) {
+            match &w {
+                Write::Delete(id) => return Ok(crate::session::agents::delete(self,id)),
+                Write::Archive(id) => return Ok(crate::session::agents::set_archived(self,id,true)),
+                Write::Unarchive(id) => return Ok(crate::session::agents::set_archived(self,id,false)),
+                _ => {}
+            }
+            crate::status_toast::say(self,"Unavailable for this coding agent","");
+            return Ok(false);
+        }
         if self.fixture_run.stage.is_some() {
             // A story's answers go nowhere; it acts as if they were sent.
             *self.diag.status = "Storybook: not sent".into();

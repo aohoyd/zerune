@@ -473,6 +473,7 @@ $compat_rpm_install
 
 %files
 /usr/bin/$slug
+/usr/bin/opencode-agent-engine
 $icon_rpm_files
 /usr/$desktop
 $compat_rpm_files

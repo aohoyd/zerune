@@ -121,6 +121,9 @@ pub fn mark(s: &mut App, id: &str) {
     };
     set_viewed_at(s, idx, opencode_kit::model::OptTimestamp::some(idle));
     crate::windows::peer::touch(s);
+    // Native harness sessions are owned by the agent engine. Their read mark is local.
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::session::agents::managed(&root) { return; }
     if matches!(*s.source, Source::Live { .. }) && s.fixture_run.stage.is_none() {
         dispatch(s, &root, Event::View { idle });
     }

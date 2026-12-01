@@ -252,6 +252,8 @@ impl App {
     }
 
     pub(crate) fn send_form(&mut self, id: &str, action: Action) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::answer(self, id, match &action { Action::Reply(value) => Some(value), Action::Dismiss => None }) { return; }
         opencode_feature_timeline_extras::permission::send_form(self, id, action);
     }
 

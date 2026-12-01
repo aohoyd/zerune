@@ -1,3 +1,5 @@
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod agents;
 pub mod composer;
 pub mod events;
 pub mod inbox;

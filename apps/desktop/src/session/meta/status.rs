@@ -427,6 +427,8 @@ impl App {
 
     /// Reads `id`'s open permissions and forms, once per connection (retrying transient errors).
     pub(crate) fn read_requests(&mut self, id: &str) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::owns(self, id) { return; }
         if id == "global" {
             self.read_global_forms(None);
             return;
@@ -458,6 +460,8 @@ impl App {
     /// Re-reads `id`'s open permissions and forms from the server even if already read on this
     /// connection, pruning stale requests that the server dropped without a settled SSE event.
     pub(crate) fn reread_requests(&mut self, id: &str) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::owns(self, id) { return; }
         if !matches!(&*self.source, Source::Live { requests: Some(_), .. }) {
             return;
         }

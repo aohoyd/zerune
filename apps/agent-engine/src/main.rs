@@ -1,0 +1,119 @@
+#![forbid(unsafe_code)]
+
+mod bridge;
+mod driver;
+mod mcp;
+mod service;
+mod store;
+
+use anyhow::{Result, bail};
+use serde_json::json;
+use zeron_harness::{ClaudeHarness, CodexHarness, Harness};
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    match std::env::args().nth(1).as_deref() {
+        Some("serve" | "daemon") => {
+            let arg = &std::env::args_os()
+                .nth(2)
+                .ok_or_else(|| anyhow::anyhow!("missing database path"))?;
+            let path = std::path::Path::new(arg);
+            if std::env::args().nth(1).as_deref() == Some("daemon") {
+                service::serve(path).await
+            } else {
+                bridge::connect(
+                    path,
+                    std::env::args()
+                        .nth(3)
+                        .map(|v| v.parse())
+                        .transpose()?
+                        .unwrap_or_default(),
+                )
+                .await
+            }
+        }
+        Some("opencode-tool") => {
+            use std::io::Read;
+            let mut input = String::new();
+            std::io::stdin().read_to_string(&mut input)?;
+            let request: serde_json::Value = serde_json::from_str(&input)?;
+            let db = std::env::args_os()
+                .nth(2)
+                .ok_or_else(|| anyhow::anyhow!("missing database path"))?;
+            let db = std::path::Path::new(&db);
+            bridge::ensure_running(db).await?;
+            let origin = request["session"]
+                .as_str()
+                .ok_or_else(|| anyhow::anyhow!("missing session"))?;
+            store::Store::open(db)?.register_opencode(
+                origin,
+                request["cwd"]
+                    .as_str()
+                    .ok_or_else(|| anyhow::anyhow!("missing working directory"))?,
+            )?;
+            let result = mcp::call(
+                db,
+                origin,
+                request["name"].as_str().unwrap_or_default(),
+                &request["arguments"],
+                request["plan"] == true,
+            )
+            .await?;
+            println!("{result}");
+            Ok(())
+        }
+        Some("mcp") => {
+            let db = std::env::args_os()
+                .nth(2)
+                .ok_or_else(|| anyhow::anyhow!("missing database path"))?;
+            let origin = std::env::args()
+                .nth(3)
+                .ok_or_else(|| anyhow::anyhow!("missing originating session"))?;
+            mcp::serve(
+                std::path::Path::new(&db),
+                &origin,
+                std::env::args().nth(4).as_deref() == Some("--plan"),
+            )
+            .await
+        }
+        Some("shutdown") => {
+            let db = std::env::args_os()
+                .nth(2)
+                .ok_or_else(|| anyhow::anyhow!("missing database path"))?;
+            let path = std::path::Path::new(&db);
+            if bridge::running(path)? {
+                store::Store::open(path)?
+                    .enqueue("shutdown", r#"{"id":"quit","op":"shutdown"}"#)?;
+            }
+            Ok(())
+        }
+        Some("models") => {
+            let id = std::env::args()
+                .nth(2)
+                .ok_or_else(|| anyhow::anyhow!("missing harness"))?;
+            println!("{}", driver::catalog(&id).await?);
+            Ok(())
+        }
+        Some("catalog") => {
+            let drivers: [Box<dyn Harness>; 2] = [
+                Box::new(CodexHarness::new()),
+                Box::new(ClaudeHarness::new()),
+            ];
+            let catalog: Vec<_> = drivers
+                .iter()
+                .map(|driver| {
+                    json!({
+                        "id": driver.id(),
+                        "name": driver.display_name(),
+                        "installed": driver.installed(),
+                        "reasoning": driver.reasoning_levels(),
+                        "steering": driver.steering_mode(),
+                    })
+                })
+                .collect();
+            println!("{}", serde_json::to_string(&catalog)?);
+            Ok(())
+        }
+        _ => bail!("expected catalog, serve, daemon, mcp, opencode-tool, or shutdown"),
+    }
+}

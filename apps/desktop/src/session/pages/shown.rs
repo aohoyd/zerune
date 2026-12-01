@@ -127,7 +127,9 @@ impl crate::App {
         }
     }
 
-    pub(crate) fn reload_session(&self, id: &str) {
+    pub(crate) fn reload_session(&mut self, id: &str) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::read_history(self, id) { return; }
         if self.queue.starts.has(id) { return; }
         let crate::Source::Live { requests: Some(r), .. } = &*self.source else { return };
         crate::windows::peer::watch_session(self, id);
@@ -214,6 +216,8 @@ impl crate::App {
     /// Reads session `id`'s newest page on the speculative lane, as launch warms the newest
     /// sessions: no one is near it, so nothing else starts for it.
     pub fn prefetch_page(&self, id: &str) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::owns(self, id) { return; }
         if self.queue.starts.has(id) { return; }
         if let Some(pages) = &self.pages.pool { crate::windows::peer::watch_session(self, id); pages.request(self.page_key(id), false); }
     }
@@ -234,6 +238,8 @@ impl crate::App {
     }
 
     pub fn open_page(&mut self, id: &str, tx: &mut rune::Tx) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::read_history(self, id) { return; }
         if self.queue.starts.has(id) { return; }
         if !self.transcripts.contains_key(id) { let srv = self.pages.server().to_owned(); self.pages.histories.forget(&srv, id); self.pages.gaps.remove(id); self.pages.remove_bridge(id); self.pages.cursor_recovered.remove(id); }
         rune::Tracked::untracked(&self.pages).sync_protected_tabs(rune::Tracked::version(&self.tabs), crate::servers::runtime::active(self), rune::Tracked::untracked(&self.tabs));
@@ -290,6 +296,8 @@ impl crate::App {
         keep_tablist_focus: bool,
         tx: &mut rune::Tx,
     ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::open_session(self, id, tx) { return; }
         self.close_picker(false);
         crate::pill_menu::dismiss(self);
         let from = self.opening.as_ref().filter(|o| !o.loading()).map_or_else(|| (*self.route).clone(), |o| o.from.clone());

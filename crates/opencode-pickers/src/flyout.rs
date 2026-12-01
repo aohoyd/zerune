@@ -60,13 +60,14 @@ pub fn anchor<S: PickerHost>(s: &S, key: &str) -> Option<El> {
 }
 
 #[inline(never)]
-fn active_option_key_in(pk: &Pickers) -> Option<Cow<'static, str>> {
+fn active_option_key_in(s: &dyn flyout_ops::FlyoutOps) -> Option<Cow<'static, str>> {
+    let pk = s.pickers();
     let flyout = pk.hover.flyout_model().filter(|_| pk.open() == Some(Kind::Model))?;
     let i = pk.hover.option()?;
-    let model = pk.catalog.models.find_first_key(flyout)?;
+    let variants = s.picker_variants(flyout)?;
     Some(match i {
         0 => Cow::Borrowed("effort-default"),
-        i => model.variants.get(i - 1).map_or_else(|| Cow::Borrowed("effort-favorite"), |v| Cow::Owned(["effort-", v.as_str()].concat())),
+        i => variants.get(i - 1).map_or_else(|| Cow::Borrowed("effort-favorite"), |v| Cow::Owned(["effort-", v.as_str()].concat())),
     })
 }
 
@@ -75,7 +76,7 @@ fn active_option_key_in(pk: &Pickers) -> Option<Cow<'static, str>> {
 /// while keyboard focus sits on the flyout `menu`.
 #[inline]
 pub fn active_option_key<S: PickerHost>(s: &S) -> Option<String> {
-    active_option_key_in(s.pickers()).map(Cow::into_owned)
+    active_option_key_in(s).map(Cow::into_owned)
 }
 
 mod flyout_ops {
@@ -151,7 +152,8 @@ mod flyout_ops {
 
 struct FlyoutInputs<'a> {
     flyout: &'a str,
-    model: &'a super::Model,
+    model: Option<&'a super::Model>,
+    variants: Cow<'a, [String]>,
     keyed: Option<Cow<'static, str>>,
     hover_lit: Option<&'a str>,
     now: String,
@@ -162,8 +164,8 @@ struct FlyoutInputs<'a> {
 
 fn flyout_hash(host_type: TypeId, p: &Pal, stamp: (u64, u64), inputs: &FlyoutInputs<'_>) -> u64 {
     let mut h = DefaultHasher::new();
-    let group: &str = &inputs.model.group;
-    let variants: &[String] = &inputs.model.variants;
+    let group = inputs.model.map(|m| m.group.as_str());
+    let variants: &[String] = &inputs.variants;
     let lit = inputs.keyed.as_deref().or(inputs.hover_lit);
     (
         host_type,
@@ -184,7 +186,7 @@ fn flyout_hash(host_type: TypeId, p: &Pal, stamp: (u64, u64), inputs: &FlyoutInp
     )
         .hash(&mut h);
     (stamp, rune::text::font_epoch(), rune::text::system_fonts_enabled()).hash(&mut h);
-    (inputs.flyout, group, variants, inputs.model.inputs, inputs.model.tools(), inputs.context, inputs.is_favorite).hash(&mut h);
+    (inputs.flyout, group, variants, inputs.model.map(|m| (m.inputs, m.tools())), inputs.context, inputs.is_favorite).hash(&mut h);
     (
         inputs.keyed.as_deref(),
         lit,
@@ -196,7 +198,7 @@ fn flyout_hash(host_type: TypeId, p: &Pal, stamp: (u64, u64), inputs: &FlyoutInp
 }
 
 fn build_flyout(s: &dyn flyout_ops::FlyoutOps, p: &Pal, inputs: FlyoutInputs<'_>) -> El {
-    let FlyoutInputs { flyout, model, keyed, hover_lit, now, budget, is_favorite, context } = inputs;
+    let FlyoutInputs { flyout, model, variants, keyed, hover_lit, now, budget, is_favorite, context } = inputs;
     let lit = keyed.as_deref().or(hover_lit);
     let mut list = col().key("effort-options").w_full().py(MENU.inset);
     if let Some((label, reached)) = budget {
@@ -207,7 +209,7 @@ fn build_flyout(s: &dyn flyout_ops::FlyoutOps, p: &Pal, inputs: FlyoutInputs<'_>
     let mut flyout_w = W;
     let flyout_key: Rc<str> = Rc::from(flyout);
     // A model without efforts still lists Default, its only option.
-    for effort in std::iter::once(String::new()).chain(model.variants.iter().filter(|v| !is_default_effort(v)).cloned()) {
+    for effort in std::iter::once(String::new()).chain(variants.iter().filter(|v| !is_default_effort(v)).cloned()) {
         let default = is_default_effort(&effort);
         let label = if default { Cow::Borrowed(opencode_i18n::t!("common.default")) } else { Cow::Owned(effort_label(&effort)) };
         flyout_w = flyout_w.max(row_chrome + measure(&label, UI) + pop::SLOT);
@@ -224,14 +226,16 @@ fn build_flyout(s: &dyn flyout_ops::FlyoutOps, p: &Pal, inputs: FlyoutInputs<'_>
     let fav_lit = lit == Some("effort-favorite");
     let fav_spec = flyout_ops::ItemSpec { lit, id: Cow::Borrowed("effort-favorite"), role: "menuitem", checked: None, label: Cow::Borrowed(favorite), end: keycaps(p, fav_caps, fav_lit) };
     list = list.child(s.item(p, fav_spec, flyout_ops::ItemAction::ToggleFavorite { key: flyout_key }));
+    if let Some(model) = model {
     list = list.child(separator(p, "details-separator"));
     let summary = opencode_i18n::t!("model.details.summary", provider = &*model.group, context = compact(context));
     flyout_w = flyout_w.max(2.0 * (12.0 + MENU.inset) + measure(&summary, STATS));
+    list = list.child(details(p, model, summary));
+    }
     let max_w = rune::memo::layout("picker-model-scrim")
         .filter(|r| r[2] > 0.0)
         .map_or(MAX_W, |r| MAX_W.min((r[2] - 2.0 * MARGIN).max(0.0)));
     let flyout_w = flyout_w.ceil().clamp(W.min(max_w), max_w);
-    list = list.child(details(p, model, summary));
     let mut menu = s.wire_menu(
         s.surface(p, opencode_i18n::t!("ui.promptInput.chooseVariant"))
             .w(flyout_w)
@@ -261,16 +265,17 @@ fn view_inner(s: &dyn flyout_ops::FlyoutOps, p: &Pal, host_type: TypeId) -> Opti
     if !s.picker_items().iter().any(|it| it.key == flyout) {
         return None;
     }
-    let model = pk.catalog.models.find_first_key(flyout)?;
+    let model = pk.catalog.models.find_first_key(flyout);
     let inputs = FlyoutInputs {
         flyout,
         model,
-        keyed: active_option_key_in(pk),
+        variants: s.picker_variants(flyout)?,
+        keyed: active_option_key_in(s),
         hover_lit: pk.hover.lit(),
         now: s.model_effort(flyout).unwrap_or_default(),
         budget: s.model_budget(flyout),
         is_favorite: pk.prefs.is_favorite(flyout),
-        context: pk.catalog.limits.get(&model.key).copied().unwrap_or(0),
+        context: model.and_then(|m| pk.catalog.limits.get(&m.key)).copied().unwrap_or(0),
     };
     let Some(stamp) = rune::text::metrics_stamp() else {
         return Some(build_flyout(s, p, inputs));

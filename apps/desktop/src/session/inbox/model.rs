@@ -122,11 +122,9 @@ impl App {
         }
     }
 
-    fn inbox_status_with(
-        &self,
-        session: &SessionInfo,
-        marks: Option<&crate::session::meta::status::MarksSnapshot<'_>>,
-    ) -> (InboxStatus, Option<i64>) {
+    /// A root session's state and when its age counts from, on the server the window works
+    /// against.
+    pub(crate) fn inbox_status(&self, session: &SessionInfo) -> (InboxStatus, Option<i64>) {
         let root = session.id.as_str();
         let (permission, form) = marks.map_or_else(|| self.family_requests(root), |m| m.family_requests(root));
         let busy = || marks.map_or_else(|| self.family_busy(root), |m| m.family_busy(root));
@@ -349,8 +347,6 @@ fn prune_stale_asked(s: &mut App) {
     s.sidebar_inbox.state_untracked().asked_prune_stamp.set(post_stamp);
 }
 
-/// The inbox's clock: ages tick each second while something works and each minute otherwise,
-/// and the shown rows' branches load. True when the sidebar should draw again.
 pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     // Every poll comes here: the inbox is written only when an answered request leaves it.
     prune_stale_asked(s);

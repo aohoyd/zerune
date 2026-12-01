@@ -74,6 +74,8 @@ pub trait SessionMenuHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlay
     fn session(&self, id: &str) -> Option<&SessionInfo> {
         self.sessions().iter().find(|s| s.id == id)
     }
+    fn hide_archived(&mut self, _ids: &[String]) {}
+    fn restore_archived(&mut self, _info: &SessionInfo) {}
     /// Root session ID for `id` (or `id` itself for root/unknown sessions).
     fn root_of<'a>(&'a self, id: &'a str) -> &'a str {
         id

@@ -15,6 +15,7 @@ pub(crate) enum NavSurface {
     Sessions,
     /// Tabs: pins and open tabs, at the side or the top.
     Tabs,
+    ProjectPanel,
 }
 
 impl App {
@@ -773,9 +774,42 @@ impl App {
     /// the active sidebar or titlebar layout, read from the same helpers each view renders.
     pub(crate) fn nav_order(&self) -> Vec<String> {
         let order = match self.nav_surface() {
-            NavSurface::Sessions => crate::shell::navigation::list::visible_uids(self),
-            NavSurface::Tabs => crate::shell::navigation::tabs::visible_uids(self),
-            NavSurface::Narrow => crate::shell::narrow::nav_order(self),
+            NavSurface::Inbox => {
+                let ui = self.kernel.slots.get(&crate::restore::RESTORE).inbox;
+                let drafts = crate::view::inbox::draft_ids(self);
+                self.inbox_order().visible_uids(ui, &drafts)
+            }
+            NavSurface::Customize => crate::view::sidebar::customized::visible_uids(self),
+            NavSurface::Recent => crate::view::sidebar::recent::recent_visible_uids(self),
+            NavSurface::ConsolidatedList => crate::view::sidebar::recent::consolidated_list_visible_uids(self),
+            NavSurface::ConsolidatedSections => {
+                let mut order = crate::tabs::pins::visible_uids(self);
+                if let Some(rest) = crate::tabs::sections::visible_uids(self) {
+                    extend_unique(&mut order, rest);
+                }
+                order
+            }
+            NavSurface::ConsolidatedTabs => {
+                let mut order = crate::tabs::pins::visible_uids(self);
+                // Under Settings › Group tabs, the groups' shown tabs in the groups' order: a
+                // collapsed group's hidden tabs take no key (`tab-strip.tsx:715-719`, `:916-917`).
+                let rest = match crate::tabs::auto_groups::groups(self) {
+                    Some(groups) => crate::tabs::auto_groups::visible_uids(&groups, &self.tabs),
+                    None => self
+                        .tabs
+                        .iter()
+                        .filter(|t| self.tab_in_strip(t) && !crate::tabs::pins::holds(self, t))
+                        .map(Tab::uid)
+                        .collect(),
+                };
+                extend_unique(&mut order, rest);
+                order
+            }
+            NavSurface::TabGroups => crate::tabs::groups::visible_uids(self).unwrap_or_else(plain),
+            NavSurface::Sections => crate::tabs::sections::visible_uids(self).unwrap_or_else(plain),
+            NavSurface::NewNavSessions => crate::shell::navigation::list::visible_uids(self),
+            NavSurface::NewNavTabs => crate::shell::navigation::tabs::visible_uids(self),
+            NavSurface::ProjectPanel | NavSurface::Narrow | NavSurface::PlainTabs => plain(),
         };
         crate::tabs::strip_motion::without_closing(self, order)
     }

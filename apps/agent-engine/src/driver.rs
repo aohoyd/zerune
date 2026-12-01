@@ -1,0 +1,156 @@
+use anyhow::{Result, bail};
+use futures::StreamExt;
+use serde_json::{Value, json};
+use tokio::sync::{mpsc, oneshot};
+use zeron_harness::{
+    CancellationToken, ClaudeHarness, CodexHarness, Harness, RunControls, SteerMessage, TurnControl,
+};
+use zeron_proto::{AgentEvent, RunRequest, UserInputAnswer, UserInputQuestion};
+
+pub fn driver(id: &str) -> Result<Box<dyn Harness>> {
+    match id {
+        "opencode" => Ok(Box::new(zeron_harness::OpencodeHarness::new())),
+        "codex" => Ok(Box::new(CodexHarness::new())),
+        "claude-code" => Ok(Box::new(ClaudeHarness::new())),
+        _ => bail!("unknown local harness {id}"),
+    }
+}
+
+pub async fn catalog(id: &str) -> Result<Value> {
+    let driver = driver(id)?;
+    use zeron_harness::{CatalogFailure, CatalogFailureCode};
+    let identity = || driver.model_context().map(|ctx| ctx.map(|c| c.hash));
+    let context = match identity() {
+        Ok(context) => context,
+        Err(error) => {
+            return Ok(
+                json!({"harness":id,"error":error.to_string(),"allowStale":CatalogFailure::classify(&error).allows_stale()}),
+            );
+        }
+    };
+    let result = driver.model_catalog(false).await;
+    match identity() {
+        Ok(after) if after != context => {
+            return Ok(
+                json!({"harness":id,"allowStale":false,"error":"CLI context changed during discovery"}),
+            );
+        }
+        Err(error) => {
+            return Ok(
+                json!({"harness":id,"error":error.to_string(),"allowStale":CatalogFailure::classify(&error).allows_stale()}),
+            );
+        }
+        _ => {}
+    }
+    let (models, source, allow_stale) = match result {
+        Ok(catalog) => (catalog.models, catalog.source, true),
+        Err(error) => {
+            let code = CatalogFailure::classify(&error);
+            if !code.allows_stale()
+                && !(id == "claude-code" && code == CatalogFailureCode::AuthRequired)
+            {
+                return Ok(
+                    json!({"harness":id,"context":context,"allowStale":false,"error":error.to_string()}),
+                );
+            }
+            (driver.fallback_models(), "static", code.allows_stale())
+        }
+    };
+    Ok(
+        json!({"harness":id,"context":context,"models":models,"source":source,"allowStale":allow_stale,
+        "plan":driver.supports_plan(),"access":driver.access_modes(),"reasoning":driver.reasoning_levels()}),
+    )
+}
+
+pub enum Update {
+    Event(AgentEvent),
+    Input(
+        Vec<UserInputQuestion>,
+        oneshot::Sender<Vec<UserInputAnswer>>,
+    ),
+    Closed(Result<()>),
+}
+
+pub struct Signal {
+    pub session: String,
+    pub message: String,
+    pub update: Update,
+}
+
+pub struct Run {
+    pub control: TurnControl,
+    pub steering: mpsc::Receiver<SteerMessage>,
+    pub session: String,
+    pub message: String,
+    pub harness: Box<dyn Harness>,
+    pub request: RunRequest,
+}
+
+impl Run {
+    pub async fn drive(self, interrupt: CancellationToken, signals: mpsc::UnboundedSender<Signal>) {
+        let publish = move |update| {
+            signals
+                .send(Signal {
+                    session: self.session.clone(),
+                    message: self.message.clone(),
+                    update,
+                })
+                .is_ok()
+        };
+        let ask = publish.clone();
+        let persistent = self.harness.supports_steering();
+        let controls = RunControls {
+            realtime: None,
+            execution_lease: None,
+            interrupt: interrupt.clone(),
+            steering: self.steering,
+            turn: self.control.clone(),
+            request_input: Box::new(move |questions| {
+                let (tx, rx) = oneshot::channel();
+                ask(Update::Input(questions, tx));
+                rx
+            }),
+        };
+        let result = async {
+            let mut stream = self.harness.run(self.request, controls).await?;
+            while let Some(event) = stream.next().await {
+                let event = event?;
+                let retire = matches!(
+                    event,
+                    AgentEvent::Done {
+                        status: zeron_proto::DoneStatus::Errored,
+                        ..
+                    }
+                ) || (!persistent && matches!(event, AgentEvent::Done { .. }));
+                if !publish(Update::Event(event)) || retire {
+                    interrupt.cancel();
+                    return Ok(());
+                }
+            }
+            bail!("agent stream ended before it reported a turn outcome")
+        }
+        .await;
+        publish(Update::Closed(result));
+    }
+}
+
+pub fn request(
+    text: String,
+    cwd: String,
+    model: Option<String>,
+    resume: Option<String>,
+) -> Result<RunRequest> {
+    Ok(serde_json::from_value(json!({
+        "prompt":text,"cwd":cwd,"model":model,"resume":resume,
+        "sandbox":"workspace-write","access":"supervised"
+    }))?)
+}
+
+pub fn project(event: &AgentEvent) -> Result<(Value, Option<String>)> {
+    let native = match event {
+        AgentEvent::SessionStarted { session_id, .. } => Some(session_id.as_str()),
+        AgentEvent::Done { session_id, .. } => session_id.as_deref(),
+        _ => None,
+    };
+    Ok((serde_json::to_value(event)?, native.map(str::to_owned)))
+}

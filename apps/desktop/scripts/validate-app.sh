@@ -82,7 +82,8 @@ exe="$bundle/Contents/MacOS/$expected_exe"
 
 codesign --verify --deep --strict --verbose=2 "$bundle"
 # Every library of the bundle: the hardened runtime loads one only with the app's own team's signature.
-for code in "$bundle"/Contents/Frameworks/*.dylib; do
+[ -x "$bundle/Contents/MacOS/opencode-agent-engine" ] || fail "agent engine missing"
+for code in "$bundle/Contents/MacOS/opencode-agent-engine" "$bundle"/Contents/Frameworks/*.dylib; do
   [ -f "$code" ] || continue
   [ "$(lipo -archs "$code")" = "$(uname -m)" ] || fail "${code##*/} does not match the native verify runner"
   codesign -d --verbose=4 "$code" 2>&1 | grep -Fq "TeamIdentifier=$team_id" || fail "${code##*/} is not signed by the app's team"

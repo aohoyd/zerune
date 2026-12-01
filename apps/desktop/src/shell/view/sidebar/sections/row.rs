@@ -546,7 +546,8 @@ fn build_pill(
             }
         }
     }).flatten();
-    let fill = if m.active || lifted {
+    let archive = (!preview_only && !draft && !is_editing && drag_count.is_none()).then(|| crate::view::tab_strip::archive_button(p, &target, raw_mark)).flatten();
+    let fill = if active || lifted {
         p.pressed
     } else if m.marked {
         p.hover

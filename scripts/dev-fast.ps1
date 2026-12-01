@@ -43,6 +43,8 @@ $sccacheState = $null
 
 Push-Location $root
 try {
+  & cargo build --locked --manifest-path apps/agent-engine/Cargo.toml --target-dir apps/agent-engine/target
+  if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
   if ([string]::IsNullOrEmpty($env:OPENCODE_RUNE_BUNDLE_I18N)) {
     $env:OPENCODE_RUNE_BUNDLE_I18N = '1'
     $setBundleI18n = $true

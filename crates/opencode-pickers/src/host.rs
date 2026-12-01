@@ -241,9 +241,16 @@ pub trait PickerHost: Sized + 'static {
     /// A key the model search field doesn't use, for the host's own shortcuts.
     fn picker_search_key(&mut self, _ev: &KeyEvent, _tx: &mut Tx) -> bool { false }
 
-    /// Called before reading or mutating model preferences (such as opening the model picker or
-    /// directly cycling effort/speed) so hosts with deferred preference hydration can load first.
-    fn picker_prepare_prefs(&mut self) {}
+    fn picker_extra_variants(&self, _key: &str) -> Option<Vec<String>> { None }
+    fn picker_variants(&self, key: &str) -> Option<std::borrow::Cow<'_, [String]>> {
+        self.pickers().models.iter().find(|m| m.key == key)
+            .map(|m| std::borrow::Cow::Borrowed(m.variants.as_slice()))
+            .or_else(|| self.picker_extra_variants(key).map(std::borrow::Cow::Owned))
+    }
+    fn picker_model_rows(&self, rows: Vec<Item>) -> Vec<Item> { rows }
+    fn picker_model_override(&self) -> Option<ModelRef> { None }
+    fn picker_choose_model(&mut self, _key: &str, _effort: Option<&str>) -> bool { false }
+
     /// Lets a live host refresh a partial list or notify plugins without delaying the dialog or its input.
     fn picker_model_opening(&mut self, _tx: &mut Tx) {}
     /// Lets a live host sync or retry the active workspace's agent catalog before listing agents.
@@ -284,7 +291,7 @@ pub trait PickerHost: Sized + 'static {
     fn durable(&self) -> Selection {
         let pk = self.pickers();
         let info = self.picker_running();
-        let agent = pk.effective_agent(info.as_ref().map_or("", |i| i.agent.as_str()), self.picker_agent_enabled()).to_owned();
+        let agent = pk.effective_agent(info.as_ref().map_or("", |i| i.agent.as_str()), self.picker_show_agent()).to_owned();
         if let Some(model) = info.map(|i| i.model).filter(|m| !m.id.is_empty()) {
             return self.with_inherited(Selection { model, agent, effort: Effort::Chosen });
         }
@@ -301,10 +308,12 @@ pub trait PickerHost: Sized + 'static {
     }
 
     fn selection(&self) -> Selection {
-        match self.pickers().selections.get(&self.picker_scope()) {
+        let mut selected = match self.pickers().selections.get(&self.picker_scope()) {
             Some(pick) => self.with_inherited(pick.clone()),
             None => self.durable(),
-        }
+        };
+        if let Some(model) = self.picker_model_override() { selected.model = model; }
+        selected
     }
 
     /// `pick` with the effort its model inherits now, when it chose none: the saved effort
@@ -424,13 +433,13 @@ pub trait PickerHost: Sized + 'static {
     /// when it has no efforts to choose.
     fn model_effort(&self, key: &str) -> Option<String> {
         let pk = self.pickers();
-        let m = pk.catalog.models.find_first_key(key).filter(|m| !m.variants.is_empty())?;
+        self.picker_variants(key).filter(|v| !v.is_empty())?;
         let s = self.selection();
         let current = s.model.id == m.id() && s.model.provider == m.provider();
         let effort = pk.staged.get(key).cloned()
             .or_else(|| current.then(|| s.model.variant.clone()))
             // Any other model's is the one it would inherit (`select-dialog.tsx` `variant`).
-            .unwrap_or_else(|| pk.inherited_effort(&s.agent, &m.key));
+            .unwrap_or_else(|| pk.inherited_effort(&s.agent, key));
         // A session can say "default" for no choice, as the effort trigger reads it.
         Some(if effort == "default" { String::new() } else { effort })
     }
@@ -439,8 +448,8 @@ pub trait PickerHost: Sized + 'static {
     /// has none.
     fn step_effort(&mut self, key: &str, step: i64) -> bool {
         let Some(now) = self.model_effort(key) else { return false };
-        let Some(m) = self.pickers().catalog.models.find_first_key(key) else { return false };
-        let options: Vec<String> = std::iter::once(String::new()).chain(m.variants.iter().cloned()).collect();
+        let Some(variants) = self.picker_variants(key) else { return false };
+        let options: Vec<String> = std::iter::once(String::new()).chain(variants.iter().cloned()).collect();
         let at = options.iter().position(|v| *v == now);
         let next = options[cycle(options.len(), at, step)].clone();
         self.pickers_mut().stage_effort(key, &next);
@@ -610,6 +619,10 @@ pub trait PickerHost: Sized + 'static {
     }
 
     fn apply_selection_for(&mut self, kind: Kind, key: &str) -> bool {
+        if kind == Kind::Model {
+            let effort = self.pickers().staged.get(key).cloned();
+            if self.picker_choose_model(key, effort.as_deref()) { return true; }
+        }
         selection::apply(self, kind, key)
     }
 

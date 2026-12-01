@@ -1,0 +1,83 @@
+use std::io::{self, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+
+use anyhow::{Context, Result};
+use tokio::io::{AsyncBufReadExt, BufReader};
+
+use crate::store::Store;
+
+pub fn running(path: &Path) -> Result<bool> {
+    let lock = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(path.with_added_extension("lock"))?;
+    match lock.try_lock() {
+        Ok(()) => Ok(false),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(true),
+        Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
+pub async fn ensure_running(path: &Path) -> Result<()> {
+    if !running(path)? {
+        let mut daemon = Command::new(std::env::current_exe()?);
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut daemon, 0);
+        #[cfg(windows)]
+        std::os::windows::process::CommandExt::creation_flags(&mut daemon, 0x08000000 | 0x00000200);
+        let mut child = daemon
+            .arg("daemon")
+            .arg(path)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        std::thread::spawn(move || {
+            let _ = child.wait();
+        });
+        let mut ready = false;
+        for _ in 0..100 {
+            if running(path)? {
+                ready = true;
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(30)).await;
+        }
+        anyhow::ensure!(ready, "could not start the local session manager");
+    }
+    Ok(())
+}
+
+pub async fn connect(path: &Path, mut cursor: i64) -> Result<()> {
+    ensure_running(path).await?;
+    let mut store = Store::open(path)?;
+    let client = uuid::Uuid::new_v4().to_string();
+    let mut outstanding = 0usize;
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    loop {
+        tokio::select! {
+            line=lines.next_line() => {
+                let Some(line)=line? else {break};
+                store.enqueue(&client,&line)?;
+                outstanding+=1;
+            }
+            _=tick.tick() => {
+                let mut out=io::stdout().lock();
+                if outstanding>0{
+                    for reply in store.replies(&client)? {writeln!(out,"{reply}")?;outstanding=outstanding.saturating_sub(1);}
+                }
+                for (seq,event) in store.updates(cursor)? {
+                    writeln!(out,"{event}")?;
+                    cursor=seq;
+                }
+                out.flush()?;
+                if !running(path).context("checking the session manager")? {break;}
+            }
+        }
+    }
+    Ok(())
+}

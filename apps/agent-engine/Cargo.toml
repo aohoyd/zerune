@@ -1,0 +1,18 @@
+[package]
+name = "opencode-agent-engine"
+version = "0.0.1"
+edition = "2024"
+license = "MIT"
+
+[workspace]
+
+[dependencies]
+anyhow = "1"
+futures = "0.3"
+rusqlite = { version = "0.32", features = ["bundled"] }
+uuid = { version = "1", features = ["v4"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std", "io-util", "sync"] }
+zeron-harness = { git = "https://github.com/zeronsh/zeron", rev = "ae294f5342e53e1e25a28165e168bf7d7412b467" }
+zeron-proto = { git = "https://github.com/zeronsh/zeron", rev = "ae294f5342e53e1e25a28165e168bf7d7412b467" }

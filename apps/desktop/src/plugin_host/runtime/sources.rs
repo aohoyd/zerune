@@ -442,6 +442,13 @@ fn embedded_builtins() -> &'static [EmbeddedBuiltin] {
 /// The built-ins: the copies built into the binary, after (in a debug build) the repository's
 /// folders, so saving one reloads it. A release build reads no file here.
 pub fn builtins() -> Vec<Found> {
+    let plugins = bundled_sources();
+    #[cfg(not(feature = "office"))]
+    let plugins = plugins.into_iter().filter(|p| p.manifest.id != "microsoft-office").collect();
+    plugins
+}
+
+fn bundled_sources() -> Vec<Found> {
     #[cfg(disk_builtins)]
     {
         opencode_plugin_runtime::sources::scan(Tier::Bundled, disk::root())

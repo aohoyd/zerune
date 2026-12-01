@@ -391,6 +391,8 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
     use opencode_servers::home_load::{Failure, ListView, Unavailable};
     let list = match crate::projects::home::list_view(s) {
         ListView::Ready { .. } => list,
+        #[cfg(not(target_arch = "wasm32"))]
+        _ if groups.iter().any(|g| g.rows.iter().any(|i| crate::session::agents::managed(&i.id))) => list,
         ListView::Loading { skeleton } => {
             // A server that took the launch's connection and hasn't answered says so (`Link::Slow`).
             let slow = matches!(crate::reconnect::link_of(s, crate::servers::runtime::active(s).as_str()), opencode_kit::servers::link::Link::Slow { .. });
@@ -405,14 +407,14 @@ fn sessions_column(s: &App, p: &Pal, selected: Option<&model::Project>, tier: Ti
             };
             let can_retry = reason == Unavailable::Offline
                 || (reason == Unavailable::Auth && crate::projects::home::server(s).is_sidecar());
-            col().key("groups").w_full().child(unavailable(p, title, None, can_retry))
+            col().key("groups").w_full().child(unavailable(s, p, title, None, can_retry))
         }
         ListView::Error(failure) => {
             let why = match failure {
                 Failure::Timeout => t!("home.sessions.load.timeout").to_owned(),
                 Failure::Rejected(message) => message,
             };
-            col().key("groups").w_full().child(unavailable(p, t!("home.sessions.load.failed"), Some(why), true))
+            col().key("groups").w_full().child(unavailable(s, p, t!("home.sessions.load.failed"), Some(why), true))
         }
     };
     // `HomeSessionsView`'s `<section>` reveals the page's thumb (`thumbHoverTarget`). Only the
@@ -467,7 +469,7 @@ fn empty(p: &Pal, can_create: bool, loading: bool) -> El {
 
 /// `HomeSessionsUnavailable`: centred 52 below the list's top, 16 apart: the title (13 at 530),
 /// what went wrong (13 on 20, muted), and Try again (a neutral button).
-fn unavailable(p: &Pal, title: &str, description: Option<String>, retry: bool) -> El {
+fn unavailable(_s: &App, p: &Pal, title: &str, description: Option<String>, retry: bool) -> El {
     let mut e = col().key("home-sessions-unavailable").role("status").w_full().px(24.0).pt(52.0).gap(16.0).items_center().child(text(title.to_owned()).font(UI_MED).color(p.text));
     if let Some(d) = description {
         e = e.child(text(d).font(UI.lh(20.0)).color(p.muted).wrap().align(rune::Align::Center).mb(4.0));
@@ -479,6 +481,12 @@ fn unavailable(p: &Pal, title: &str, description: Option<String>, retry: bool) -
                 .build(&crate::palette::kit(p))
                 .key("home-sessions-retry"),
         );
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::session::agents::local(_s) {
+        e = e.child(crate::widgets::button("Start local chat", rune_kit::ButtonVariant::Neutral)
+            .on_press_tx(|s: &mut App, tx| { crate::session::agents::choose_folder(s, tx); })
+            .build(crate::palette::kit(p)).key("new-local-chat"));
     }
     e
 }

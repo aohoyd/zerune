@@ -78,3 +78,13 @@ pub fn session_avatar(s: &App, p: &Pal, project: Option<&Project>, name: &str, o
     }
     avatar
 }
+
+pub(crate) fn project_tile(s: &App, p: &Pal, project: &Project) -> El {
+    let mut tile = project_icon::Project::from(project);
+    if tile.color.is_empty() {
+        let colors = ["blue", "cyan", "green", "purple", "orange", "pink"];
+        let hash = project.directory.bytes().fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(b as usize));
+        tile.color = colors[hash % colors.len()];
+    }
+    s.appearance_state.icons.view(&palette(p), tile, 18.0)
+}

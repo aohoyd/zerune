@@ -381,6 +381,7 @@ fn dispatch(host: &mut dyn SessionMenuHost, event: Event, tx: &mut Tx) {
         match effect {
             Effect::Hide(server, ids) => {
                 let _ = on_server(host, &server, |h| {
+                    h.hide_archived(&ids);
                     if let Some(sessions) = h.sessions_mut() {
                         retain_without_ids(sessions, &ids);
                     }
@@ -428,7 +429,8 @@ fn unhide(host: &mut dyn SessionMenuHost, server: &ServerKey, session: &str, hid
         if hidden.is_empty() {
             return;
         }
-        let missing: Vec<SessionInfo> = hidden.iter().filter(|s| h.session(&s.id).is_none()).cloned().collect();
+        for info in hidden.iter().filter(|info| info.archived().is_some()) { h.restore_archived(info); }
+        let missing: Vec<SessionInfo> = hidden.iter().filter(|s| !h.sessions().iter().any(|info| info.id == s.id)).cloned().collect();
         if !missing.is_empty()
             && let Some(sessions) = h.sessions_mut()
         {
@@ -447,6 +449,7 @@ pub(crate) fn sent_event(host: &mut dyn SessionMenuHost, event: SentEvent, why: 
             SentEffect::Removed(server, gone) => {
                 tx.instant();
                 let _ = on_server(host, &server, |h| {
+                    h.hide_archived(&gone);
                     if let Some(sessions) = h.sessions_mut() {
                         retain_without_ids(sessions, &gone);
                     }

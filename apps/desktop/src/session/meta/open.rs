@@ -346,8 +346,16 @@ impl App {
         );
         let left_settings = self.settings_open();
         self.close_settings();
-        let defer_page = mode == OpenMode::RapidRepeat && self.live();
-        if !defer_page && !self.transcripts.contains_key(id) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::owns(self,id) { *self.opening = None; return self.open_now(id, tx); }
+        if self.can_reveal_outside()
+            && let Some(dir) = self.session(id).map(|s| s.directory.clone())
+        {
+            // Lazily pin ONLY this routed session's workspace root once process-wide before its
+            // messages render or any tool runs (zero boot syscalls for inactive listed projects).
+            let _ = self.pinned_local_root(&dir);
+        }
+        if !self.transcripts.contains_key(id) {
             if self.pages.has_loaded(id) {
                 let active_srv = crate::servers::runtime::active(self).clone();
                 crate::restore::clear_boot_preview(self, &active_srv, id);
@@ -648,6 +656,8 @@ impl App {
         if !self.queue.starts.has(id) {
             self.send_inbox_request(id);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::owns(self,id) { return crate::session::agents::history::open(self,id); }
         match &*self.source {
             // A session still starting has nothing to read yet (`new_session.rs`).
             Source::Live { .. } if self.queue.starts.has(id) => {}
