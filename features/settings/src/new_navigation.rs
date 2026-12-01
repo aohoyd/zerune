@@ -10,6 +10,7 @@ named_enum! {
     NavMode {
         Tabs => "tabs", "navigation.setting.mode.tabs",
         Sessions => "sessions", "rune.navigation.mode.sidebar",
+        Projects => "projectPanel", "home.projects",
     } default Tabs
 }
 
@@ -257,5 +258,20 @@ impl NavigationSettings {
             archived: false,
             running_at_bottom: false,
         }
+    }
+}
+
+impl NavigationSettings {
+    // Before packages/desktop switched to Navigation, Zerune stored the Projects
+    // choice in sidebarOrganize. Once selected, the new mode takes precedence.
+    pub(super) fn from_saved(settings: &Value) -> Self {
+        let saved = &settings["newNavigation"];
+        let mut nav = Self::from_json(saved);
+        if settings["sidebarOrganize"].as_str() == Some("projectPanel")
+            && (saved["enabled"] == false || saved["mode"].is_null())
+        {
+            nav.mode = NavMode::Projects;
+        }
+        nav
     }
 }

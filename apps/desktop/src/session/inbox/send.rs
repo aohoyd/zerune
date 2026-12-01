@@ -725,16 +725,7 @@ impl App {
     /// Hands `w` to the server's writer: whether it went, or why this window has none to hand it to.
     fn offer(&mut self, w: Write) -> Result<bool, Unsent> {
         #[cfg(not(target_arch = "wasm32"))]
-        if w.session().is_some_and(|id| crate::session::agents::owns(self,id)) {
-            match &w {
-                Write::Delete(id) => return Ok(crate::session::agents::delete(self,id)),
-                Write::Archive(id) => return Ok(crate::session::agents::set_archived(self,id,true)),
-                Write::Unarchive(id) => return Ok(crate::session::agents::set_archived(self,id,false)),
-                _ => {}
-            }
-            crate::status_toast::say(self,"Unavailable for this coding agent","");
-            return Ok(false);
-        }
+        if let Some(sent) = crate::session::agents::offer(self, &w) { return Ok(sent); }
         if self.fixture_run.stage.is_some() {
             // A story's answers go nowhere; it acts as if they were sent.
             *self.diag.status = "Storybook: not sent".into();

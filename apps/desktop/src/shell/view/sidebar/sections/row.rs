@@ -546,7 +546,7 @@ fn build_pill(
             }
         }
     }).flatten();
-    let archive = (!preview_only && !draft && !is_editing && drag_count.is_none()).then(|| crate::view::tab_strip::archive_button(p, &target, raw_mark)).flatten();
+    let archive = crate::view::tab_strip::archive_button(p, &target, raw_mark, !preview_only && !draft && !is_editing && drag_count.is_none());
     let fill = if active || lifted {
         p.pressed
     } else if m.marked {

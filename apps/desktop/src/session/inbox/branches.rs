@@ -1,4 +1,5 @@
 //! Per-directory Git branch lookups for Inbox, Home, and draft pickers (`InboxBranchEntry`).
+pub(super) mod project_panel;
 
 use std::cell::Cell;
 use std::collections::hash_map::Entry;
@@ -233,18 +234,6 @@ fn branch_server_key_bytes(k: &ServerKey, seen: &mut std::collections::HashSet<u
 }
 
 impl Branches {
-    pub(super) fn project_panel_dirs(s: &mut crate::App, server: &ServerKey) -> bool {
-        let stamp = (server.clone(), rune::Tracked::version(&s.sessions));
-        if s.sidebar_inbox.branches.project_sessions.as_ref() != Some(&stamp) {
-            let dirs = s.sessions.iter().filter(|i| i.parent.is_none()).map(|i| i.directory.clone())
-                .collect::<std::collections::HashSet<_>>();
-            s.sidebar_inbox.branches.observe(server, dirs);
-            s.sidebar_inbox.branches.project_sessions = Some(stamp);
-            return true;
-        }
-        !s.sidebar_inbox.branches.landed.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
-    }
-
     /// Monotonic `(instance_id, version)` bumped whenever a resolved `Branch::Ok(_)` entry changes.
     pub(crate) fn version(&self) -> (u64, u64) {
         (self.id, self.version)

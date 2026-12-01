@@ -718,10 +718,7 @@ impl session_view::TimelineHost for App {
         let _paused = rune::tracked::Paused::new();
         let hint = background::hint(self, p, session, lane);
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            let children = crate::session::agents::children(self, p, session);
-            if !children.is_empty() { return Some(rune::col().children(hint).children(children)); }
-        }
+        let hint = crate::view::ext_agents::turn_tail(self, p, session, hint);
         hint
     }
     fn turn_tail_extra_version(&self, session: &str) -> Option<(&str, u64)> {

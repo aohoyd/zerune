@@ -1,7 +1,9 @@
 mod catalog;
 mod connection;
 pub(crate) mod delegation;
-pub(crate) mod history;
+mod history;
+mod routing;
+pub(crate) use routing::{offer, open_session, read_history, owns_page};
 mod options;
 mod timeline;
 pub use connection::shutdown;
@@ -126,14 +128,6 @@ fn picker_scope(s: &App) -> Option<(Harness, &str, bool)> {
 
 pub(crate) use options::{model, opening, pick, rows, variants};
 
-pub fn delete(s:&mut App, session:&str)->bool {
-    command(s,json!({"op":"delete","session":session,"id":{"delete":session}})).is_ok()
-}
-
-pub fn set_archived(s:&mut App, session:&str, archived:bool)->bool {
-    command(s,json!({"op":"setArchived","session":session,"archived":archived,"id":{"archive":session,"archived":archived}})).is_ok()
-}
-
 fn command(s: &mut App, cmd: Value) -> Result<(), String> {
     if !local(s) {
         return Err("Local agents require a writable local desktop session.".into());
@@ -150,10 +144,12 @@ fn command(s: &mut App, cmd: Value) -> Result<(), String> {
         .map_err(|_| "Agent engine disconnected".into())
 }
 
-pub fn stop(s: &mut App, id: &str) {
+pub fn stop(s: &mut App, id: &str) -> bool {
+    if !owns(s, id) { return false; }
     if let Err(e) = command(s, json!({"id":"stop","op":"stop","session":id})) {
         crate::status_toast::fail(s, "Stop failed", e);
     }
+    true
 }
 
 pub fn submit(s: &mut App, _tx: &mut Tx) -> bool {
@@ -398,7 +394,8 @@ pub fn children(s: &App, p: &Pal, parent: &str) -> Vec<El> {
         })
         .collect()
 }
-pub fn answer(s: &mut App, request: &str, values: Option<&Value>) -> bool {
+pub fn answer(s: &mut App, request: &str, action: &crate::question::reply::Action) -> bool {
+    use crate::question::reply::Action;
     let Some(session) = s
         .pending
         .iter()
@@ -407,6 +404,7 @@ pub fn answer(s: &mut App, request: &str, values: Option<&Value>) -> bool {
     else {
         return false;
     };
+    let values = match action { Action::Reply(value) => Some(value), Action::Dismiss => None };
     let answers: Vec<_> = values
         .and_then(Value::as_object)
         .into_iter()

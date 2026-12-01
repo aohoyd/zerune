@@ -29,7 +29,7 @@ if [ "${OPENCODE_RUNE_EMBED_PLUGINS:-}" = "1" ] \
   FEATURES="${FEATURES},embed-plugins"
 fi
 
-cargo build --locked --manifest-path apps/agent-engine/Cargo.toml --target-dir apps/agent-engine/target
+apps/agent-engine/build.sh >/dev/null
 CARGO_ARGS=(run --profile dev-fast -p opencode-desktop --no-default-features --features "$FEATURES")
 
 if [ "${OPENCODE_DEV_SCCACHE:-0}" = "1" ]; then

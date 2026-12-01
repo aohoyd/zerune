@@ -347,7 +347,7 @@ impl App {
         let left_settings = self.settings_open();
         self.close_settings();
         #[cfg(not(target_arch = "wasm32"))]
-        if crate::session::agents::owns(self,id) { *self.opening = None; return self.open_now(id, tx); }
+        if crate::session::agents::open_session(self, id, tx) { return; }
         if self.can_reveal_outside()
             && let Some(dir) = self.session(id).map(|s| s.directory.clone())
         {
@@ -657,7 +657,7 @@ impl App {
             self.send_inbox_request(id);
         }
         #[cfg(not(target_arch = "wasm32"))]
-        if crate::session::agents::owns(self,id) { return crate::session::agents::history::open(self,id); }
+        if crate::session::agents::read_history(self, id) { return; }
         match &*self.source {
             // A session still starting has nothing to read yet (`new_session.rs`).
             Source::Live { .. } if self.queue.starts.has(id) => {}

@@ -544,9 +544,8 @@ APP_EXE="$APP/Contents/MacOS/$EXE_NAME"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/opencode-desktop"
-agent_target="$ROOT/apps/agent-engine/target"
-cargo build --locked --release --target "$target_triple" --target-dir "$agent_target" --manifest-path "$ROOT/apps/agent-engine/Cargo.toml"
-install -m755 "$agent_target/$target_triple/release/opencode-agent-engine" "$APP/Contents/MacOS/opencode-agent-engine"
+agent=$("$ROOT/apps/agent-engine/build.sh" release "$target_triple")
+install -m755 "$agent" "$APP/Contents/MacOS/opencode-agent-engine"
 codesign --force --sign - "$APP/Contents/MacOS/opencode-agent-engine"
 # The exe ships without its symbol names. macOS reads every byte of a new executable file before
 # its first run (XProtect: 5.6-5.9 ms per MiB on an M4), and the names are 27.5 MiB of a 180 MiB

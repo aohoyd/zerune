@@ -19,6 +19,8 @@ use crate::pickers::Kind;
 mod chrome;
 mod composer;
 mod draft;
+#[cfg(not(target_arch = "wasm32"))]
+mod ext_agents;
 pub(crate) mod draft_location;
 mod header;
 mod header_fit;

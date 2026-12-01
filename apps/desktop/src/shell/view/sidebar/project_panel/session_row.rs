@@ -60,7 +60,7 @@ impl Indicator {
                     TabItemStatus::Failed => words.failed,
                     TabItemStatus::Unread => words.unread,
                 };
-                el().size(14.0, 14.0).center().label(label).help(label).child(super::rows::status_mark(p, mark))
+                el().size(14.0, 14.0).center().label(label).help(label).child(super::sections::status_mark(p, mark))
             }
             Self::Completed => icon(&ic::CIRCLE_CHECK_BOLD, 14.0).key("status").color(p.success)
                 .label(t!("sidebar.inbox.status.done")).help(t!("sidebar.inbox.status.done")),
@@ -107,7 +107,7 @@ pub(super) fn project(s: &App, p: &Pal, info: &SessionInfo, last: bool) -> El {
     let mark = super::vendor(s, info).map(|(id, label)| opencode_ui::widgets::provider_mark(id, p.icon_muted).help(label));
     let title = crate::tabs::tab_title(&info.title);
     let field = crate::session_menu_view::field(s, p, &target, TITLE);
-    let archive = (field.is_none() && !matches!(state,InboxStatus::Working | InboxStatus::Input | InboxStatus::Approval)).then(||crate::view::tab_strip::archive_button(p,&target,None)).flatten();
+    let archive = crate::view::tab_strip::archive_button(p, &target, None, field.is_none() && !matches!(state, InboxStatus::Working | InboxStatus::Input | InboxStatus::Approval));
     let name = field.unwrap_or_else(|| text(title.clone()).font(TITLE).color(ink).w_full().truncate_fade().dir(rune::Direction::Auto));
     let first = row()
         .w_full()

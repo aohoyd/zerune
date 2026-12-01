@@ -483,11 +483,7 @@ fn unavailable(_s: &App, p: &Pal, title: &str, description: Option<String>, retr
         );
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if crate::session::agents::local(_s) {
-        e = e.child(crate::widgets::button("Start local chat", rune_kit::ButtonVariant::Neutral)
-            .on_press_tx(|s: &mut App, tx| { crate::session::agents::choose_folder(s, tx); })
-            .build(crate::palette::kit(p)).key("new-local-chat"));
-    }
+    let e = e.children(super::ext_agents::start_button(_s, p));
     e
 }
 

@@ -63,7 +63,7 @@ impl ArchivedFetch {
 
 /// Reads the newest archived root sessions once (`ARCHIVED_LIMIT`), retrying on failure with
 /// bounded backoff, and takes them in. True when they land.
-pub(super) fn load_archived(s: &mut App, now: f64, tx: &mut Tx) -> bool {
+pub(in super::super) fn load_archived(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     let here = crate::servers::runtime::active(s);
     // Read first: every poll comes here, and a write to the inbox draws the sidebar again.
     let (landed, resting) = match s.sidebar_inbox.archives.get(here).map(|a| &a.fetch) {

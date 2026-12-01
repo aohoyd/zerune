@@ -1,9 +1,12 @@
 //! Zeron's pinned sessions, project accordions and archive. Pinned rows use the same
 //! live tab strip and server-scoped pin order as packages/app/src/shell/titlebar/recent-sessions.tsx.
 
+mod pinned;
 mod session_row;
 
-pub(super) use session_row::{Indicator, corner_indicator, location};
+pub(super) use pinned::pinned_item;
+
+use session_row::{Indicator, corner_indicator, location};
 use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
@@ -210,3 +213,43 @@ pub(super) fn vendor<'a>(s: &App, info: &'a SessionInfo) -> Option<(&'a str, Str
     None
 }
 
+/// Keep project artwork and explicit colors, with a stable colored initial for Projects.
+pub(super) fn project_tile(s: &App, p: &Pal, project: &model::Project) -> El {
+    let mut tile = project_icon::Project::from(project);
+    if tile.color.is_empty() {
+        let colors = ["blue", "cyan", "green", "purple", "orange", "pink"];
+        let hash = project.directory.bytes().fold(0usize, |n, b| n.wrapping_mul(31).wrapping_add(b as usize));
+        tile.color = colors[hash % colors.len()];
+    }
+    s.appearance_state.icons.view(&crate::icons::palette(p), tile, 18.0)
+}
+
+/// Keep the full label width at rest. The hover face ends before the overlaid actions;
+/// truncate_fade only fades text that actually overflows that face.
+pub(super) fn action_title(label: impl Fn() -> El, clearance: f32) -> El {
+    let face = || label().grow(1.0).shrink().min_w(0.0).truncate_fade().dir(rune::Direction::Auto).a11y_hidden();
+    let hover = row().key("action-title").w_full().pr(clearance).child(face());
+    if session_view::style::hover_none() { return hover; }
+    row().w_full().min_w(0.0)
+        .child(face().group_opacity(1.0, 0.0))
+        .child(hover.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).group_opacity(0.0, 1.0))
+}
+
+rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
+    ("sidebar-project-panel", |s| {
+        crate::scenes::open_scene(s);
+        crate::scenes::side_tabs(s);
+        s.settings.sidebar_organize = crate::settings::Organize::ProjectPanel;
+        if let crate::Route::Session { id, server } = &*s.route
+            && let Some(info) = s.session(id)
+            && let Some(branch) = s.fixture_run.fixture["vcs"]["branch"]["current"].as_str()
+        {
+            let directory = info.directory.clone();
+            s.sidebar_inbox.branches.updated(server, &directory, Some(branch.to_owned()));
+        }
+        let server = crate::servers::runtime::active(s).as_str().to_owned();
+        for session in s.sessions.iter().filter(|i| i.parent.is_none()).take(2) {
+            s.project_state.recent.pin(crate::view::sidebar::state::key(&server, &session.id));
+        }
+    }),
+]);

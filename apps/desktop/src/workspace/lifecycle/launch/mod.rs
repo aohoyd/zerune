@@ -748,7 +748,9 @@ pub(crate) fn quit_last() {
     crate::updater::mark_quit_timing_once("plugin_finish");
     // Release waiters on local server startup and stop the local daemon when the user turned
     // off "Keep running in the background" (`opencode#66499`).
-    crate::servers::sidecar::shutdown_on_quit(crate::background_notice::should_stop_service_on_quit());
+    let stop = crate::background_notice::should_stop_service_on_quit();
+    if stop { crate::session::agents::shutdown(); }
+    crate::servers::sidecar::shutdown_on_quit(stop);
     // First, so its threads have left their writes by the time the process ends.
     browser_pane::installer::quit();
     #[cfg(feature = "office")]

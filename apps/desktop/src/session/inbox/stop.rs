@@ -64,7 +64,7 @@ impl App {
     pub fn stop_tx(&mut self, tx: &mut rune::Tx) {
         let Route::Session { id: sid, .. } = (*self.route).clone() else { return };
         #[cfg(not(target_arch = "wasm32"))]
-        if crate::session::agents::owns(self,&sid) { return crate::session::agents::stop(self, &sid); }
+        if crate::session::agents::stop(self, &sid) { return; }
         if self.cancel_start(&sid, tx) {
             return;
         }
