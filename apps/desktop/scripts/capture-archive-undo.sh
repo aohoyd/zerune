@@ -6,7 +6,7 @@ OUT=${1:-captures/archive-undo}
 mkdir -p "$OUT"
 cargo build -p opencode-desktop
 TARGET=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
-BIN="$TARGET/debug/opencode-desktop"
+BIN="$TARGET/debug/zerune"
 story() { "$BIN" --fixture apps/desktop/assets/fixture.json --playground "Sidebar/Archive undo" --size 1100x700 --scale 2 --theme dark "$@"; }
 story --variant "Single archive" --at 1.4 --snap "$OUT/single.png"
 story --variant "Burst of three" --at 2.2 --snap "$OUT/burst.png"

@@ -9,7 +9,7 @@ OUT=${2:-captures/update-pill}
 mkdir -p "$OUT"
 cargo build --locked -p opencode-desktop
 TARGET=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
-BIN="$TARGET/debug/opencode-desktop"
+BIN="$TARGET/debug/zerune"
 COMMON="--fixture apps/desktop/assets/fixture.json --playground Components/Update\ pill --script apps/desktop/scripts/update-pill.json --pointer --size 1100x640 --scale 2"
 for theme in dark light; do
   eval "$BIN" $COMMON --theme $theme --fps 120 --video "$OUT/$TAG-$theme.mp4" --trace "$OUT/$TAG-$theme.jsonl" --trace-all

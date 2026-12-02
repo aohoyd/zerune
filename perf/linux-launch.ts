@@ -1,6 +1,6 @@
-// The launch of OpenCode (Rune) on a Linux desktop, in one command, for pasting back:
+// The launch of Zerune on a Linux desktop, in one command, for pasting back:
 //
-//   bun perf/linux-launch.ts [path to opencode-rune] [launches per case, 5]
+//   bun perf/linux-launch.ts [path to zerune] [launches per case, 5]
 //
 // It starts the app on the session it is run from (Wayland or X11, the real compositor and GPU), in a
 // home of its own under the temporary folder (nothing of the person's profile is read or written),
@@ -28,8 +28,8 @@ import { join } from "node:path"
 import { evict, warm } from "./linux-pages"
 
 if (process.platform !== "linux") throw new Error("perf/linux-launch.ts runs on Linux")
-const exe = process.argv[2] ?? Bun.which("opencode-rune") ?? ""
-if (!exe || !existsSync(exe)) throw new Error("usage: bun perf/linux-launch.ts <path to opencode-rune> [launches per case]")
+const exe = process.argv[2] ?? Bun.which("zerune") ?? ""
+if (!exe || !existsSync(exe)) throw new Error("usage: bun perf/linux-launch.ts <path to zerune> [launches per case]")
 const N = Number(process.argv[3] ?? 5)
 const SERVER = process.env.OPENCODE_LAUNCH_SERVER_SMALL ?? "http://127.0.0.1:5871"
 const SCRATCH = process.env.OPENCODE_LAUNCH_SCRATCH ?? join(tmpdir(), "opencode-rune-launch-bench", "linux")

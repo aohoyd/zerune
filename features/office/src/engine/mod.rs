@@ -442,7 +442,7 @@ pub fn quit() {
     let _ = previous;
 }
 
-/// Blocking check for opencode-desktop --office-check: if an engine is already installed, spawns
+/// Blocking check for zerune --office-check: if an engine is already installed, spawns
 /// it and verifies the protocol handshake; otherwise reports whether lazy download is configured.
 pub fn check_ready() -> Result<String, String> {
     #[cfg(target_arch = "wasm32")]

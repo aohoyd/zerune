@@ -80,7 +80,7 @@ pub fn init() {
     });
 }
 
-/// `opencode-desktop --office-check [file]`: checks the lazy office-engine configuration (or
+/// `zerune --office-check [file]`: checks the lazy office-engine configuration (or
 /// verifies an installed sidecar handshake) and, with a file argument, opens it via the sidecar.
 #[cfg(not(target_arch = "wasm32"))]
 #[allow(clippy::disallowed_methods)]

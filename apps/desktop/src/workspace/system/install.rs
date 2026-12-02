@@ -1,4 +1,4 @@
-//! `opencode-desktop --uninstall`: the installed app removes itself, as Apps & features asks
+//! `zerune --uninstall`: the installed app removes itself, as Apps & features asks
 //! (`win_install` describes the install, `apps/installer` lays it out). The app is its own
 //! uninstaller, as it is its own update helper, so an update never leaves a stale one behind.
 //!

@@ -75,7 +75,7 @@ link=("$@")
 keep=
 is_exe=0
 case "$(basename "${out:-none}")" in
-  opencode-desktop | opencode_desktop-*) is_exe=1 ;;
+  zerune | zerune-*) is_exe=1 ;;
   libopencode_layer_*.dylib)
     # One of the app's code libraries (build-app.sh, OPENCODE_RUNE_LAYERS). rustc exports a
     # library's Rust names only, but a higher library also calls the C code linked into this one

@@ -30,7 +30,30 @@ pub fn try_shared_profile_dir() -> Option<PathBuf> {
 
 /// The app's own lasting profile, tagged like its socket (`browser-profile-<tag>`).
 pub fn profile_dir_for(root: &Path, exe: &Path) -> PathBuf {
-    root.join(format!("browser-profile-{}", exe_tag(exe)))
+    let profile = |path: &Path| root.join(format!("browser-profile-{}", exe_tag(path)));
+    let current = profile(exe);
+    let launcher = if cfg!(windows) { "zerune.exe" } else { "zerune" };
+    if exe.file_name() != Some(launcher.as_ref()) {
+        return current;
+    }
+    // Browser logins predate the rename. Keep using the previous profile when it exists.
+    let previous_name = if cfg!(windows) { "opencode-desktop.exe" } else if exe.ends_with("usr/bin/zerune") { "opencode-rune" } else { "opencode-desktop" };
+    let previous = profile(&exe.with_file_name(previous_name));
+    if previous.is_dir() {
+        return previous;
+    }
+    #[cfg(target_os = "macos")]
+    if exe.ends_with("Contents/MacOS/zerune")
+        && let Some(bundle) = exe.ancestors().nth(3)
+        && let Some(suffix) = bundle.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("Zerune"))
+    {
+        let old_bundle = bundle.with_file_name(format!("OpenCode (Rune){suffix}"));
+        let previous = profile(&old_bundle.join("Contents/MacOS/opencode-desktop"));
+        if previous.is_dir() {
+            return previous;
+        }
+    }
+    current
 }
 
 /// The profile the engine gets: the environment's, then the app's choice, then its own.

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Stamps the release version into apps/desktop/Cargo.toml and Cargo.lock so
-# `opencode-desktop --version` reports it. Release/PR CI builds only; never committed.
+# `zerune --version` reports it. Release/PR CI builds only; never committed.
 #
 #   apps/desktop/scripts/set-crate-version.sh <source root> <version>
 set -eu
@@ -27,4 +27,4 @@ awk -v current="$current" -v version="$version" '
 mv "$root/Cargo.lock.next" "$root/Cargo.lock"
 grep -q "^version = \"$version\"" "$manifest"
 grep -A1 '^name = "opencode-desktop"$' "$root/Cargo.lock" | grep -q "^version = \"$version\"$"
-echo "Building OpenCode Desktop as $version." >&2
+echo "Building Zerune as $version." >&2

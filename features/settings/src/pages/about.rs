@@ -288,7 +288,7 @@ fn build_about_page(s: &dyn SettingsHost, p: &Pal, others: u32, parts: [El; 3], 
         .pb(80.0)
         .gap(24.0)
         .items_center()
-        .child(col().key("settings-about-intro").items_center().gap(14.0).child(version_button).child(line("license", t!("settings.about.license"), false)))
+        .child(col().key("settings-about-intro").items_center().gap(14.0).child(text("Zerune").font(BODY).color(p.text)).child(version_button).child(line("license", t!("settings.about.license"), false)))
         .child(wordmark)
         .child(
             col()

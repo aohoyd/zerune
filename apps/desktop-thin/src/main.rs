@@ -176,7 +176,11 @@ mod thin {
         let Ok(exe) = std::env::current_exe() else {
             return fail("Windows did not say where this program is.");
         };
-        let library = exe.with_extension("dll");
+        let library = if exe.file_name().is_some_and(|name| name.eq_ignore_ascii_case("zerune.exe")) {
+            exe.with_file_name(LIBRARY)
+        } else {
+            exe.with_extension("dll")
+        };
         let is_apply = std::env::args_os()
             .nth(1)
             .is_some_and(|a| a == "--apply-update");
@@ -287,7 +291,7 @@ mod thin {
                 show(
                     std::ptr::null_mut(),
                     wide(message.as_ref()).as_ptr(),
-                    wide("OpenCode".as_ref()).as_ptr(),
+                    wide("Zerune".as_ref()).as_ptr(),
                     MB_ICONERROR,
                 );
             }

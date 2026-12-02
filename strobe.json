@@ -9,9 +9,9 @@
     "opencode-rune": {
       "kind": "native",
       "exe": {
-        "windows": "./target/release/opencode-desktop.exe",
-        "macos": "./target/release/opencode-desktop",
-        "linux": "./target/release/opencode-desktop"
+        "windows": "./target/release/zerune.exe",
+        "macos": "./target/release/zerune",
+        "linux": "./target/release/zerune"
       },
       "env": {
         "RUNE_DIRS_ROOT": "{home}",

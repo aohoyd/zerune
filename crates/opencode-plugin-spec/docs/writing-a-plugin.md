@@ -209,7 +209,7 @@ A plugin is its folder and nothing else: `plugin.toml`, `*.js`/`*.jsx`/`*.ts`/`*
 
 | Where | How it runs |
 |---|---|
-| `opencode-desktop --plugin-dir <folder>` | A plugin folder, or a folder of them, for this launch. It runs without asking. |
+| `zerune --plugin-dir <folder>` | A plugin folder, or a folder of them, for this launch. It runs without asking. |
 | `<data>/plugins/<id>/` | Installed for every launch. The first run asks. It can't take a built-in's id. |
 | `<config>/plugins-override/<id>/` | Replaces the built-in with the same id. The first run asks. |
 
@@ -217,7 +217,7 @@ A plugin is its folder and nothing else: `plugin.toml`, `*.js`/`*.jsx`/`*.ts`/`*
 
 - **Trust & capabilities.** Third-party installed and package plugins are default-deny and only receive the privileged capabilities declared in `plugin.toml` (`capabilities = [...]`); built-in admin APIs (`Updater`, `Plugins.UpdateAsync`, `Plugins.CheckUpdatesAsync`) stay reserved for built-in plugins. Before an installed, package, or overriding plugin first runs, the app asks *Enable plugin "<name>"?* and lists its source provenance and exact requested capabilities. The answer holds for the plugin's files as they are: the app remembers their SHA-256, and a changed file asks again, also when you reload the plugin after editing it. The plugin runs once the answer is saved, so a crash can't run it under an OK the app then forgets. *Not now* asks again on the next launch. Turning the plugin off in Settings forgets the OK: turning it on asks again.
 - **Reload.** Saving a file reloads the plugin in place in a development build, or in any build started with `--plugin-hot`. Settings › Extensions › Plugins also has Reload, and a switch that turns the plugin off.
-- **Inspect.** `opencode-desktop --plugin-index` prints every plugin, where it runs from, its state and what it contributed.
+- **Inspect.** `zerune --plugin-index` prints every plugin, where it runs from, its state and what it contributed.
 
 ## 9. Zero-build TypeScript, JSX, and bundling
 

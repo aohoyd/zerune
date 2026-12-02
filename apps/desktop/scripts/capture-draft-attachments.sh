@@ -24,7 +24,7 @@ cat > "$OUT/script.json" <<EOF
 EOF
 cargo build -p opencode-desktop
 TARGET=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
-"$TARGET/debug/opencode-desktop" --fixture apps/desktop/assets/fixture.json \
+"$TARGET/debug/zerune" --fixture apps/desktop/assets/fixture.json \
   --scene session --script "$OUT/script.json" --pointer \
   --size 1280x820 --scale 2 --theme dark --frames 540 --fps 120 \
   --video "$OUT/draft-attachments.mp4"

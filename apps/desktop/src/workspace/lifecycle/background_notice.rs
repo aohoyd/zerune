@@ -287,7 +287,7 @@ fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
     if !is_open(s) {
         return Vec::new();
     }
-    let title = t!("desktop.backgroundNotice.message");
+    let title = t!("desktop.backgroundNotice.message").replace("OpenCode", "Zerune");
     let k = &kit(p);
     let open_settings = widgets::button(t!("desktop.backgroundNotice.openSettings"), ButtonVariant::Neutral)
         .on_press(|s: &mut App, tx: &mut Tx| choose(s, Choice::Settings, tx))
@@ -300,7 +300,7 @@ fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
         .autofocus();
     let band = |el: El| el.w_full().padding(16.0).gap(8.0);
     let header = band(col().key("background-notice-header"))
-        .child(text(title).font(TITLE).color(p.text).wrap().w_full())
+        .child(text(title.clone()).font(TITLE).color(p.text).wrap().w_full())
         .child(text(t!("desktop.backgroundNotice.detail")).font(widgets::BODY).color(p.muted).wrap().w_full());
     let footer = band(row().key("background-notice-footer")).child(spacer()).child(open_settings).child(quit);
     let inner = col().w_full().clip_rounded(12.0).child(header).child(footer);

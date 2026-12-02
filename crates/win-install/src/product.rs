@@ -8,7 +8,9 @@ use rune_update::win_install::ProductSpec;
 use rune_update::win_install::folder_of;
 
 /// The app's executable in the install root.
-pub const EXE: &str = "opencode-desktop.exe";
+pub const EXE: &str = "zerune.exe";
+/// Launcher shipped for older updaters and pinned shortcuts.
+pub const LEGACY_EXE: &str = "opencode-desktop.exe";
 /// The app's packaged library beside [`EXE`] (`apps/desktop-thin` + `apps/desktop-library`).
 pub const DLL: &str = "opencode-desktop.dll";
 /// Display publisher name shown in Apps & features and PE `CompanyName`.
@@ -38,9 +40,9 @@ pub fn side_by_side(channel: Option<&str>) -> Option<&'static str> {
 /// The name a build of `channel` shows when its title isn't set.
 pub fn default_name(channel: Option<&str>) -> &'static str {
     match side_by_side(channel) {
-        Some("stable") => "OpenCode",
-        Some(_) => "OpenCode (Rune) Beta",
-        None => "OpenCode Dev",
+        Some("stable") => "Zerune Stable",
+        Some(_) => "Zerune Beta",
+        None => "Zerune",
     }
 }
 
@@ -48,25 +50,17 @@ fn default_id(channel: Option<&str>) -> &'static str {
     match channel {
         Some("stable") => STABLE_ID,
         Some("beta") => "anomaly.opencode-rune.beta",
-        Some("dev") => DEV_ID,
-        _ => LOCAL_ID,
-    }
-}
-
-fn default_linux_id(channel: Option<&str>) -> &'static str {
-    match channel {
-        Some("stable") => STABLE_ID,
-        Some("dev") => DEV_ID,
-        Some("beta") => "opencode-rune",
-        _ => LOCAL_ID,
+        None | Some("" | "local") => "anomaly.opencode-rune.dev",
+        _ => FAMILY,
     }
 }
 
 fn default_scheme(channel: Option<&str>) -> &'static str {
     match channel {
-        Some("stable" | "dev") => OPENCODE_SCHEME,
+        Some("stable") => OPENCODE_SCHEME,
         Some("beta") => "opencode-rune-beta",
-        _ => "opencode-local",
+        None | Some("" | "local") => "opencode-rune-dev",
+        _ => "opencode-rune",
     }
 }
 
@@ -98,14 +92,9 @@ impl Product {
             .unwrap_or_else(|| default_id(channel))
             .to_owned();
         let linux_id = set(bundle_id)
-            .unwrap_or_else(|| default_linux_id(channel))
+            .unwrap_or_else(|| if channel == Some("stable") { STABLE_ID } else { "opencode-rune" })
             .to_owned();
-        // Electron production and dev install under their app IDs (packages/desktop/resources/windows/installer.nsh).
-        let folder = if id == STABLE_ID || id == DEV_ID {
-            id.clone()
-        } else {
-            folder_of(name)
-        };
+        let folder = folder_of(&name.replacen("Zerune", "OpenCode (Rune)", 1));
         Product {
             name: name.to_owned(),
             folder,
@@ -153,7 +142,16 @@ impl Product {
     pub fn toast_activator(&self) -> String {
         self.to_spec().toast_activator()
     }
+    #[cfg(all(windows, feature = "runtime"))]
+    /// Name used for shortcuts and installation paths before the display-name change.
+    pub(crate) fn legacy_name(&self) -> String {
+        match self.name.strip_prefix("Zerune") {
+            Some(suffix) if suffix.is_empty() || suffix.starts_with(' ') => format!("OpenCode (Rune){suffix}"),
+            _ => self.name.clone(),
+        }
+    }
 
+    /// The install folder's name: the production app ID, or the build name without parentheses.
     pub fn folder(&self) -> String {
         self.folder.clone()
     }
@@ -205,6 +203,7 @@ impl Product {
             .with_homepage(HOMEPAGE)
             .with_accepted_artifacts(vec!["desktop-rune".to_owned(), "desktop".to_owned()])
             .with_allowed_existing_exes(vec![
+                LEGACY_EXE.to_owned(),
                 "OpenCode.exe".to_owned(),
                 "OpenCode Dev.exe".to_owned(),
             ])

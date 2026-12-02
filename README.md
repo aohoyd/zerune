@@ -1,14 +1,4 @@
-<p align="center">
-  <a href="https://opencode.ai">
-    <picture>
-      <source srcset="https://opencode.ai/brand/files/opencode-wordmark-transparent-dark.svg" media="(prefers-color-scheme: dark)">
-      <source srcset="https://opencode.ai/brand/files/opencode-wordmark-transparent-light.svg" media="(prefers-color-scheme: light)">
-      <img src="https://opencode.ai/brand/files/opencode-wordmark-transparent-light.svg" alt="OpenCode" height="44">
-    </picture>
-  </a>
-</p>
-
-<h3 align="center">OpenCode (Rune)</h3>
+<h1 align="center">Zerune</h1>
 
 <p align="center">
   OpenCode Desktop, rewritten from scratch in Rust on <a href="https://github.com/anomalyco/rune">Rune</a>.<br>
@@ -25,11 +15,11 @@
   <picture>
     <source srcset="docs/assets/app-hero-dark.png" media="(prefers-color-scheme: dark)">
     <source srcset="docs/assets/app-hero-light.png" media="(prefers-color-scheme: light)">
-    <img src="docs/assets/app-hero-light.png" alt="OpenCode (Rune) session with native GPU generative UI, vector flowchart, and split diff review" width="100%">
+    <img src="docs/assets/app-hero-light.png" alt="Zerune session with native GPU generative UI, vector flowchart, and split diff review" width="100%">
   </picture>
 </p>
 
-## Try the `dev` build
+## Try Zerune
 
 No Electron, no DOM, no Chromium at startup. Download the latest `dev` build:
 
@@ -85,7 +75,7 @@ To scaffold a new Psychoscript JS plugin (`plugins/<id>/`) or decoupled Rust fea
 | Target | Command |
 | --- | --- |
 | **Standalone `session-view` playground** (no server) | `cargo run -p session-view --example read_only` |
-| **Local macOS `.app`** (`~/Applications/OpenCode (Rune).app`) | `apps/desktop/scripts/dev.sh` (or `--release`) |
+| **Local macOS `.app`** (`~/Applications/Zerune.app`) | `apps/desktop/scripts/dev.sh` (or `--release`) |
 | **Browser `wasm32`/WebGPU** (`apps/web`) | `pwsh scripts/web.ps1` |
 
 > **Release builds:** `--profile release` is what ships — fat LTO, one codegen unit, plus the PGO profiles in `apps/desktop/pgo/` via `pwsh apps/desktop/scripts/release.ps1` (Windows x64) and `apps/desktop/scripts/build-app.sh` (Apple Silicon macOS). A plain `cargo build --release` omits the PGO profile and takes 25–60 minutes and ~10 GB RAM for one `rustc`. Use `--profile release-quick` or `--profile release-thin` for fast optimized iteration ([docs/fast-builds.md](docs/fast-builds.md)).
@@ -98,7 +88,7 @@ Organized by **progressive disclosure** across four tiers: start at Tier 1 and s
   <picture>
     <source srcset="docs/assets/architecture-dark.svg" media="(prefers-color-scheme: dark)">
     <source srcset="docs/assets/architecture-light.svg" media="(prefers-color-scheme: light)">
-    <img src="docs/assets/architecture-light.svg" alt="OpenCode (Rune) four-tier progressive disclosure architecture" width="100%">
+    <img src="docs/assets/architecture-light.svg" alt="Zerune four-tier progressive disclosure architecture" width="100%">
   </picture>
 </p>
 

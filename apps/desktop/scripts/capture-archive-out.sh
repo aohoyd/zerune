@@ -7,7 +7,7 @@ OUT=${1:-captures/archive-out}
 mkdir -p "$OUT"
 cargo build -p opencode-desktop
 TARGET=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
-BIN="$TARGET/debug/opencode-desktop"
+BIN="$TARGET/debug/zerune"
 COMMON="--fixture apps/desktop/assets/fixture.json --size 1400x460 --scale 2 --theme dark"
 "$BIN" $COMMON --playground "Sidebar/Archive out" --variant "Archive one, then Undo" --fps 60 --duration 3.4 --video "$OUT/archive-out-one.mp4"
 "$BIN" $COMMON --playground "Sidebar/Archive out" --variant "Burst of three, then Undo" --fps 60 --duration 5.2 --video "$OUT/archive-out-burst.mp4"

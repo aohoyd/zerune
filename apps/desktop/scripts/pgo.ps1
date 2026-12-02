@@ -111,7 +111,7 @@ try {
         Invoke-Cargo @('build', '--release', '--target', $triple, '-p', 'opencode-desktop-thin')
 
         New-Item -ItemType Directory -Force $stageDir | Out-Null
-        $exe = Join-Path $stageDir 'opencode-desktop.exe'
+        $exe = Join-Path $stageDir 'zerune.exe'
         $dll = Join-Path $stageDir 'opencode-desktop.dll'
         Copy-Item -LiteralPath (Join-Path $appBin 'opencode-desktop-thin.exe') -Destination $exe -Force
         Copy-Item -LiteralPath (Join-Path $appBin 'opencode_desktop_app.dll') -Destination $dll -Force
@@ -127,7 +127,7 @@ try {
     } else {
         & (Join-Path $root 'apps/desktop/scripts/release.ps1') -Target $triple -Cargo $Cargo -Package opencode-desktop -Instrument
         if ($LASTEXITCODE -ne 0) { throw 'the instrumented one-file build failed' }
-        $exe = Join-Path $appBin 'opencode-desktop.exe'
+        $exe = Join-Path $appBin 'zerune.exe'
         $instrumentedBinary = $exe
     }
 } finally {

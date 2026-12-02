@@ -87,7 +87,7 @@ time what it is worth.
 - **After a pin bump, re-key it with the Windows one.** Name the names-draft
   `pgo-train/order-train-<sha>`: that one pull request builds both training exes (`release.ps1` looks
   for `pgo-train/` at the start, `build-app.sh` for "order-train" anywhere). Take
-  `Contents/MacOS/opencode-desktop` out of the `build-opencode-rune-pr-macos-arm64` artifact's zip and
+  `Contents/MacOS/zerune` out of the `build-opencode-rune-pr-macos-arm64` artifact's zip and
   run `node scripts/pgo-rekey.mjs --counts apps/desktop/pgo/aarch64-apple-darwin.profdata --names <that exe>`
   `--out apps/desktop/pgo/aarch64-apple-darwin.profdata --stamp apps/desktop/pgo/aarch64-apple-darwin.txt`
   `--commit <sha> --rune <rev> --min-kept 90`. The tool reads the names and control-flow hashes from

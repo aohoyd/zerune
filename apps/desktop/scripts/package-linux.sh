@@ -5,7 +5,7 @@ bin=$(realpath "${1:?usage: package-linux.sh binary output-directory}")
 mkdir -p "${2:?missing output directory}"
 out=$(realpath "$2")
 version=${OPENCODE_RUNE_VERSION:?}
-expected="opencode-rune $version (${OPENCODE_RUNE_BUILD_CHANNEL:?})"
+expected="zerune $version (${OPENCODE_RUNE_BUILD_CHANNEL:?})"
 [[ $("$bin" --version) == "$expected" ]] || { echo "Expected $expected" >&2; exit 1; }
 
 # Match official OpenCode channel identities, icons, and window classes
@@ -472,6 +472,7 @@ cp -a "$root/usr" "%{buildroot}/"
 $compat_rpm_install
 
 %files
+/usr/bin/zerune
 /usr/bin/$slug
 /usr/bin/opencode-agent-engine
 $icon_rpm_files

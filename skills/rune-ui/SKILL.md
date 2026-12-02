@@ -1,11 +1,11 @@
 ---
 name: rune-ui
-description: "Write ```ui outlines that render as native frames, rows, chat threads, key-value facts, statuses, and controls in OpenCode (Rune) replies. Use when showing a UI mockup, product flow, before-and-after layout, settings screen, or status summary to a user in OpenCode (Rune)."
+description: "Write ```ui outlines that render as native frames, rows, chat threads, key-value facts, statuses, and controls in Zerune replies. Use when showing a UI mockup, product flow, before-and-after layout, settings screen, or status summary to a user in Zerune."
 ---
 
 # Generative UI outlines (`ui`)
 
-In OpenCode (Rune), a ```` ```ui ```` code fence in a chat reply renders as native UI parts instead of a raw code block. Surround it with ordinary Markdown prose, headings, or code fences as needed.
+In Zerune, a ```` ```ui ```` code fence in a chat reply renders as native UI parts instead of a raw code block. Surround it with ordinary Markdown prose, headings, or code fences as needed.
 
 ## Rules
 
@@ -199,7 +199,7 @@ box
 Validate a reply or standalone outline from the command line (`0` when clean, `1` with line numbers and suggestions when invalid):
 
 ~~~~sh
-opencode-desktop --check-ui - <<'EOF'
+zerune --check-ui - <<'EOF'
 ```ui
 row
   box Before

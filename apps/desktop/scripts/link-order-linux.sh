@@ -171,8 +171,8 @@ run_link() {
 
 # Anything this script does not order is handed on at once (still benefiting from auto-detected linker).
 case "$(basename "${out:-none}")" in
-  opencode-desktop | opencode_desktop-*) ;;
-  *) run_link "$@" ;;
+  zerune | zerune-*) ;;
+  *) exec "$cc_bin" "$@" ;;
 esac
 if [ "${OPENCODE_RUNE_ICF:-1}" = 1 ] && [ "$has_icf" = 0 ] && [ "$zig_cc" = 0 ] && { [ "$lld" = 1 ] || [ "$mold" = 1 ]; }; then
   icf_args=(-Wl,--icf=safe)

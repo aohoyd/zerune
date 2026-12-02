@@ -1,6 +1,6 @@
-# Builds OpenCode (Rune)'s Windows artifacts into -Out:
+# Builds Zerune's Windows artifacts into -Out:
 #
-#   OpenCode-Rune-<version>-windows-<arch>.tar.zst    the install folder (opencode-desktop.exe, opencode-desktop.dll,
+#   OpenCode-Rune-<version>-windows-<arch>.tar.zst    the install folder (zerune.exe, opencode-desktop.dll,
 #                                                     i18n/ non-English locales, the toasts' icon, the licences), the updater's windows-<arch>-zst target
 #   OpenCode-Rune-<version>-windows-<arch>.zip        legacy DEFLATE zip of the same folder (windows-<arch> target)
 #   OpenCode-Rune-<version>-windows-<arch>-setup.exe  the setup, with the .tar.zst payload embedded
@@ -114,7 +114,7 @@ if ($Payload) {
         Write-Warning 'Building an instrumented PGO training artifact: use for training only, never distribute or install.'
     }
 
-    # Externalize non-English locales into i18n/ beside opencode-desktop.exe
+    # Externalize non-English locales into i18n/ beside zerune.exe
     # (crates/opencode-i18n/build.rs, src/bundle.rs) so opencode-desktop.dll embeds English only
     # (~8 MiB removed from .rdata). Local `cargo run` leaves this unset and keeps all locales embedded.
     $prevBundleAssets = $env:OPENCODE_RUNE_BUNDLE_ASSETS
@@ -127,7 +127,7 @@ if ($Payload) {
             # source (perf/README.md). Only the debug directory of the exe differs from a build without:
             # release.ps1 asks for the line tables, in a way that keeps every symbol's name.
             $symbols = $env:OPENCODE_RUNE_SYMBOLS -eq '1' -or $env:GITHUB_HEAD_REF -match 'symbols'
-            # The shipped app is two files: a thin opencode-desktop.exe (apps/desktop-thin) that loads the
+            # The shipped app is two files: a thin zerune.exe (apps/desktop-thin) that loads the
             # app from opencode-desktop.dll beside it (apps/desktop-library: the same code, allocator and
             # profile as the one-file exe). Windows Defender checks a new exe before its first process
             # exists at 30-36 ms per MiB of the exe, and does not check a library that way
@@ -184,12 +184,12 @@ if ($Payload) {
     Invoke-Cargo (@('build', '--locked', '--manifest-path', (Join-Path $root 'apps/agent-engine/Cargo.toml'), '--target-dir', $agentTarget, '--target', $triple) + @(if ($Profile -eq 'release') { '--release' }))
     $agentProfile = if ($Profile -eq 'release') { 'release' } else { 'debug' }
     Copy-Item (Join-Path $agentTarget "$triple/$agentProfile/opencode-agent-engine.exe") $stage
-    $exe = Join-Path $stage 'opencode-desktop.exe'
+    $exe = Join-Path $stage 'zerune.exe'
     if ($thin) {
         Copy-Item (Join-Path $appBin 'opencode-desktop-thin.exe') $exe
         Copy-Item (Join-Path $appBin 'opencode_desktop_app.dll') (Join-Path $stage 'opencode-desktop.dll')
     } else {
-        Copy-Item (Join-Path $appBin 'opencode-desktop.exe') $exe
+        Copy-Item (Join-Path $appBin 'zerune.exe') $exe
     }
     # Every language but English: opencode-i18n's build script wrote `<id>.txt` and `<id>.spans`
     # beside the built binary (`crates/opencode-i18n/build.rs`).
@@ -220,6 +220,8 @@ if ($Payload) {
     if ($emptySpans.Count -gt 0) {
         throw "zero-byte span tables in ${i18nDst}: $($emptySpans -join ', ')"
     }
+    # Earlier updaters and pinned shortcuts launch this filename.
+    Copy-Item $exe (Join-Path $stage 'opencode-desktop.exe')
     if (-not $cross) {
         # Redirect any raw profile emitted by the `--version` smoke check of an instrumented build
         # into a throwaway folder so it never pollutes a training raw directory.
@@ -230,6 +232,8 @@ if ($Payload) {
                 New-Item -ItemType Directory -Force $smokeRaw | Out-Null
                 $env:LLVM_PROFILE_FILE = Join-Path $smokeRaw 'version-%m-%p.profraw'
             }
+            $legacy = (& (Join-Path $stage 'opencode-desktop.exe') --version | Out-String).Trim()
+            if ($legacy -ne "opencode-rune $version ($channel)") { throw "Legacy updater version check failed: '$legacy'" }
             $reported = (& $exe --version | Out-String).Trim()
         } finally {
             if ($null -eq $prevLlvmProfile) {
@@ -239,7 +243,7 @@ if ($Payload) {
             }
             if ($smokeRaw) { Remove-Item -Recurse -Force $smokeRaw -ErrorAction SilentlyContinue }
         }
-        if ($reported -ne "opencode-rune $version ($channel)") { throw "opencode-desktop --version reported '$reported', expected 'opencode-rune $version ($channel)'" }
+        if ($reported -ne "zerune $version ($channel)") { throw "zerune --version reported '$reported', expected 'zerune $version ($channel)'" }
     }
     if ($env:OPENCODE_RUNE_BUNDLE_CLI -ne '0') {
         $js = if (Get-Command bun -ErrorAction SilentlyContinue) { 'bun' } elseif (Get-Command node -ErrorAction SilentlyContinue) { 'node' } else { throw 'Need bun or node on PATH to fetch bundled opencode-cli.' }
@@ -276,7 +280,7 @@ if ($Payload) {
     $embed = $tarZst
     Remove-Item -Recurse -Force $stage
     # The PDB keeps the name its image looks for beside itself: the library's, which holds the app.
-    if ($isRelease -and $symbols) { Copy-Item (Join-Path $appBin $(if ($thin) { 'opencode_desktop_app.pdb' } else { 'opencode_desktop.pdb' })) $Out }
+    if ($Profile -eq 'release' -and $symbols) { Copy-Item (Join-Path $appBin $(if ($thin) { 'opencode_desktop_app.pdb' } else { 'zerune.pdb' })) $Out }
 }
 
 $env:OPENCODE_RUNE_SETUP_PAYLOAD = $embed
