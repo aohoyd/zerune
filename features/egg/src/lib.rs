@@ -1,9 +1,8 @@
 //! The new-session page's Easter egg, as Desktop's (`new-session/wordmark*`, `pin-board*`,
 //! `brick-breaker*`, `pin-sound.ts`): something lives in the top counter of the wordmark's final
 //! "e". Its eyes peek out when the pointer comes near; pulling it out pops every letter into a 3D
-//! board of 800 pins that lean toward the pointer and fly when knocked; dropping the lodger on the
-//! composer plays Brick Breaker with the pins as bricks; carrying it back into the "e" packs the
-//! board away.
+//! board of pins. Dropping the lodger on the composer plays Brick Breaker with the pins;
+//! carrying it back into the "e" packs the board away.
 //!
 //! Nothing of it runs, allocates or draws until the pointer comes near the "e": the page's
 //! wordmark is the plain one (`view::logo_at`), and `Egg::live` is `None`. While it moves, the
@@ -17,6 +16,7 @@ mod ease;
 pub mod gpu;
 mod input;
 pub mod lodger;
+mod logo;
 pub mod pins;
 pub mod rng;
 pub mod sound;
@@ -108,8 +108,8 @@ impl Geo {
     /// (`fitStage`).
     pub fn stage(&self) -> Stage {
         let [x, y, w, h] = self.logo;
-        let pitch = (w / 78.0).round().max(3.0);
-        Stage { x: (x + (w - pitch * 78.0) / 2.0).round(), y: (y + (h - pitch * 14.0) / 2.0).round(), k: pitch / 3.0 }
+        let pitch = (w / 58.0).round().max(3.0);
+        Stage { x: (x + (w - pitch * 58.0) / 2.0).round(), y: (y + (h - pitch * 14.0) / 2.0).round(), k: pitch / 3.0 }
     }
 
     fn composer_span(&self) -> Option<[f64; 3]> {
@@ -472,7 +472,7 @@ fn trace(live: &Live, now: f64) {
         let [cx, cy] = d.critter.apply(0.0, 0.0);
         let mut line = format!(
             "{{\"t\":{now:.6},\"state\":\"{:?}\",\"x\":{cx},\"y\":{cy},\"cx\":{},\"cy\":{},\"body\":{},\"eyes\":{},\"pin\":{},\"neck\":{},\"notch\":{},\"letter0\":{},\"letter7\":{},\"flat\":\"{:?}\"",
-            live.state, c.x, c.y, d.body, d.eyes, d.pin, d.neck, d.notch, d.letters[0].0, d.letters[7].0, live.page.flat
+            live.state, c.x, c.y, d.body, d.eyes, d.pin, d.neck, d.notch, d.letters[0].0, d.letters[5].0, live.page.flat
         );
         let [poll_us, prepare_us] = COST.with(Cell::get);
         let (heap, footprint) = memory_stats();

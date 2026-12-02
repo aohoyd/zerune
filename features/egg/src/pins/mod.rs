@@ -13,25 +13,7 @@ use machine::{Board, Event, Pin, PinPhase};
 use super::rng::Rng;
 use super::sound::Cue;
 
-/// The wordmark as a 78x14 pin grid: 1 = counter shadow, 2 = "open", 3 = "code".
-const GRID: [&str; 14] = [
-    "..................................................................33..........",
-    "..................................................................33..........",
-    "22222222..22222222..22222222..222222....33333333..33333333..33333333..33333333",
-    "22222222..22222222..22222222..222222....33333333..33333333..33333333..33333333",
-    "22....22..22....22..22....22..22....22..33........33....33..33....33..33....33",
-    "22....22..22....22..22....22..22....22..33........33....33..33....33..33....33",
-    "22111122..22111122..22222222..22111122..33111111..33111133..33111133..33333333",
-    "22111122..22111122..22222222..22111122..33111111..33111133..33111133..33333333",
-    "22111122..22111122..22111111..22111122..33111111..33111133..33111133..33111111",
-    "22111122..22111122..22111111..22111122..33111111..33111133..33111133..33111111",
-    "22222222..22222222..22222222..22111122..33333333..33333333..33333333..33333333",
-    "22222222..22222222..22222222..22111122..33333333..33333333..33333333..33333333",
-    "..........22..................................................................",
-    "..........22..................................................................",
-];
-
-pub const COLS: f64 = 78.0;
+pub const COLS: f64 = 58.0;
 pub const ROWS: f64 = 14.0;
 pub const REST_TILT: [f64; 2] = [0.42, 0.7];
 /// The reveal's span with the `sweep` entrance (the story's static board).
@@ -152,7 +134,17 @@ pub struct Pins {
 impl Pins {
     /// A new board (`mountPinBoard`), born at `now`; `still` is Reduce Motion: it shows at rest.
     pub fn new(entrance: Entrance, now: f64, still: bool) -> Pins {
-        let pins = GRID.iter().enumerate().flat_map(|(r, row)| row.bytes().enumerate().filter(|(_, b)| *b != b'.').map(move |(c, b)| Pin::new(c as u8, r as u8, b - b'0'))).collect();
+        // One pin covers three logo units. Traverse in row order for the reveal animation.
+        let mut grid = [[0; COLS as usize]; ROWS as usize];
+        for &(x, y, w, h, shadow) in super::logo::RECTS {
+            let level = if shadow { 1 } else if x < 90 { 2 } else { 3 };
+            for row in &mut grid[usize::from(y / 3)..usize::from((y + h) / 3)] {
+                row[usize::from(x / 3)..usize::from((x + w) / 3)].fill(level);
+            }
+        }
+        let pins = grid.iter().enumerate().flat_map(|(r, row)| row.iter().enumerate()
+            .filter(|(_, level)| **level != 0)
+            .map(move |(c, &level)| Pin::new(c as u8, r as u8, level))).collect();
         Pins {
             pins,
             view: View { pitch: 7.0, depth: 12.0, size: 6.0, ..View::default() },
@@ -413,7 +405,7 @@ fn starter_dist(p: &Pin) -> f64 {
     (f64::from(p.c) - 75.0).hypot((f64::from(p.r) - 3.0) * 1.4)
 }
 
-/// Radial chain reaction from the starter pin in the "e" (column 75, row 3).
+/// Radial chain reaction from the starter pin in the "e" (column 55, row 3).
 pub fn chain_of(p: &Pin, age: f64) -> f64 {
     let u = ((age - (starter_dist(p) / 76.0) * 0.62) / 0.36).clamp(0.0, 1.0);
     let rem = 1.0 - u;

@@ -50,7 +50,7 @@ impl Lodger {
         c.pin_rot = (c.x - REST[0]) * 2.5;
         c.pin_scale = 1.0 + stress * 0.35;
         let (x, y) = (c.x, c.y);
-        let p = &mut self.poses[7];
+        let p = &mut self.poses[5];
         p.x = (x - REST[0]) * 0.12;
         p.y = (y - REST[1]) * 0.12;
         p.sx = 1.0 + stress * 0.05;
@@ -83,7 +83,7 @@ impl Lodger {
         }
         s.send(Event::Settled { phase: Phase::Snap });
         self.rest_hidden();
-        s.sound(Cue::Slot { column: 70.0, columns: 78.0, x: self.c.x, width: W }, self.now);
+        s.sound(Cue::Slot { column: 50.0, columns: 58.0, x: self.c.x, width: W }, self.now);
         self.blink_once();
     }
 
@@ -117,7 +117,7 @@ impl Lodger {
             self.land(0.38, s);
         }
         if land[2] {
-            s.sound(Cue::Slot { column: 75.0, columns: 78.0, x: PIN_SLOT[0], width: W }, self.now);
+            s.sound(Cue::Slot { column: 55.0, columns: 58.0, x: PIN_SLOT[0], width: W }, self.now);
         }
         if land[3] {
             self.land(0.32, s);
@@ -144,7 +144,7 @@ impl Lodger {
         c.notch = if t < 1.35 { 1.0 } else { 0.0 };
         c.pin_opacity = if t < 1.35 { 1.0 } else { 0.0 };
         for (i, p) in self.poses.iter_mut().enumerate() {
-            let start = (7 - i) as f64 * 0.08;
+            let start = (5 - i) as f64 * 0.08;
             p.opacity = 1.0 - seg(t, start, start + 0.28);
             p.x = 0.0;
             p.y = 0.0;
@@ -174,7 +174,7 @@ impl Lodger {
         }
         if t < 1.35 {
             let u = seg(t, 1.05, 1.35);
-            c.x = lerp(HOME, 233.0, ease_in_out(u));
+            c.x = lerp(HOME, 173.0, ease_in_out(u));
             c.y = lerp(GROUND, 18.0, ease_out(u)) - (pi * u).sin() * 7.0;
             c.pin_x = lerp(HOME, PIN_SLOT[0], ease_in_out(u));
             c.pin_y = lerp(GROUND - 12.5, PIN_SLOT[1], ease_in_out(u));
@@ -183,7 +183,7 @@ impl Lodger {
             return;
         }
         let u = seg(t, 1.35, 1.72);
-        c.x = lerp(233.0, HOME, ease_in_out(u));
+        c.x = lerp(173.0, HOME, ease_in_out(u));
         c.y = lerp(18.0, GROUND, u) - (pi * u).sin() * 10.0;
         c.squint = if t > 1.72 { 0.35 } else { 1.0 };
     }
@@ -284,7 +284,7 @@ impl Lodger {
         let mut ran = [false; 2];
         let reached = run_cues(&SLOT_PACK, cue, t, |i| ran[i] = true);
         if ran[0] {
-            s.sound(Cue::Slot { column: 75.0, columns: 78.0, x: HOLE[0], width: W }, self.now);
+            s.sound(Cue::Slot { column: 55.0, columns: 58.0, x: HOLE[0], width: W }, self.now);
         }
         if ran[1] {
             self.blink_once();
@@ -297,7 +297,7 @@ impl Lodger {
             return self.rest_hidden();
         }
         for (i, p) in self.poses.iter_mut().enumerate() {
-            let start = 0.32 + (i as f64 / 7.0) * 0.48;
+            let start = 0.32 + (i as f64 / 5.0) * 0.48;
             p.opacity = seg(t, start, start + 0.32);
             p.x = 0.0;
             p.y = 0.0;
