@@ -53,6 +53,9 @@ impl AutoAcceptHost for App {
             .map(|p| p.id.as_str())
     }
 
+    fn session_manages_access(&self, id: &str) -> bool {
+        crate::pickers::access::managed(self, id)
+    }
     fn pending(&self) -> &[Pending] {
         &self.pending
     }

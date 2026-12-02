@@ -580,6 +580,7 @@ mod face_ops {
     use crate::palette::Pal;
 
     pub(super) trait PermFaceOps: 'static {
+        fn dock_allow_always(&self, session: &str) -> bool;
         fn active(&self) -> Option<(Pending, usize)>;
         fn origin(&self, session: &str) -> Option<String>;
         fn schedule(&self, trigger: &AutomationTrigger) -> String;
@@ -597,6 +598,7 @@ mod face_ops {
     const _: Option<&dyn PermFaceOps> = None;
 
     impl<S: DockHost> PermFaceOps for S {
+        fn dock_allow_always(&self, session: &str) -> bool { DockHost::dock_allow_always(self, session) }
         fn active(&self) -> Option<(Pending, usize)> { ops::perm_active(self) }
         fn origin(&self, session: &str) -> Option<String> { ops::perm_origin(self, session) }
         fn schedule(&self, trigger: &AutomationTrigger) -> String {
@@ -694,7 +696,7 @@ fn face_inner(s: &dyn face_ops::PermFaceOps, p: &Pal) -> Option<Vec<El>> {
         if live { s.wire_answer(b, std::rc::Rc::clone(&bound), decision) } else { b }
     };
     let deny = answer("perm-deny", t!("ui.permission.deny"), Variant::Neutral, "reject");
-    let approve = if !can_save {
+    let approve = if !can_save || !s.dock_allow_always(&session) {
         let label = if automation.is_some() { t!("rune.permission.allowAutomation") } else { t!("ui.permission.allowOnce") };
         answer("perm-once", label, Variant::Submit, "once")
     } else {

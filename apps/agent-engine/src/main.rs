@@ -112,6 +112,8 @@ async fn main() -> Result<()> {
                         "id": driver.id(),
                         "name": driver.display_name(),
                         "installed": driver.installed(),
+                        "access": driver.access_modes(),
+                        "plan": driver.supports_plan(),
                         "reasoning": driver.reasoning_levels(),
                         "steering": driver.steering_mode(),
                     })

@@ -264,7 +264,10 @@ impl SendFailedHost for App {
         }
     }
 
-    fn picked_choice(&self) -> (Option<String>, Option<ModelRef>) { crate::pickers::PickerHost::picked_choice(self) }
+    fn picked_access(&self) -> Option<opencode_kit::access::Access> { crate::pickers::access::selected(self) }
+    fn picked_choice(&self) -> (Option<String>, Option<ModelRef>) {
+        crate::pickers::PickerHost::picked_choice(self)
+    }
 
     fn on_send_result(&mut self, id: &str, result: SendResult) {
         if result == SendResult::Failed && let Some(sid) = rune::Tracked::untracked(&self.unsent).get(id).map(|s| s.session.clone()) {

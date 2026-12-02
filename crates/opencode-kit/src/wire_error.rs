@@ -39,6 +39,8 @@ pub enum WireKind {
     Status { status: u16, tag: Option<String>, message: Option<String> },
     /// OpenCode's answer, without what the call needed from it.
     Shape(String),
+    /// A composer policy could not be enforced before admitting the prompt.
+    AccessPolicy(String),
     /// The response exceeded its inline budget. Length is the declared transfer length when
     /// the headers alone established the refusal, not the size of a tool string inside JSON.
     TooLarge { limit: u64, length: Option<u64> },
@@ -61,6 +63,13 @@ impl WireError {
 
     pub(crate) fn set_session_not_found(&mut self, value: bool) {
         self.session_not_found = value;
+    }
+
+    pub(crate) fn access_policy(mut self) -> Self {
+        if !matches!(self.kind, WireKind::AccessPolicy(_)) {
+            self.kind = WireKind::AccessPolicy(format!("Could not verify access settings. {}", self.kind));
+        }
+        self
     }
 
     /// The HTTP status OpenCode answered with, when it refused.
@@ -262,6 +271,7 @@ impl fmt::Display for WireKind {
                 Some(m) => write!(f, "{m}: http status: {status}"),
                 None => write!(f, "http status: {status}"),
             },
+            WireKind::AccessPolicy(e) => write!(f, "access policy: {e}"),
             WireKind::Shape(e) | WireKind::Other(e) => write!(f, "{e}"),
         }
     }
@@ -277,7 +287,9 @@ impl WireError {
         let (call, rest) = text.split_once(": ")?;
         let (method, path) = call.split_once(' ')?;
         let method = ["GET", "POST", "PATCH", "PUT", "DELETE"].into_iter().find(|m| *m == method)?;
-        let kind = if let Some(e) = rest.strip_prefix("connection failed: ") {
+        let kind = if let Some(e) = rest.strip_prefix("access policy: ") {
+            WireKind::AccessPolicy(e.into())
+        } else if let Some(e) = rest.strip_prefix("connection failed: ") {
             WireKind::Unreachable(e.to_owned())
         } else if rest == "timeout" {
             WireKind::TimedOut

@@ -372,24 +372,22 @@ fn wrap_button_face(
     current: &str,
     open_here: bool,
     uses_drawer: bool,
+    title: &'static str,
     button: El,
 ) -> El {
     // A new label resizes it and moves its neighbours in the choice, with no glide.
-    let mut button = apply_trigger_label(button, kind.choose_label(), current)
-        .has_popup(if kind == Kind::Model || uses_drawer {
-            rune::HasPopup::Dialog
-        } else {
-            rune::HasPopup::Menu
-        })
-        .expanded(open_here)
-        .motion(Spring::NONE);
+
+    let mut button = button.label(title).motion(Spring::NONE);
+    if kind != Kind::Model {
+        button = button.expanded(open_here);
+    }
     if open_here && kind != Kind::Model {
         button = button.fill(p.pressed).hover(Color::TRANSPARENT);
     }
     // Keep the shortcut keycaps on toolbar tooltips.
     // The model path is useful even in a narrow window with a pointer.
     if !open_here && (!uses_drawer || kind == Kind::Model) {
-        let help = if kind == Kind::Model { current } else { kind.choose_label() };
+        let help = if kind == Kind::Model { current } else { title };
         button = button.help(help).help_above();
         if let Some(bind) = match kind {
             Kind::Agent => Some(opencode_ui::keymap::Bind::Agent),
@@ -408,7 +406,7 @@ fn wrap_button_face(
 /// list on a press.
 fn wrap<S: PickerHost>(s: &S, p: &Pal, kind: Kind, current: &str, button: El) -> El {
     let open_here = s.pickers().open() == Some(kind);
-    let button = wrap_button_face(p, kind, current, open_here, s.picker_uses_drawer(kind), button)
+    let button = wrap_button_face(p, kind, current, open_here, s.picker_uses_drawer(kind), if kind == Kind::Agent { s.picker_mode_title() } else { kind.choose_label() }, button)
         .on_press(move |s: &mut S, tx: &mut Tx| open::<S>(s, kind, tx));
     // A Kobalte `Menu.Trigger` (`editor.tsx:1153`) opens on the mouse's `pointerdown`; the model's
     // dialog opens on the click.
@@ -420,14 +418,11 @@ fn wrap<S: PickerHost>(s: &S, p: &Pal, kind: Kind, current: &str, button: El) ->
 }
 
 #[inline(never)]
-fn agent_icon_face(p: &Pal, name: &str, open_here: bool, uses_drawer: bool) -> El {
-    let choose = opencode_i18n::t!("ui.promptInput.chooseAgent");
-    let b = apply_trigger_label(el().key(Kind::Agent.key()).role("button"), choose, name)
-        .has_popup(if uses_drawer {
-            rune::HasPopup::Dialog
-        } else {
-            rune::HasPopup::Menu
-        })
+fn agent_icon_face(p: &Pal, name: &str, open_here: bool, choose: &'static str) -> El {
+    let b = el()
+        .key(Kind::Agent.key())
+        .role("button")
+        .label_static(choose)
         .expanded(open_here)
         .size(28.0, 28.0)
         .radius(6.0)
@@ -493,14 +488,7 @@ pub fn triggers<S: PickerHost>(s: &S, p: &Pal) -> Vec<El> {
     let model = selected.model;
     let mut out = Vec::new();
     if s.picker_show_agent() {
-        out.push(trigger(
-            s,
-            p,
-            Kind::Agent,
-            &capitalize(&selected.agent),
-            p.muted,
-            true,
-        ));
+        out.push(trigger(s, p, Kind::Agent, &s.picker_mode_label(), p.muted, true));
     }
     if s.picker_model_presets() {
         out.push(
@@ -633,6 +621,7 @@ fn picker_menu_width(kind: Kind, items: &[Item]) -> f32 {
         Kind::Project => 240.0,
         // `fitMenuToOptions` (`packages/app/src/composer/editor/editor.tsx`, opencode#60026): the
         // agent menu is as wide as its longest option, with 24 pt before the check.
+        Kind::Agent if items.iter().any(|i| !i.note.is_empty()) => 360.0,
         Kind::Agent => hug(24.0),
         // `min-width: 160px` (`packages/ui/src/navigation/menu/menu.css`), wider for a longer option.
         Kind::Effort | Kind::Speed | Kind::Model => hug(MENU.gap).max(160.0),
@@ -725,6 +714,7 @@ mod picker_ops {
         fn picker_active(&self) -> Option<String>;
         fn picker_current(&self, kind: Kind) -> String;
         fn picker_items(&self) -> PickerItems;
+        fn agent_option(&self, p: &Pal, opt: Opt, item: &super::Item) -> Opt;
         fn project_lead(&self, p: &Pal, key: &str, label: &str) -> Option<El>;
         fn surface(&self, p: &Pal, kind: Kind) -> El;
         fn option(&self, p: &Pal, opt: Opt, key: Rc<str>) -> El;
@@ -738,6 +728,14 @@ mod picker_ops {
         fn picker_active(&self) -> Option<String> { <S as PickerHost>::picker_active(self) }
         fn picker_current(&self, kind: Kind) -> String { <S as PickerHost>::picker_current(self, kind) }
         fn picker_items(&self) -> PickerItems { <S as PickerHost>::picker_items(self) }
+        fn agent_option(&self, p: &Pal, mut opt: Opt, item: &super::Item) -> Opt {
+            opt = opt.checked(self.picker_mode_checked(&item.key));
+            if item.key == "toggle/plan" {
+                opt = opt.role("menuitemcheckbox").checked(false).trailing(super::plan_switch(self, p));
+            }
+            if !item.note.is_empty() { opt = opt.after(rune::text(item.note.clone()).font(super::UI).color(p.muted).truncate()); }
+            opt
+        }
         fn project_lead(&self, p: &Pal, key: &str, label: &str) -> Option<El> { self.picker_project_lead(p, key, label) }
         fn surface(&self, p: &Pal, kind: Kind) -> El {
             pop::surface::<S>(p, MENU, ["picker-", kind.key()].concat(), kind.choose_label())
@@ -766,8 +764,9 @@ fn picker_inner(s: &dyn picker_ops::PickerOps, p: &Pal) -> El {
         let is_active = active.as_deref() == Some(item.key.as_str());
         let lead = (!is_add && kind == Kind::Project).then(|| s.project_lead(p, &item.key, &item.label)).flatten();
         let o = picker_item_opt(p, is_add, item, is_active, &selected, lead);
+        let o = if kind == Kind::Agent { s.agent_option(p, o, item) } else { o };
         let row = s.option(p, o, Rc::from(item.key.as_str())).focusable(true).tab_index(-1).no_focus_ring();
-        if is_add { footer = Some(row); } else { list.option(row, is_active); }
+        if is_add || kind == Kind::Agent && item.key == "toggle/plan" { footer = Some(row); } else { list.option(row, is_active); }
     }
     finish_picker_menu(s.knobs(), p, kind, &s.pickers().search.text, menu, list, footer)
 }
@@ -775,4 +774,12 @@ fn picker_inner(s: &dyn picker_ops::PickerOps, p: &Pal) -> El {
 /// The open menu (agent, effort or project), above its trigger.
 pub fn picker<S: PickerHost>(s: &S, p: &Pal) -> El {
     picker_inner(s, p)
+}
+
+
+pub(super) fn plan_switch<S: PickerHost>(s: &S, p: &Pal) -> El {
+    rune_kit::Switch::new(s.picker_mode_checked("toggle/plan"))
+        .web().label(opencode_i18n::t!("rune.composer.access.plan")).hide_label()
+        .on_toggle_tx(|s: &mut S, tx| s.choose_picker_tx("toggle/plan", tx))
+        .build(crate::palette::kit(p))
 }

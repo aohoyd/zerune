@@ -165,6 +165,8 @@ pub struct PickerCatalog {
     pub paid: SharedModelPaid,
     pub agents: SharedAgents,
     /// Each agent's configured model (`/api/agent`'s `model`), which it switches to when picked.
+    pub previous_agent: HashMap<String, String>,
+    pub permission_agents: std::collections::HashSet<String>,
     pub agent_models: SharedAgentModels,
     /// Whether an authoritative live `/api/model` response has installed into this catalog at
     /// least once (remains `false` for the provisional 16-model startup snapshot so fast sends and
@@ -460,6 +462,7 @@ impl Pickers {
         let cat = &mut *self.catalog;
         cat.set_agents_arc(Arc::new(shared::ParsedAgents { agents, agent_models }));
         cat.cache.active_agents = 0;
+        self.permission_agents = agents.as_array().into_iter().flatten().filter(|a| a["permissions"].is_array()).filter_map(|a| a["id"].as_str().map(str::to_owned)).collect();
     }
 
     /// The server's `/api/config` documents: the last that names a `model` decides, as

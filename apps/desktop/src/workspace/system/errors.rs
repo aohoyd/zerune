@@ -72,7 +72,7 @@ impl UserError {
                 Some(m) => (format!("{server} refused it. It says:"), Some(m), None),
                 None => (format!("{server} refused it (HTTP {status})."), None, None),
             },
-            WireKind::Shape(m) | WireKind::Other(m) => (sentence(m), None, None),
+            WireKind::AccessPolicy(m) | WireKind::Shape(m) | WireKind::Other(m) => (sentence(m), None, None),
         };
         let details = format!("Action: {what}\nServer: {server}\nCall: {} {}\nError: {}", e.method, e.path, e.kind);
         UserError { what: what.to_owned(), why, quote, next: next.map(str::to_owned), details }

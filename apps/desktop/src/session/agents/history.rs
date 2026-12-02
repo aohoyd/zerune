@@ -79,7 +79,7 @@ pub(super) fn received(s: &mut App, session: &str, reply: &Value) {
     }
     if let Some(replay) = s.kernel.slots.get_mut(&STATE).replays.remove(session) {
         for event in replay.live {
-            apply(s, session, &event);
+            apply_live(s, session, &event);
         }
     }
 }
@@ -88,7 +88,17 @@ pub(super) fn live(s: &mut App, session: &str, row: &Value) {
     if let Some(replay) = s.kernel.slots.get_mut(&STATE).replays.get_mut(session) {
         replay.live.push(row.clone());
     } else {
-        apply(s, session, row);
+        apply_live(s, session, row);
+    }
+}
+
+fn apply_live(s: &mut App, session: &str, row: &Value) {
+    apply(s, session, row);
+    if row["event"]["type"] == "user"
+        && let Some(h) = s.session(session).map(|i| i.agent.clone())
+        && let Some(mode) = row["event"]["options"]["access"].as_str().and_then(opencode_kit::access::Access::parse)
+    {
+        crate::pickers::access::confirmed(s, &h, session, Some(mode));
     }
 }
 

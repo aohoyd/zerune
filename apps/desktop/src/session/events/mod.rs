@@ -412,6 +412,7 @@ impl App {
         if ty == "session.permissions" && let Some(idx) = self.session_index(sid) {
             let next = opencode_kit::model::BrowserGrant::of(&data["permissions"]);
             if rune::Tracked::untracked(&self.sessions)[idx].browser != next { self.write_session_meta_at(idx, |s| s.browser = next); }
+            crate::pickers::access::confirmed(self, "opencode", &sid, opencode_kit::access::current(&data["permissions"]));
         }
         if crate::recent_page::reloads_on(ty, data) { self.schedule_recent_reload(); }
         // A fork is a new root (`projectFork`, `packages/core/src/session/projector.ts`, stores no

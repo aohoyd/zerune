@@ -28,6 +28,7 @@ pub const VARIANTS: &[(&str, usize)] = &[
     ("Recent and Favorites", 2),
     ("A typo in the search", 3),
     ("An empty search", 4),
+    ("Access and Plan", 5),
 ];
 
 /// The model list open on `query`, as if typed.

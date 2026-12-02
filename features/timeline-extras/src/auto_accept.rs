@@ -28,6 +28,7 @@ pub trait AutoAcceptHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback
     fn project_id_for_session(&self, session_id: &str) -> Option<&str>;
 
     /// Pending permission and form requests across sessions.
+    fn session_manages_access(&self, _session: &str) -> bool { false }
     fn pending(&self) -> &[Pending];
     /// Answers permission request `id` with `decision` (e.g. `"once"`).
     fn reply_permission(&mut self, id: &str, decision: &str);
@@ -54,6 +55,7 @@ pub fn set_project_auto_accept_scoped(host: &mut dyn AutoAcceptHost, scope: &str
 /// Whether session `session`'s permission requests are approved without asking: its
 /// project's own setting on the session's server scope, else the default (`permissions.autoApproves`).
 pub fn auto_accepts(host: &dyn AutoAcceptHost, session: &str) -> bool {
+    if host.session_manages_access(session) { return false; }
     let scope = host.session_scope(session);
     if scope.contains('\0') {
         return false;
@@ -74,6 +76,7 @@ fn active_session_target(host: &dyn AutoAcceptHost) -> Option<(Cow<'_, str>, &st
 
 /// Whether auto-accept is on where ⇧⌘A acts (`autoAccepting`).
 pub fn auto_accepting(host: &dyn AutoAcceptHost) -> bool {
+    if host.active_session_id().is_some_and(|id| host.session_manages_access(id)) { return false; }
     match active_session_target(host) {
         Some((scope, p)) => host.project_auto_accept(scope.as_ref(), p).unwrap_or_else(|| host.auto_accept_default()),
         None => host.auto_accept_default(),
@@ -86,6 +89,10 @@ pub fn auto_accepting(host: &dyn AutoAcceptHost) -> bool {
 pub fn toggle_auto_accept(host: &mut dyn AutoAcceptHost, tx: &mut Tx) {
     use opencode_i18n::t;
     tx.instant();
+    if host.active_session_id().is_some_and(|id| host.session_manages_access(id)) {
+        host.toast_say("This chat uses composer access settings".into(), "Open the access picker to change them.".into());
+        return;
+    }
     let target = active_session_target(host).map(|(scope, p)| (scope.into_owned(), p.to_owned()));
     let has_project = target.is_some();
     let active = !auto_accepting(host);

@@ -239,6 +239,8 @@ impl session_view::dock::DockHost for App {
     fn dock_parent(&self, id: &str) -> Option<String> {
         self.session_untracked(id).and_then(|i| i.parent.as_deref().map(str::to_owned))
     }
+    fn dock_auto_accepts_session(&self, id: &str) -> bool { self.auto_accepts(id) }
+    fn dock_allow_always(&self, id: &str) -> bool { !crate::pickers::access::managed(self, id) }
     fn dock_session_label(&self, id: &str) -> Option<String> {
         let info = self.session_untracked(id)?;
         let title = info.title.trim();
@@ -439,40 +441,22 @@ impl ComposerHost for App {
         for path in files {
             let before_inline = self.composer_ext.attach.files.len();
             let before_paths = self.composer_ext.attach.paths.len();
-            let is_image_ext = crate::attachments::native_mime(path).is_some_and(|m| m.starts_with("image/"));
+            let is_image = crate::attachments::native_mime(path).is_some_and(|m| m.starts_with("image/"));
             let path_str = path.to_string_lossy().into_owned();
-            let normalized: std::path::PathBuf = path.components().collect();
-            let norm_str = normalized.to_string_lossy();
-            let existing_dir = self
+            let existing_path_key = self
                 .composer_ext
                 .attach
                 .paths
                 .iter()
-                .any(|p| (p.path == path_str || p.path == norm_str.as_ref()) && p.mime == opencode_kit::prompt::DIRECTORY_MIME);
-            let existing_image_path_key = self
-                .composer_ext
-                .attach
-                .paths
-                .iter()
-                .find(|p| p.path == path_str && p.mime.starts_with("image/"))
+                .find(|p| p.path == path_str)
                 .map(|p| opencode_kit::prompt::path_attachment_key(&p.path));
             self.attach_path(path);
-            let added_image_key = if self.composer_ext.attach.files.len() > before_inline {
-                self.composer_ext
-                    .attach
-                    .files
-                    .last()
-                    .filter(|f| f.mime.starts_with("image/"))
-                    .map(opencode_kit::prompt::inline_attachment_key)
+            let added_key = if self.composer_ext.attach.files.len() > before_inline {
+                self.composer_ext.attach.files.last().map(opencode_kit::prompt::inline_attachment_key)
             } else if self.composer_ext.attach.paths.len() > before_paths {
-                self.composer_ext
-                    .attach
-                    .paths
-                    .last()
-                    .filter(|p| p.mime.starts_with("image/"))
-                    .map(|p| opencode_kit::prompt::path_attachment_key(&p.path))
-            } else if is_image_ext && !existing_dir {
-                existing_image_path_key.or_else(|| {
+                self.composer_ext.attach.paths.last().map(|p| opencode_kit::prompt::path_attachment_key(&p.path))
+            } else if is_image {
+                existing_path_key.or_else(|| {
                     let name = crate::attachments::name_of(path);
                     self.composer_ext
                         .attach
@@ -485,7 +469,8 @@ impl ComposerHost for App {
                 None
             };
             if normal
-                && let Some(key) = added_image_key
+                && is_image
+                && let Some(key) = added_key
             {
                 insert_pasted_image_mention(self, &key);
             }

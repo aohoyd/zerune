@@ -1,3 +1,5 @@
+mod capabilities;
+pub(crate) use capabilities::opening as access_opening;
 mod catalog;
 pub(crate) mod invocations;
 mod connection;
@@ -68,6 +70,7 @@ struct State {
     replays: HashMap<String, history::Replay>,
     cursor: i64,
     submitting: HashMap<String, String>,
+    capabilities: capabilities::Catalog,
     catalogs: HashMap<&'static str, std::sync::Arc<Value>>,
     options: HashMap<String, Value>,
 }
@@ -131,7 +134,7 @@ fn picker_scope(s: &App) -> Option<(Harness, &str, bool)> {
     }
 }
 
-pub(crate) use options::{model, opening, pick, rows, variants};
+pub(crate) use options::{mode, model, opening, pick, rows, variants};
 
 fn command(s: &mut App, cmd: Value) -> Result<(), String> {
     if !local(s) {
@@ -223,6 +226,10 @@ pub fn submit(s: &mut App, _tx: &mut Tx) -> bool {
         Route::Draft(id) | Route::Session { id, .. } => id.clone(),
         _ => unreachable!(),
     };
+    if s.kernel.slots.get(&STATE).replays.contains_key(&scope) {
+        crate::status_toast::say(s, "Chat settings are loading", "Send once the session history is available.");
+        return true;
+    }
     if s.kernel.slots.get(&STATE).submitting.contains_key(&scope) {
         return true;
     }
@@ -236,7 +243,7 @@ pub fn submit(s: &mut App, _tx: &mut Tx) -> bool {
         .unwrap_or(Value::Null);
     let mut request = json!({"op":"send","id":{"submit":scope,"message":message,"session":session},
         "session":session,"message":message,"text":text,"model":options["model"],"reasoning":options["reasoning"],
-        "access":options["access"],"plan":options["plan"]});
+        "access":crate::pickers::access::selected(s),"plan":mode(s) == Some("plan")});
     match invocations::encoded(s) {
         Ok(Some(encoded)) => request["encoded"] = json!(encoded),
         Ok(None) => {}
@@ -268,7 +275,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     if !local(s) {
         return false;
     }
-    let catalog_changed = catalog::sync(s) | usage::poll(s, tx);
+    let catalog_changed = catalog::sync(s) | capabilities::poll(s) | usage::poll(s, tx);
     if let Link::ReconnectAt(at) = s.kernel.slots.get(&STATE).link {
         if now < at {
             tx.wake_after(std::time::Duration::from_secs_f64(at - now));
@@ -321,6 +328,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
                 if let Route::Draft(_) = &*s.route
                     && let Some(id) = update["result"]["session"].as_str()
                 {
+                    crate::pickers::access::promote(s, scope, id);
                     s.promote_draft(id, update["result"]["cwd"].as_str().unwrap_or_default());
                     s.open_now(id, tx);
                     s.kernel.slots.get_mut(&STATE).drafts.remove(scope);
@@ -441,4 +449,19 @@ pub fn answer(s: &mut App, request: &str, action: &crate::question::reply::Actio
         crate::status_toast::fail(s, "Answer failed", e);
     }
     true
+}
+
+pub(crate) fn access_harness(s: &App) -> Option<&'static str> {
+    picker_scope(s).filter(|(h, _, _)| *h != Harness::OpenCode).map(|(h, _, _)| h.id())
+}
+pub(crate) fn accepted_access(s: &App, id: &str) -> Option<opencode_kit::access::Access> {
+    opencode_kit::access::Access::parse(s.kernel.slots.get(&STATE).options.get(id)?["access"].as_str()?)
+}
+pub(crate) fn supported_access(s: &App) -> Vec<opencode_kit::access::Access> {
+    access_harness(s).and_then(|h| s.kernel.slots.get(&STATE).capabilities.get(h))
+        .and_then(|v| v["access"].as_array()).into_iter().flatten()
+        .filter_map(|v| opencode_kit::access::Access::parse(v.as_str()?)).collect()
+}
+pub(crate) fn supports_plan(s: &App) -> bool {
+    access_harness(s).and_then(|h| s.kernel.slots.get(&STATE).capabilities.get(h)).is_some_and(|v| v["plan"] == true)
 }

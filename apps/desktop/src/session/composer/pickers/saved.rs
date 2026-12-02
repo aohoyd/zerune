@@ -21,8 +21,11 @@ const LIMIT: usize = 64;
 
 /// At launch: what each session kept.
 pub(crate) fn restore(s: &mut App) {
-    let Some(raw) = crate::storage::text(GLOBAL, KEY) else { return };
-    s.composer_ext.pickers.restore_json_str(&raw);
+    super::access::restore(s);
+    let Some(Value::Object(saved)) = crate::storage::json(GLOBAL, KEY) else { return };
+    for (session, entry) in &saved {
+        s.composer_ext.pickers.restore(session, entry);
+    }
 }
 
 /// The picks of `scope` changed: its entry is written, or goes when it holds nothing now.

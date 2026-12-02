@@ -43,6 +43,29 @@ pub(crate) fn opening(s: &mut App) {
     }
 }
 
+/// Official's packages/app/src/composer/selection.ts resolves the agent separately
+/// from the model provider. Native session metadata identifies the harness instead.
+pub(crate) fn mode(s: &App) -> Option<&'static str> {
+    let scope = match &*s.route {
+        crate::Route::Session { id, .. } if super::managed(id) => id.as_str(),
+        crate::Route::Draft(_) => {
+            let (harness, scope, _) = picker_scope(s)?;
+            if harness == Harness::OpenCode {
+                return None;
+            }
+            scope
+        }
+        _ => return None,
+    };
+    let staged = s.composer_ext.pickers.selections.get(scope).map(|pick| pick.agent.as_str());
+    Some(match staged {
+        Some("plan") => "plan",
+        Some("build") => "build",
+        _ if s.kernel.slots.get(&STATE).options.get(scope).is_some_and(|v| v["plan"] == true) => "plan",
+        _ => "build",
+    })
+}
+
 pub(crate) fn model(s: &App) -> Option<ModelRef> {
     let (h, scope, _) = picker_scope(s)?;
     if h == Harness::OpenCode {

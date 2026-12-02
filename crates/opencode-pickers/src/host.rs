@@ -248,6 +248,13 @@ pub trait PickerHost: Sized + 'static {
             .or_else(|| self.picker_extra_variants(key).map(std::borrow::Cow::Owned))
     }
     fn picker_model_rows(&self, rows: Vec<Item>) -> Vec<Item> { rows }
+    /// Local coding harnesses expose Build and Plan through the agent control.
+    fn picker_local_mode(&self) -> Option<&'static str> { None }
+    fn picker_mode_title(&self) -> &'static str { Kind::Agent.choose_label() }
+    fn picker_mode_label(&self) -> String { capitalize(&self.selection().agent) }
+    fn picker_mode_rows(&self) -> Option<Vec<Item>> { None }
+    fn picker_mode_checked(&self, key: &str) -> bool { key == self.selection().agent }
+    fn picker_mode_choose(&mut self, _key: &str) -> bool { false }
     fn picker_model_override(&self) -> Option<ModelRef> { None }
     fn picker_choose_model(&mut self, _key: &str, _effort: Option<&str>) -> bool { false }
 
@@ -312,6 +319,7 @@ pub trait PickerHost: Sized + 'static {
             Some(pick) => self.with_inherited(pick.clone()),
             None => self.durable(),
         };
+        if let Some(mode) = self.picker_local_mode() { selected.agent = mode.into(); }
         if let Some(model) = self.picker_model_override() { selected.model = model; }
         selected
     }
@@ -641,7 +649,10 @@ pub trait PickerHost: Sized + 'static {
             self.picker_choose_project(key, tx);
             return;
         }
-        if !self.apply_selection_for(kind, key) { return; }
+        if kind == Kind::Agent && self.picker_mode_rows().is_some() {
+            if !self.picker_mode_choose(key) { return; }
+            if key == "toggle/plan" { return; }
+        } else if !self.apply_selection_for(kind, key) { return; }
         tx.color_motion(rune::Spring::NONE);
         self.close_picker_with(menu::CloseReason::Picked, tx);
     }

@@ -6,6 +6,7 @@
 extern crate ureq_web as ureq;
 
 pub mod async_task;
+pub mod access;
 pub mod client;
 #[cfg(not(target_arch = "wasm32"))]
 pub use client::browser_rpc;

@@ -442,5 +442,39 @@ impl Server {
             }
         })
     }
-}
 
+    /// `create_session` under `id`, running `agent` and `model` from the start (Desktop's
+    /// `session.create` from the new-session page), so its first prompt needs no switches.
+    pub fn create_session_as(&self, id: &str, directory: &str, agent: Option<&str>, model: Option<&model::ModelRef>) -> Result<SessionInfo, WireError> {
+        self.create_with_access(id, directory, agent, model, None)
+    }
+
+    pub(crate) fn create_with_access(&self, id: &str, directory: &str, agent: Option<&str>, model: Option<&model::ModelRef>, access: Option<crate::access::Access>) -> Result<SessionInfo, WireError> {
+        let mut body = serde_json::json!({ "id": id, "location": { "directory": directory } });
+        if let Some(agent) = agent {
+            body["agent"] = agent.into();
+        }
+        if let Some(m) = model {
+            body["model"] = serde_json::json!({ "id": m.id, "providerID": m.provider });
+            if !m.variant.is_empty() && m.variant != "default" {
+                body["model"]["variant"] = m.variant.clone().into();
+            }
+        }
+        if let Some(mode) = access {
+            let rules = self.access_rules(mode, agent.unwrap_or("build"), directory, &Value::Null).map_err(WireError::access_policy)?;
+            body["permissions"] = rules.clone();
+            let info = self.create(body)?;
+            if info.permissions != rules {
+                return Err(WireError::new("POST", "/api/session", WireKind::AccessPolicy("Server did not confirm the requested permissions".into())));
+            }
+            return Ok(info);
+        }
+        self.create(body)
+    }
+
+    pub(crate) fn create(&self, body: Value) -> Result<SessionInfo, WireError> {
+        let v = self.write("POST", "/api/session", Some(body))?;
+        let info = model::parse_session(v.get("data").unwrap_or(&v));
+        if info.id.is_empty() { Err(WireError::new("POST", "/api/session", WireKind::Shape("no session in the reply".into()))) } else { Ok(info) }
+    }
+}

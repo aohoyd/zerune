@@ -451,6 +451,7 @@ impl From<crate::wire_error::WireError> for RequestError {
             WireKind::NotOpenCode { .. }
             | WireKind::TooLarge { .. }
             | WireKind::PartialOutput { .. }
+            | WireKind::AccessPolicy(_)
             | WireKind::Shape(_) => RequestError::body(e.to_string()),
         }
     }

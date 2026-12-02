@@ -149,38 +149,39 @@ map_visitor!('de, WireTime, WireTime::default(), |map| {
     Ok(out)
 });
 
-struct WirePermissionRule(bool);
+struct WirePermissionRule(bool, bool);
 
-map_visitor!('de, WirePermissionRule, WirePermissionRule(false), |map| {
-    let mut action_browser = false;
-    let mut resource_star = false;
-    let mut effect_allow = false;
+map_visitor!('de, WirePermissionRule, WirePermissionRule(false, false), |map| {
+    let (mut action, mut resource, mut effect) = (None, None, None);
     while let Some(k) = map.next_key::<KeyStr<'de>>()? {
         match &*k {
-            "action" => action_browser = map.next_value::<Atom<'de>>()?.as_str() == Some("browser"),
-            "resource" => resource_star = map.next_value::<Atom<'de>>()?.as_str() == Some("*"),
-            "effect" => effect_allow = map.next_value::<Atom<'de>>()?.as_str() == Some("allow"),
-            _ => {
-                map.next_value::<IgnoredAny>()?;
-            }
+            "action" => action = Some(map.next_value::<Atom<'de>>()?),
+            "resource" => resource = Some(map.next_value::<Atom<'de>>()?),
+            "effect" => effect = Some(map.next_value::<Atom<'de>>()?),
+            _ => { map.next_value::<IgnoredAny>()?; }
         }
     }
-    Ok(WirePermissionRule(action_browser && resource_star && effect_allow))
+    let parts = (action.as_ref().and_then(Atom::as_str), resource.as_ref().and_then(Atom::as_str), effect.as_ref().and_then(Atom::as_str));
+    let legacy = match parts {
+        (Some("rune.composer.access"), Some(mode), Some("deny")) => crate::access::Access::parse(mode).is_some(),
+        (Some("rune.composer.end"), Some("*"), Some("deny")) => true,
+        _ => false,
+    };
+    Ok(WirePermissionRule(parts == (Some("browser"), Some("*"), Some("allow")), legacy))
 });
 
-struct WirePermissions(BrowserGrant);
+struct WirePermissions(BrowserGrant, bool);
 
-seq_visitor!('de, WirePermissions, WirePermissions(BrowserGrant::Free), |seq| {
+seq_visitor!('de, WirePermissions, WirePermissions(BrowserGrant::Free, false), |seq| {
     let mut held = false;
-    while let Some(WirePermissionRule(matched)) = seq.next_element()? {
-        if matched {
-            held = true;
-            drain_seq(seq)?;
-            break;
-        }
+    let mut legacy = false;
+    while let Some(WirePermissionRule(matched, old)) = seq.next_element()? {
+        held |= matched;
+        legacy |= old;
     }
-    Ok(WirePermissions(if held { BrowserGrant::Held } else { BrowserGrant::Free }))
+    Ok(WirePermissions(if held { BrowserGrant::Held } else { BrowserGrant::Free }, legacy))
 });
+
 
 #[derive(Default)]
 struct WireCursor(Option<String>);
@@ -212,6 +213,7 @@ struct SessionFields {
     revert: Option<Box<str>>,
     fork_source: OptParentId,
     browser: BrowserGrant,
+    has_legacy_rules: bool,
 }
 
 impl Default for SessionFields {
@@ -231,6 +233,7 @@ impl Default for SessionFields {
             revert: None,
             fork_source: OptParentId::NONE,
             browser: BrowserGrant::Free,
+            has_legacy_rules: false,
         }
     }
 }
@@ -289,7 +292,9 @@ impl SessionFields {
                 map.next_value::<IgnoredAny>()?;
             }
             "permissions" => {
-                self.browser = map.next_value::<WirePermissions>()?.0;
+                let WirePermissions(grant, legacy) = map.next_value()?;
+                self.browser = grant;
+                self.has_legacy_rules = legacy;
             }
             _ => {
                 map.next_value::<IgnoredAny>()?;
@@ -316,6 +321,7 @@ impl SessionFields {
             outcome: self.outcome,
             cold: SessionCold::pack(self.revert, self.custom_outcome, self.time.archived, self.fork_source),
             browser: self.browser,
+            has_legacy_rules: self.has_legacy_rules,
         };
         info.set_workspace_id(self.location.1);
         info

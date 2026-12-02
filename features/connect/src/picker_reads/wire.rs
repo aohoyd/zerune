@@ -174,7 +174,7 @@ fn is_retryable_catalog_error(err: &opencode_kit::wire_error::WireError) -> bool
     match &err.kind {
         WireKind::Unreachable(_) | WireKind::TimedOut | WireKind::Dropped(_) | WireKind::Tls(_) | WireKind::Other(_) => true,
         WireKind::Status { status, .. } => *status >= 500 || *status == 429,
-        WireKind::Redirected { .. } | WireKind::NotOpenCode { .. } | WireKind::Shape(_) | WireKind::TooLarge { .. } | WireKind::PartialOutput { .. } => false,
+        WireKind::AccessPolicy(_) | WireKind::Redirected { .. } | WireKind::NotOpenCode { .. } | WireKind::Shape(_) | WireKind::TooLarge { .. } | WireKind::PartialOutput { .. } => false,
     }
 }
 

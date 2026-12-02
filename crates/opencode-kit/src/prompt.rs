@@ -35,6 +35,8 @@ pub struct Prompt {
     /// The agent to switch the session to first (`POST …/agent`), as Desktop applies the
     /// composer's choice; None leaves it as it is. Also kept in `metadata.agent`.
     pub agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub access: Option<crate::access::Access>,
     /// The model and effort (its `variant`, empty for the model's default) to switch the session
     /// to first (`POST …/model`, which takes them together); None leaves them as they are. Also
     /// kept in `metadata.model`.

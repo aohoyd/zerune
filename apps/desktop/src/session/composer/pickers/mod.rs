@@ -1,6 +1,7 @@
 //! The composer's agent, model and effort live in `opencode_pickers`, shared with other Rune apps.
 //! This module is the app's side: where picks are kept, what the open session runs with, the
 //! project picker, and the server's word on a switch.
+pub(crate) mod access;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -130,6 +131,8 @@ impl PickerHost for App {
     #[cfg(not(target_arch = "wasm32"))]
     fn picker_model_rows(&self, rows: Vec<Item>) -> Vec<Item> { crate::session::agents::rows(self, rows) }
     #[cfg(not(target_arch = "wasm32"))]
+    fn picker_local_mode(&self) -> Option<&'static str> { crate::session::agents::mode(self) }
+    #[cfg(not(target_arch = "wasm32"))]
     fn picker_model_override(&self)->Option<ModelRef> { crate::session::agents::model(self) }
     #[cfg(not(target_arch = "wasm32"))]
     fn picker_choose_model(&mut self,key:&str,effort:Option<&str>)->bool { crate::session::agents::pick(self,key,effort) }
@@ -194,7 +197,18 @@ impl PickerHost for App {
             }
         }
     }
+    fn picker_mode_title(&self) -> &'static str { opencode_i18n::t!("rune.composer.access.title") }
+    fn picker_mode_label(&self) -> String { access::label(self) }
+    fn picker_mode_rows(&self) -> Option<Vec<Item>> { Some(access::rows(self)) }
+    fn picker_mode_checked(&self, key: &str) -> bool {
+        if let Some(mode) = key.strip_prefix("access/") { return access::selected(self).is_some_and(|m| m.id() == mode); }
+        let agent = self.selection().agent;
+        key.strip_prefix("agent/") == Some(&agent) || (key == "toggle/plan" && agent == "plan")
+    }
+    fn picker_mode_choose(&mut self, key: &str) -> bool { access::choose(self, key) }
     fn picker_agent_opening(&mut self, tx: &mut Tx) {
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::session::agents::access_opening(self);
         crate::connect::picker_reads::ensure_active_agents(self, true, tx);
     }
     /// `+` connects an integration (`select-dialog.tsx:1010-1034`), then the sliders.
