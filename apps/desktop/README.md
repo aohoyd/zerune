@@ -2,6 +2,7 @@
 
 - `cargo run -p opencode-desktop -- --live` runs against a local OpenCode server (`http://127.0.0.1:4096` or `~/.config/opencode/service.json`; override with `--server URL` or `OPENCODE_SERVER_URL`).
 - For fast local iteration (`scripts/dev-fast.sh` / `pwsh scripts/dev-fast.ps1` with Psychoscript JS `--plugin-hot`), see [`docs/fast-builds.md`](../../docs/fast-builds.md).
+- `scripts/install.sh [--release] [--sign IDENTITY]` builds, signs, installs and launches `~/Applications/Zerune.app`. Pass a Keychain identity name or SHA-1 hash to sign with that identity.
 - `apps/desktop/scripts/dev.sh` builds (dev profile with optimized dependencies; `--release` for release), installs `~/Applications/Zerune.app`, and relaunches it with `--live` when the binary changes.
 - `cargo run -p opencode-desktop -- --fixture apps/desktop/assets/fixture.json --scene session` runs offline against the bundled fixture.
 

@@ -48,7 +48,7 @@ if [ "$(cat "$STAMP" 2>/dev/null)" = "$sha" ] && [ -n "$(pids)" ]; then
   exit 0
 fi
 before="$(pids)"
-"$ROOT/apps/desktop/scripts/bundle.sh" "$bin" --live >/dev/null || { say "bundle.sh failed"; exit 1; }
+ZERUNE_AGENT_BIN="$agent" "$ROOT/apps/desktop/scripts/bundle.sh" "$bin" --live >/dev/null || { say "bundle.sh failed"; exit 1; }
 mkdir -p "$(dirname "$STAMP")"; echo "$sha" > "$STAMP"
 after=""
 for _ in $(seq 1 50); do
