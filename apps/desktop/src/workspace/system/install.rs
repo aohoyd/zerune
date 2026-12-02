@@ -276,7 +276,7 @@ fn data_targets(caches: bool, delete_data: bool, exe: &Path) -> Result<Vec<PathB
     if delete_data {
         targets.extend([app.data(), app.config()].map(|t| (t.to_owned(), roaming.as_path())));
         if let Some(engine) = crate::dirs::engine() {
-            targets.push((browser_pane::profile::profile_dir_for(engine.state(), exe), local.as_path()));
+            targets.push((crate::surfaces::browser::profile::profile_dir_for(engine.state(), exe), local.as_path()));
         }
     }
     for (target, base) in &targets {
@@ -325,7 +325,7 @@ fn data_free(exe: &Path) -> Result<(), String> {
     if crate::dirs::data().is_some_and(|d| held(d.join("opencode.sqlite-boot"))) {
         return Err(format!("a running copy of {name} uses its settings"));
     }
-    if crate::dirs::engine().is_some_and(|e| held(browser_pane::profile::profile_dir_for(e.state(), exe).join("engine.lock"))) {
+    if crate::dirs::engine().is_some_and(|e| held(crate::surfaces::browser::profile::profile_dir_for(e.state(), exe).join("engine.lock"))) {
         return Err(format!("{name}'s browser is still running"));
     }
     Ok(())

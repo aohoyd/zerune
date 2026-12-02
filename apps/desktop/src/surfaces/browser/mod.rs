@@ -18,7 +18,38 @@ pub mod rpc {
     pub use super::rpc_host::BROWSER_RPC;
 }
 #[cfg(not(target_arch = "wasm32"))]
-mod rpc_host;
+pub mod app_icons;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod comment;
+#[cfg(not(target_arch = "wasm32"))]
+mod comment_describe;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod context_menu;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod cookie_import;
+#[cfg(not(target_arch = "wasm32"))]
+mod cookie_migration;
+#[cfg(not(target_arch = "wasm32"))]
+mod keys;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod extensions;
+#[cfg(not(target_arch = "wasm32"))]
+mod openers;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod preview;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod poll;
+#[cfg(not(target_arch = "wasm32"))] pub(crate) mod poll_fast;
+#[cfg(not(target_arch = "wasm32"))]
+mod preview_pool;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod profile;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod prompts;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod residency;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod rpc;
 #[cfg(not(target_arch = "wasm32"))]
 mod scene;
 mod host_impl;
@@ -277,6 +308,7 @@ mod native {
             self.workspace_panes.browser.host.set_shell_shortcut(claims_app_shortcut);
             browser_pane::set_page_zoom_resolver(super::keys::page_zoom_dir);
             browser_pane::set_page_reload_resolver(super::keys::page_reload_kind);
+            self.workspace_panes.browser.host.set_default_profile_resolver(super::profile::profile_dir_for);
             // The last tab's close leaves the engine up for its idle minute, so a page opened again skips its start.
             self.workspace_panes.browser.host.set_keep_engine(true);
             // The levels live in `plugin.browser` (Desktop's browser plugin namespace); a change goes behind like any other.

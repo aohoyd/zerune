@@ -26,7 +26,7 @@ impl crate::BrowserHost {
     pub fn uploads_profile_dir(&self) -> Option<PathBuf> {
         #[cfg(feature = "engine")]
         {
-            crate::profile::for_spawn(self.profile_dir.as_deref())
+            self.engine_profile_dir()
         }
         #[cfg(not(feature = "engine"))]
         {
@@ -87,7 +87,7 @@ impl crate::BrowserHost {
             {
                 return None;
             }
-            let profile = std::fs::canonicalize(crate::profile::for_spawn(self.profile_dir.as_deref())?).ok()?;
+            let profile = std::fs::canonicalize(self.engine_profile_dir()?).ok()?;
             let path = std::fs::canonicalize(&file.path).ok()?;
             let folder = path.parent()?;
             let tab_dir = folder.parent()?;

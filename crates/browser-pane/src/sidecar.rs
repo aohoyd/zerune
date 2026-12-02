@@ -8,7 +8,6 @@ use crate::client::{BrowserHost, notify_win_startup_tier_gate};
 use crate::installer::{self, EngineStatus, Fault};
 use crate::machine::{ConnectOrigin, EngineEffect, EngineEvent};
 use crate::prefetch::Mode;
-use crate::profile;
 use crate::transport::{
     AttachExisting, Link, MuxKey, UnixStream, connect_gate, has_live_session_for_sock,
     is_sock_preserved, spawn_and_attach, try_attach_existing, wire_stream,
@@ -86,7 +85,7 @@ impl BrowserHost {
                 if let Some(tx) = outbox {
                     tx.send(crate::protocol::HostMsg::Shutdown).ok();
                 }
-                let profile = profile::for_spawn(self.profile_dir.as_deref());
+                let profile = self.engine_profile_dir();
                 if let Some(sock) = sock.or_else(|| self.engine_socket().ok())
                     && !has_live_session_for_sock(&sock, profile.as_deref())
                 {
@@ -147,7 +146,7 @@ impl BrowserHost {
             self.preview_chunk_budget.clone(),
         );
         let sock = self.engine_socket().ok();
-        let profile = profile::for_spawn(self.profile_dir.as_deref());
+        let profile = self.engine_profile_dir();
         let tabs = opened.load(Ordering::Relaxed);
         rune::task::spawn_after("opencode-browser-hold", hold, move || {
             if prepared.load(Ordering::Relaxed) == call && opened.load(Ordering::Relaxed) == tabs {
@@ -258,7 +257,7 @@ impl BrowserHost {
         self.cdp_response_order.clear();
         self.cancelled_cdp.clear();
         self.clear_cdp_events();
-        let profile = profile::for_spawn(self.profile_dir.as_deref());
+        let profile = self.engine_profile_dir();
         let sock = match installer::socket_path_or_fault(self.socket_override.as_deref()) {
             Ok(path) => path,
             Err(fault) => {

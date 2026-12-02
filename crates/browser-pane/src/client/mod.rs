@@ -295,6 +295,8 @@ pub struct BrowserHost {
     pub(crate) socket_override: Option<PathBuf>,
     #[cfg_attr(not(feature = "engine"), allow(dead_code))]
     pub(crate) profile_dir: Option<PathBuf>,
+    #[cfg(feature = "engine")]
+    pub(crate) default_profile: Option<crate::profile::DefaultProfile>,
     /// Capabilities advertised by the running (or last run) engine's `Ready`.
     pub(crate) caps: EngineCaps,
     next_tab_id: u64,
@@ -417,6 +419,8 @@ impl BrowserHost {
             sequence_pending: std::sync::atomic::AtomicBool::new(false),
             socket_override: None,
             profile_dir: None,
+            #[cfg(feature = "engine")]
+            default_profile: None,
             caps: EngineCaps::Unknown,
             next_tab_id: 1,
             pending_opens: Vec::new(),
@@ -675,7 +679,6 @@ impl BrowserHost {
     pub(crate) fn has_tab(&self, id: u64) -> bool {
         self.tabs.iter().any(|t| t.id == id)
     }
-
     pub fn shutdown_sidecar(&mut self) {
         self.close_extension_popup_inner(false, false);
         let effect = self.lock_shared().step(EngineEvent::Shutdown);
@@ -685,7 +688,7 @@ impl BrowserHost {
         {
             let binding = self.mux_binding.lock().unwrap_or_else(PoisonError::into_inner).take_bound();
             let fallback_sock = self.engine_socket().ok();
-            let profile = crate::profile::for_spawn(self.profile_dir.as_deref());
+            let profile = self.engine_profile_dir();
             crate::transport::shutdown_host(binding, effect, fallback_sock, profile.as_deref());
         }
         #[cfg(not(feature = "engine"))]
@@ -693,7 +696,6 @@ impl BrowserHost {
             tx.send(HostMsg::Shutdown).ok();
         }
     }
-
     /// Closes this host's tabs and detaches from the running sidecar without shutting it down,
     /// unlinking its socket, or signaling its process so an update relaunch can reuse the warm
     /// engine during `RECONNECT_GRACE`.
@@ -704,7 +706,7 @@ impl BrowserHost {
             if let Some(binding) = &binding {
                 binding.mark_preserved();
             } else if let Ok(sock) = self.engine_socket() {
-                let profile = crate::profile::for_spawn(self.profile_dir.as_deref());
+                let profile = self.engine_profile_dir();
                 crate::transport::mark_sock_preserved(&sock, profile.as_deref());
             }
             binding

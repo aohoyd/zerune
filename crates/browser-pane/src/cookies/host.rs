@@ -14,11 +14,11 @@ impl BrowserHost {
     }
 
     /// The profile folder the engine is (or would be) started with: `OPENCODE_BROWSER_PROFILE`,
-    /// else the app's chosen one, else the app's own (`profile::for_spawn`). Its shared profile's
+    /// else the app's chosen one, else its resolved default (`profile::for_spawn`). Its shared profile's
     /// cookie store is `Default/Network/Cookies` in it.
     #[cfg(feature = "engine")]
     pub fn engine_profile_dir(&self) -> Option<std::path::PathBuf> {
-        crate::profile::for_spawn(self.profile_dir.as_deref())
+        crate::profile::for_spawn(self.profile_dir.as_deref(), self.default_profile)
     }
     /// Whether two-way cookie sharing between the default profile and remote server partitions
     /// is currently enabled (off by default).

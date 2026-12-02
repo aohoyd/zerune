@@ -5,7 +5,6 @@
 //! lasting profile. An app can choose another dir with `BrowserHost::set_profile_dir`, and
 //! `OPENCODE_BROWSER_PROFILE` in the app's environment wins over both.
 
-use std::ffi::OsString;
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -30,45 +29,23 @@ pub fn try_shared_profile_dir() -> Option<PathBuf> {
 
 /// The app's own lasting profile, tagged like its socket (`browser-profile-<tag>`).
 pub fn profile_dir_for(root: &Path, exe: &Path) -> PathBuf {
-    let profile = |path: &Path| root.join(format!("browser-profile-{}", exe_tag(path)));
-    let current = profile(exe);
-    let launcher = if cfg!(windows) { "zerune.exe" } else { "zerune" };
-    if exe.file_name() != Some(launcher.as_ref()) {
-        return current;
-    }
-    // Browser logins predate the rename. Keep using the previous profile when it exists.
-    let previous_name = if cfg!(windows) { "opencode-desktop.exe" } else if exe.ends_with("usr/bin/zerune") { "opencode-rune" } else { "opencode-desktop" };
-    let previous = profile(&exe.with_file_name(previous_name));
-    if previous.is_dir() {
-        return previous;
-    }
-    #[cfg(target_os = "macos")]
-    if exe.ends_with("Contents/MacOS/zerune")
-        && let Some(bundle) = exe.ancestors().nth(3)
-        && let Some(suffix) = bundle.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("Zerune"))
-    {
-        let old_bundle = bundle.with_file_name(format!("OpenCode (Rune){suffix}"));
-        let previous = profile(&old_bundle.join("Contents/MacOS/opencode-desktop"));
-        if previous.is_dir() {
-            return previous;
-        }
-    }
-    current
+    root.join(format!("browser-profile-{}", exe_tag(exe)))
 }
 
-/// The profile the engine gets: the environment's, then the app's choice, then its own.
-pub(crate) fn resolve(env: Option<OsString>, chosen: Option<&Path>, exe: &Path) -> Option<PathBuf> {
-    if let Some(dir) = env.filter(|d| !d.is_empty()) {
+/// An app's policy for choosing its default profile from the engine's state root and executable.
+pub(crate) type DefaultProfile = fn(&Path, &Path) -> PathBuf;
+
+/// The profile the engine gets: the environment's, then the app's choice, then its default.
+pub(crate) fn for_spawn(chosen: Option<&Path>, default: Option<DefaultProfile>) -> Option<PathBuf> {
+    if let Some(dir) = std::env::var_os(PROFILE_ENV).filter(|d| !d.is_empty()) {
         return Some(PathBuf::from(dir));
     }
     if let Some(dir) = chosen {
         return Some(dir.to_owned());
     }
-    Some(profile_dir_for(crate::installer::engine_dirs()?.state(), exe))
-}
-
-pub(crate) fn for_spawn(chosen: Option<&Path>) -> Option<PathBuf> {
-    resolve(std::env::var_os(PROFILE_ENV), chosen, &profile_exe())
+    let exe = profile_exe();
+    let dirs = crate::installer::engine_dirs()?;
+    Some(default.unwrap_or(profile_dir_for)(dirs.state(), &exe))
 }
 
 /// The path an app's profile and socket are tagged by: its executable, or on Linux its AppImage
@@ -134,4 +111,11 @@ pub(crate) fn try_lock_exclusive(dir: &Path) -> Option<File> {
         .open(dir.join("engine.lock"))
         .ok()?;
     file.try_lock().is_ok().then_some(file)
+}
+
+impl crate::client::BrowserHost {
+    /// Sets the default profile policy when the environment and app supply no explicit directory.
+    pub fn set_default_profile_resolver(&mut self, resolve: fn(&Path, &Path) -> PathBuf) {
+        self.default_profile = Some(resolve);
+    }
 }
