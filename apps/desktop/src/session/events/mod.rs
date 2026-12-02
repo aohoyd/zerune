@@ -411,8 +411,11 @@ impl App {
         // A desktop attached to the session's browser, or the last one let it go (`data.ts`).
         if ty == "session.permissions" && let Some(idx) = self.session_index(sid) {
             let next = opencode_kit::model::BrowserGrant::of(&data["permissions"]);
-            if rune::Tracked::untracked(&self.sessions)[idx].browser != next { self.write_session_meta_at(idx, |s| s.browser = next); }
-            crate::pickers::access::confirmed(self, "opencode", &sid, opencode_kit::access::current(&data["permissions"]));
+            let legacy = opencode_kit::access::has_legacy_rules(&data["permissions"]);
+            let session = &rune::Tracked::untracked(&self.sessions)[idx];
+            if session.browser != next || session.has_legacy_rules != legacy {
+                self.write_session_meta_at(idx, |s| { s.browser = next; s.has_legacy_rules = legacy; });
+            }
         }
         if crate::recent_page::reloads_on(ty, data) { self.schedule_recent_reload(); }
         // A fork is a new root (`projectFork`, `packages/core/src/session/projector.ts`, stores no

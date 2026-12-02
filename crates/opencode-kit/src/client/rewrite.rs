@@ -260,6 +260,7 @@ impl Server {
     #[inline(never)]
     fn admit<'a>(&'a self, session: &'a str, id: &'a str, body: &'a Value) -> BoxFuture<'a, Result<(), WireError>> {
         Box::pin(async move {
+            self.clear_legacy_access(session).await?;
             let (path, payload) = prepare_admit(session, id, body);
             let res = self.write("POST", &path, Some(payload)).await;
             drop(path);

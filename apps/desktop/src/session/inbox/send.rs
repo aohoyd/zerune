@@ -390,7 +390,6 @@ impl App {
             attachments: refs,
             command: command.map(|(name, _)| name),
             comments: quotes,
-            access: crate::pickers::access::selected(self),
             agent,
             model,
         };

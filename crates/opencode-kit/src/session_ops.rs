@@ -140,6 +140,7 @@ impl Server {
     /// Pre-work for sending `prompt` from a staged revert (`composer/submit.ts`): switches agent,
     /// commits the staged revert, and switches model synchronously on the session lane.
     pub(crate) async fn prepare_from_revert(&self, session: &str, prompt: &Prompt) -> Result<Prepared, WireError> {
+        self.clear_legacy_access(session).await?;
         self.prepare_from_revert_boxed(session, prompt).await
     }
 
@@ -283,6 +284,7 @@ impl Server {
 
     /// Forks `session` before `before` (`POST /api/session/:id/fork`).
     pub async fn fork_session(&self, session: &str, before: Option<&str>) -> Result<SessionInfo, WireError> {
+        self.clear_legacy_access(session).await?;
         self.fork_session_boxed(session, before).await
     }
 
@@ -383,7 +385,6 @@ impl Server {
                 .collect())
         })
     }
-}
 
     /// Reads a session list (such as [`crate::client::SESSION_INDEX_PATH`]), streaming raw UTF-8
     /// JSON bytes directly into `Vec<SessionInfo>` without building intermediate `Value` DOMs.
@@ -443,4 +444,5 @@ impl Server {
             }
         })
     }
+}
 

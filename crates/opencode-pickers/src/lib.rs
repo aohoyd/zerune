@@ -21,7 +21,6 @@ pub mod flyout;
 pub mod go_badge;
 pub mod go_meter;
 mod host;
-mod model_order;
 pub mod hover;
 mod items_cache;
 pub mod knobs;
@@ -29,6 +28,8 @@ pub mod manage;
 pub use opencode_ui::provider_mark as mark;
 pub mod menu;
 pub mod plan;
+mod order;
+mod parse_stream;
 pub mod prefs;
 pub mod presets;
 pub mod provider_box;
@@ -164,8 +165,6 @@ pub struct PickerCatalog {
     pub paid: SharedModelPaid,
     pub agents: SharedAgents,
     /// Each agent's configured model (`/api/agent`'s `model`), which it switches to when picked.
-    pub previous_agent: HashMap<String, String>,
-    pub permission_agents: std::collections::HashSet<String>,
     pub agent_models: SharedAgentModels,
     /// Whether an authoritative live `/api/model` response has installed into this catalog at
     /// least once (remains `false` for the provisional 16-model startup snapshot so fast sends and
@@ -339,14 +338,14 @@ impl Pickers {
     /// through the same default (`packages/app/src/providers/models/selection.tsx:425-430`,
     /// `packages/app/src/providers/models/agent.ts:5-7`). The server puts the configured
     /// `default_agent` first in `/api/agent` (`packages/core/src/agent.ts:53-70`), falling back
-    /// to `build` and then the first selectable primary agent; when the agent picker is hidden,
+    /// to `build` and then the first selectable primary agent; when agent switching is disabled,
     /// `build` is preferred when available.
-    pub fn effective_agent<'a>(&'a self, agent: &'a str, show_agent: bool) -> &'a str {
+    pub fn effective_agent<'a>(&'a self, agent: &'a str, agent_enabled: bool) -> &'a str {
         if !agent.is_empty() {
             return agent;
         }
         let cat = &*self.catalog;
-        if !show_agent && cat.agents.iter().any(|a| a == "build") {
+        if !agent_enabled && cat.agents.iter().any(|a| a == "build") {
             return "build";
         }
         cat.agents.first().map_or("build", String::as_str)
@@ -461,7 +460,6 @@ impl Pickers {
         let cat = &mut *self.catalog;
         cat.set_agents_arc(Arc::new(shared::ParsedAgents { agents, agent_models }));
         cat.cache.active_agents = 0;
-        self.permission_agents = agents.as_array().into_iter().flatten().filter(|a| a["permissions"].is_array()).filter_map(|a| a["id"].as_str().map(str::to_owned)).collect();
     }
 
     /// The server's `/api/config` documents: the last that names a `model` decides, as
@@ -753,127 +751,4 @@ fn intern_model_groups(models: &mut [Model], names: &HashMap<String, String>) {
         let label = names.get(m.provider()).map_or(m.provider(), String::as_str);
         m.group = intern_group(&mut cache, label);
     }
-}
-
-fn parse_model_list(models: &Value, names: &HashMap<String, String>, now: i64) -> Vec<Model> {
-    let listed: Vec<&Value> = models.as_array().into_iter().flatten()
-        .filter(|v| v["enabled"].as_bool().unwrap_or(true) && v["status"].as_str() != Some("deprecated")).collect();
-    let shown = shown_models(&listed, now);
-    let mut groups: HashMap<String, opencode_kit::model::ModelGroupName> = HashMap::with_capacity(names.len().max(8));
-    let mut variant_pool = Vec::new();
-    listed.iter().map(|v| {
-        let id = v["id"].as_str().unwrap_or("");
-        let provider = v["providerID"].as_str().unwrap_or("");
-        let raw_name = v["name"].as_str().unwrap_or("");
-        let latest = raw_name.contains("(latest)");
-        let name: Box<str> = if latest {
-            raw_name.replace("(latest)", "").trim().into()
-        } else {
-            raw_name.trim().into()
-        };
-        let group_label = names.get(provider).map_or(provider, String::as_str);
-        let group = intern_group(&mut groups, group_label);
-        let input = &v["capabilities"]["input"];
-        let variants = Model::intern_variants(
-            &mut variant_pool,
-            v["variants"].as_array().into_iter().flatten()
-                .filter_map(|x| x["id"].as_str().or(x.as_str())).map(tight_string).collect(),
-        );
-        let model = Model::new(provider, id, group, name);
-        let hidden = !shown.contains(model.key.as_ref());
-        model
-            .with_variants(variants)
-            .with_hidden(hidden)
-            .with_free(is_free(v))
-            .with_latest(latest)
-            .with_released(v["time"]["released"].as_f64().map_or(0, |r| r as i64))
-            .with_inputs(ModelInputs::from_input(input))
-            .with_audio_package(v["package"].as_str())
-            .with_tools(v["capabilities"]["tools"].as_bool().unwrap_or(false))
-    }).collect()
-}
-
-fn parse_agents_parts(agents: &Value) -> (Box<[String]>, HashMap<String, ModelRef>) {
-    let s = |v: &Value, key: &str| v[key].as_str().unwrap_or("").to_owned();
-    let agents: Vec<&Value> = agents.as_array().into_iter().flatten()
-        .filter(|a| a["mode"].as_str() != Some("subagent") && !a["hidden"].as_bool().unwrap_or(false)).collect();
-    fn id_of(a: &Value) -> Option<&str> {
-        a["id"].as_str().or_else(|| a["name"].as_str())
-    }
-    let list = agents.iter().copied().filter_map(id_of).map(str::to_owned).collect();
-    let agent_models = agents.iter().filter_map(|a| {
-        let m = &a["model"];
-        let model = ModelRef { id: s(m, "id"), provider: s(m, "providerID"), variant: normalized_variant(m["variant"].as_str().unwrap_or("")).to_owned() };
-        (!model.id.is_empty()).then(|| (s(a, "id"), model))
-    }).collect();
-    (list, agent_models)
-}
-
-fn parse_config_value(config: &Value) -> Option<ModelRef> {
-    let list = config.as_array().or_else(|| config["data"].as_array());
-    let last = list.into_iter().flatten().rfind(|e| e["type"] == "document" && !e["info"]["model"].is_null());
-    last.map(|e| &e["info"]["model"]).and_then(|m| match m.as_str() {
-        Some(s) => s.split_once('/').map(|(provider, id)| ModelRef { id: id.to_owned(), provider: provider.to_owned(), variant: String::new() }),
-        None => Some(ModelRef {
-            id: m["model"].as_str().unwrap_or("").to_owned(),
-            provider: m["providerID"].as_str().unwrap_or("").to_owned(),
-            variant: normalized_variant(m["variant"].as_str().unwrap_or("")).to_owned(),
-        }),
-    })
-}
-
-/// OpenCode's models that cost nothing (Desktop's `isFreeModel`): the untiered cost's input is 0.
-fn is_free(m: &Value) -> bool {
-    m["providerID"] == "opencode" && m["cost"].as_array().and_then(|c| c.iter().find(|c| c.get("tier").is_none()).or(c.first())).is_none_or(|c| c["input"].as_f64() == Some(0.0))
-}
-
-/// Structured speed-variant metadata (`experimental.speed` or `speed`), returning `(base, id)`
-/// when both are non-empty.
-fn speed_meta(m: &Value) -> Option<(&str, &str)> {
-    let sp = if m["experimental"]["speed"].is_object() { &m["experimental"]["speed"] } else { &m["speed"] };
-    let base = sp["base"].as_str().filter(|s| !s.is_empty())?;
-    let id = sp["id"].as_str().filter(|s| !s.is_empty())?;
-    Some((base, id))
-}
-
-/// Speed-tier partition for default family deduplication so a standalone speed variant
-/// (e.g. `<base>-fast` or `<base>-fast-20261212`) does not evict the standard model sharing
-/// `(providerID, family)`.
-fn speed_tier(m: &Value) -> &str {
-    speed_meta(m).map_or_else(|| order::speed_tier_of_id(m["id"].as_str().unwrap_or("")), |(_, sid)| sid)
-}
-
-/// Desktop's default model list (`models.tsx:128-140` `visible`): each provider's newest model
-/// per `(family, free, speed_tier)` released in the last six months, OpenCode's free models, and
-/// models with no release date (`time.released == 0`, `global-sync/utils.ts:122`). Speed variants
-/// folded onto an existing base via `experimental.speed` are skipped so they never evict their
-/// base model. Manage models controls explicit visibility; an explicit picker search also
-/// discovers default-collapsed models matching the query by name or ID.
-fn shown_models(models: &[&Value], now_ms: i64) -> HashSet<String> {
-    const SIX_MONTHS: f64 = 6.0 * 30.436875 * 24.0 * 3600.0 * 1000.0;
-    let present: HashSet<(&str, &str)> = models
-        .iter()
-        .map(|m| (m["providerID"].as_str().unwrap_or(""), m["id"].as_str().unwrap_or("")))
-        .collect();
-    let mut out = HashSet::new();
-    let mut newest: HashMap<(&str, &str, bool, &str), (i64, String)> = HashMap::new();
-    for m in models {
-        let provider = m["providerID"].as_str().unwrap_or("");
-        let id = m["id"].as_str().unwrap_or("");
-        if speed_meta(m).is_some_and(|(base, _)| base != id && present.contains(&(provider, base))) {
-            continue;
-        }
-        let key = format!("{provider}:{id}");
-        let Some(released) = m["time"]["released"].as_f64().filter(|r| *r != 0.0) else { out.insert(key); continue };
-        let free = is_free(m);
-        if free { out.insert(key.clone()); }
-        if (now_ms as f64 - released).abs() >= SIX_MONTHS { continue; }
-        let bucket = (provider, m["family"].as_str().unwrap_or(""), free, speed_tier(m));
-        // A tie keeps the first listed.
-        if newest.get(&bucket).is_none_or(|(t, _)| released as i64 > *t) {
-            newest.insert(bucket, (released as i64, key));
-        }
-    }
-    out.extend(newest.into_values().map(|(_, k)| k));
-    out
 }

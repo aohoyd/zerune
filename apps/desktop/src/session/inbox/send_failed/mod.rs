@@ -264,7 +264,6 @@ impl SendFailedHost for App {
         }
     }
 
-    fn picked_access(&self) -> Option<opencode_kit::access::Access> { crate::pickers::access::selected(self) }
     fn picked_choice(&self) -> (Option<String>, Option<ModelRef>) {
         crate::pickers::PickerHost::picked_choice(self)
     }

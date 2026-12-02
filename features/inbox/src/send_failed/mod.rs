@@ -131,7 +131,6 @@ pub trait SendFailedHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback
     /// Restores a rejected prompt into a non-active `session`'s parked draft when empty.
     fn restore_inactive_draft(&mut self, _session: &str, _entry: Entry, _files: Vec<Attachment>, _paths: Vec<PathAttachment>, _quotes: Vec<PromptComment>) {}
     /// Currently selected composer `(agent, model)` pair (used by `retry_restored`).
-    fn picked_access(&self) -> Option<opencode_kit::access::Access> { None }
     fn picked_choice(&self) -> (Option<String>, Option<ModelRef>) { (None, None) }
     /// Notified when prompt `id`'s [`SendResult`] changes (e.g. quote comment editor send waiter).
     fn on_send_result(&mut self, _id: &str, _result: SendResult) {}
@@ -533,7 +532,6 @@ fn send_effect(host: &mut dyn SendFailedHost, id: &str, effect: Effect) {
         Effect::Slow => {}
     }
 }
-
 /// A prompt write's error (`Incoming::SendFailed`).
 pub fn send_failed(host: &mut dyn SendFailedHost, id: &str, error: &WireError) -> bool {
     let (why, verdict) = {
@@ -541,14 +539,12 @@ pub fn send_failed(host: &mut dyn SendFailedHost, id: &str, error: &WireError) -
         if sent.phase == Phase::Accepted {
             return true;
         }
-        eprintln!("opencode-rune: prompt send failed: {error}");
+        opencode_kernel::diag_eprintln!("opencode-rune: prompt send failed: {error}");
         let policy_error = matches!(error.kind, opencode_kit::wire_error::WireKind::AccessPolicy(_));
-        let why = if let opencode_kit::wire_error::WireKind::AccessPolicy(message) = &error.kind {
-            message.clone()
-        } else if error.is_skill_load_error() {
-            error.message().map(str::to_owned).unwrap_or_else(|| reason::words(error).to_owned())
-        } else {
-            reason::words(error).to_owned()
+        let why = match &error.kind {
+            opencode_kit::wire_error::WireKind::AccessPolicy(message) => message.clone(),
+            _ if error.is_skill_load_error() => error.message().map(str::to_owned).unwrap_or_else(|| reason::words(error).to_owned()),
+            _ => reason::words(error).to_owned(),
         };
         if sent.journaled {
             let code = error.status();

@@ -756,7 +756,7 @@ fn picker_inner(s: &dyn picker_ops::PickerOps, p: &Pal) -> El {
     let (mut list, mut footer, mut group) = (pop::List::new("picker-options", MENU), None, "");
     for item in &items {
         let is_add = kind == Kind::Project && item.key == ADD_PROJECT_KEY;
-        let plan_toggle = kind == Kind::Agent && super::plan::is_toggle(&item.key);
+        let plan_toggle = kind == Kind::Agent && super::plan::is_toggle(&item.key) && s.picker_mode_rows().is_some();
         if !is_add && !item.group.is_empty() && item.group != group {
             let heading = if item.heading.is_empty() { item.group.as_str() } else { item.heading.as_str() };
             list.header(p, ["group-", item.group.as_str()].concat(), heading);

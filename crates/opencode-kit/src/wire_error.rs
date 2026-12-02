@@ -66,6 +66,10 @@ impl WireError {
     }
 
     pub(crate) fn access_policy(mut self) -> Self {
+        // The prompt is still unposted while its session permissions are being read or restored.
+        if self.transient() || matches!(self.status(), Some(408 | 425 | 429)) {
+            return self;
+        }
         if !matches!(self.kind, WireKind::AccessPolicy(_)) {
             self.kind = WireKind::AccessPolicy(format!("Could not verify access settings. {}", self.kind));
         }

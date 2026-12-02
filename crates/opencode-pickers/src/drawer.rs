@@ -275,7 +275,7 @@ fn menu<S: PickerHost>(s: &S, p: &Pal, kind: Kind) -> El {
                 card.child(text(if item.heading.is_empty() { group.clone() } else { item.heading.clone() }).font(MENU).color(p.muted).ml(12.0))
             } else { card };
             let pick = item.key.clone();
-            let plan_toggle = super::plan::is_toggle(&item.key);
+            let plan_toggle = kind == Kind::Agent && super::plan::is_toggle(&item.key) && s.picker_mode_rows().is_some();
             let on = if kind == Kind::Agent { s.picker_mode_checked(&item.key) } else { item.key == selected };
             card.child(
                 with_prefixed_key("option-", item.key.as_str(), |k| row().key(k))

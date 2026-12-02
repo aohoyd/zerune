@@ -1,5 +1,5 @@
 //! The independent Plan toggle in the agent picker.
-use super::{Item, PickerHost, Pickers};
+use super::{Item, PickerHost};
 use crate::palette::Pal;
 use rune::{El, Tx};
 
@@ -16,12 +16,6 @@ pub fn item() -> Item {
 
 pub fn checked(key: &str, agent: &str) -> bool {
     is_toggle(key) && agent == AGENT
-}
-
-pub(super) fn remember(pickers: &mut Pickers, scope: &str, from: &str, to: &str) {
-    if to == AGENT {
-        pickers.previous_agent.insert(scope.into(), from.into());
-    }
 }
 
 pub(super) fn is_toggle(key: &str) -> bool {
