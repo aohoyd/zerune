@@ -9,6 +9,7 @@ use opencode_kit::client::{DEFAULT_SERVER, Request, Server, Write};
 use opencode_kit::model::{Inbox, Message, Pending, Project, SessionInfo, Transcript};
 use opencode_kit::servers::ServerKey;
 use rune::{KeyEvent, TextEdit, Tracked, Tx, Waker};
+use serde_json::Value;
 
 use crate::pickers::PickerHost as _;
 use crate::shell::app_state::{
@@ -346,9 +347,6 @@ impl App {
     pub(crate) fn new_window(window: windows::Window) -> App {
         rune::marks::mark("state.load");
         let mut app = telemetry::startup("launch.load", || Self::load(window));
-        if app.persists() {
-            knobs::restore(&mut app);
-        }
         app.finish_bootstrap(true);
         app
     }
@@ -361,6 +359,8 @@ impl App {
     }
     #[cfg(any(not(target_arch = "wasm32"), feature = "web-preview"))]
     fn load_fixture_parsed(&mut self, (v, transcripts): (serde_json::Value, Vec<(String, Vec<opencode_kit::model::Message>)>)) {
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::session::agents::usage::load_fixture(self, &v["allowances"]);
         self.composer_ext.pickers.load(&v);
         self.kernel.slots.get_mut(&crate::mentions::MENTIONS).load(&v);
         self.kernel.slots.get_mut(&crate::add_menu::ADD_MENU).slash.load_fixture(crate::slash::commands(&v["commands"]));
@@ -368,8 +368,11 @@ impl App {
         *self.now_ms = *self.fixture_run.base_ms;
         *self.projects = opencode_kit::model::parse_projects(&v["projects"]);
         *self.sessions = opencode_kit::model::parse_sessions(&v["sessions"]);
-        for (id, messages) in transcripts {
-            self.transcripts.insert(id.clone(), Transcript::new(id, messages));
+        if let Some(map) = v["messages"].as_object() {
+            for (id, list) in map {
+                let msgs = opencode_kit::model::parse_messages(&serde_json::json!({ "data": list }));
+                self.transcripts.insert(id.clone(), Transcript { session: id.clone(), messages: msgs });
+            }
         }
         fn str_list(arr: &serde_json::Value) -> impl Iterator<Item = String> + '_ {
             arr.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_owned))

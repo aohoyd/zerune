@@ -1,4 +1,8 @@
 {
+  "usage.week": "Недеља",
+  "usage.month": "Месец",
+  "usage.remaining": "Преостало {{percent}}%",
+  "usage.unavailable": "Подаци о коришћењу нису доступни",
   "tab.title": "Контекст",
   "mobile.title": "Употреба",
   "usage.tokens": "Токени",

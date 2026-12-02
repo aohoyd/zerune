@@ -8015,6 +8015,14 @@ interface NumberFormat {
     localePattern?: boolean;
 }
 
+/** An account allowance window reported by the active harness. */
+interface AllowanceWindow {
+    /** Window label from the usage provider. */
+    label: string;
+    /** Percentage of the allowance consumed, from 0 to 100. */
+    used: number;
+}
+
 /** A session's token counts at its last step. */
 interface SessionUsage {
     /** Input tokens. */
@@ -8055,6 +8063,12 @@ interface Session {
     messagesVersion: number;
     /** What it cost in USD, its subagents' sessions included. */
     cost: number;
+    /** Conversation context occupancy reported by the local harness, in tokens. */
+    contextTokens?: number;
+    /** Conversation context capacity reported by the local harness, in tokens. */
+    contextWindow?: number;
+    /** Account allowance windows for a local subscription harness. Empty when unavailable. */
+    allowances?: AllowanceWindow[];
     /** Token counts at the last step with tokens. */
     usage?: SessionUsage;
     /** The provider of the step `usage` came from. */

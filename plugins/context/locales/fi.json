@@ -1,4 +1,8 @@
 {
+  "usage.week": "Viikko",
+  "usage.month": "Kuukausi",
+  "usage.remaining": "{{percent}}% jäljellä",
+  "usage.unavailable": "Käyttötiedot eivät ole saatavilla",
   "tab.title": "Konteksti",
   "mobile.title": "Käyttö",
   "usage.tokens": "Tokenit",

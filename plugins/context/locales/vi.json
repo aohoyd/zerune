@@ -1,4 +1,8 @@
 {
+  "usage.week": "Tuần",
+  "usage.month": "Tháng",
+  "usage.remaining": "Còn {{percent}}%",
+  "usage.unavailable": "Không có dữ liệu sử dụng",
   "tab.title": "Ngữ cảnh",
   "mobile.title": "Cách sử dụng",
   "usage.tokens": "Token",

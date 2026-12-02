@@ -1,4 +1,8 @@
 {
+  "usage.week": "Неделя",
+  "usage.month": "Месяц",
+  "usage.remaining": "Осталось {{percent}}%",
+  "usage.unavailable": "Данные об использовании недоступны",
   "tab.title": "Контекст",
   "mobile.title": "Использование",
   "usage.tokens": "Токены",

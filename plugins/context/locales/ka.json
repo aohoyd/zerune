@@ -1,4 +1,8 @@
 {
+  "usage.week": "კვირა",
+  "usage.month": "თვე",
+  "usage.remaining": "დარჩა {{percent}}%",
+  "usage.unavailable": "გამოყენების მონაცემები მიუწვდომელია",
   "tab.title": "კონტექსტი",
   "mobile.title": "გამოყენება",
   "usage.tokens": "ტოკენები",

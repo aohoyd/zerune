@@ -1,4 +1,8 @@
 {
+  "usage.week": "བདུན་ཕྲག",
+  "usage.month": "ཟླཝ།",
+  "usage.remaining": "{{percent}}% ལྷག་ལུས།",
+  "usage.unavailable": "ལག་ལེན་གནས་སྡུད་མིན་འདུག",
   "tab.title": "སྐབས་དོན།",
   "mobile.title": "བེད་སྤྱོད།",
   "usage.tokens": "ཊོ་ཀེན་ཚུ།",

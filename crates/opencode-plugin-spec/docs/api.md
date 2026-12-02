@@ -3442,6 +3442,15 @@ How `I18n.Number` writes a number.
 | `maxFraction` | `number \| undefined` | The most fraction digits. Defaults to 3 for `decimal`, 2 for `currency`, 0 for `percent` and `compact`. |
 | `localePattern` | `boolean \| undefined` | For `currency`, formats with the interface language's localized currency pattern (such as `1.234,50 $` or `1,84 USD`) instead of prefixing the narrow currency symbol. Defaults to false. Since 1.5. |
 
+### AllowanceWindow
+
+An account allowance window reported by the active harness.
+
+| Field | Type | Description |
+|---|---|---|
+| `label` | `string` | Window label from the usage provider. |
+| `used` | `number` | Percentage of the allowance consumed, from 0 to 100. |
+
 ### SessionUsage
 
 A session's token counts at its last step.
@@ -3472,6 +3481,9 @@ A session as the app holds it.
 | `version` | `number` | Changes whenever anything here does: put it in a memo's version. |
 | `messagesVersion` | `number` | Changes when its newest messages or its inbox's waiting input do, not as older ones are read or the reader scrolls: the version for a read of its newest messages. |
 | `cost` | `number` | What it cost in USD, its subagents' sessions included. |
+| `contextTokens` | `number \| undefined` | Conversation context occupancy reported by the local harness, in tokens. |
+| `contextWindow` | `number \| undefined` | Conversation context capacity reported by the local harness, in tokens. |
+| `allowances` | `AllowanceWindow[] \| undefined` | Account allowance windows for a local subscription harness. Empty when unavailable. |
 | `usage` | `SessionUsage \| undefined` | Token counts at the last step with tokens. |
 | `usageProviderId` | `string \| undefined` | The provider of the step `usage` came from. |
 | `usageModelId` | `string \| undefined` | The model of the step `usage` came from. |

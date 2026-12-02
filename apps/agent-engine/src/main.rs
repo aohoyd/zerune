@@ -5,6 +5,7 @@ mod driver;
 mod mcp;
 mod service;
 mod store;
+mod usage;
 
 use anyhow::{Result, bail};
 use serde_json::json;
@@ -85,6 +86,11 @@ async fn main() -> Result<()> {
                 store::Store::open(path)?
                     .enqueue("shutdown", r#"{"id":"quit","op":"shutdown"}"#)?;
             }
+            Ok(())
+        }
+        Some("usage") => {
+            let harness = std::env::args().nth(2).unwrap_or_default();
+            println!("{}", usage::read(&harness, std::env::args().nth(3).as_deref()).await.unwrap_or_default());
             Ok(())
         }
         Some("models") => {

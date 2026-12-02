@@ -1,4 +1,8 @@
 {
+  "usage.week": "Vika",
+  "usage.month": "Mánuður",
+  "usage.remaining": "{{percent}}% eftir",
+  "usage.unavailable": "Notkunarupplýsingar ekki tiltækar",
   "tab.title": "Samhengi",
   "mobile.title": "Notkun",
   "usage.tokens": "Tákn",

@@ -1,4 +1,8 @@
 {
+  "usage.week": "Nedēļa",
+  "usage.month": "Mēnesis",
+  "usage.remaining": "Atlicis {{percent}}%",
+  "usage.unavailable": "Lietojuma dati nav pieejami",
   "tab.title": "Konteksts",
   "mobile.title": "Lietošana",
   "usage.tokens": "Žetoni",

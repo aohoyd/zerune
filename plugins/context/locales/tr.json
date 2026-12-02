@@ -1,4 +1,8 @@
 {
+  "usage.week": "Hafta",
+  "usage.month": "Ay",
+  "usage.remaining": "Kalan {{percent}}%",
+  "usage.unavailable": "Kullanım bilgisi yok",
   "tab.title": "Bağlam",
   "mobile.title": "Kullanım",
   "usage.tokens": "Tokenler",

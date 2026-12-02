@@ -1,4 +1,8 @@
 {
+  "usage.week": "Dduṛt",
+  "usage.month": "Ayyur",
+  "usage.remaining": "Mazal {{percent}}%",
+  "usage.unavailable": "Isallen n useqdec ulac-iten",
   "tab.title": "Asatal",
   "mobile.title": "Aseqdec",
   "usage.tokens": "Tokens",

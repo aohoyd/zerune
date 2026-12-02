@@ -1,4 +1,8 @@
 {
+  "usage.week": "Săptămână",
+  "usage.month": "Lună",
+  "usage.remaining": "{{percent}}% rămas",
+  "usage.unavailable": "Date de utilizare indisponibile",
   "tab.title": "Context",
   "mobile.title": "Utilizare",
   "usage.tokens": "Tokenuri",

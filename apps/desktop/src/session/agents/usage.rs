@@ -1,0 +1,235 @@
+//! Account allowance is shared across windows and conversations using the same local CLI.
+use std::collections::HashMap;
+use std::process::Command;
+use std::sync::{Arc, LazyLock, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use opencode_kernel::Slot;
+use opencode_kit::model::SessionInfo;
+use rune::Tx;
+use serde::Deserialize;
+
+use super::{Harness, STATE, connection, managed, owns};
+use crate::App;
+
+#[derive(Clone, Deserialize, PartialEq)]
+pub(crate) struct Window {
+    pub label: String,
+    pub used: f64,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Reply {
+    windows: Vec<Window>,
+    retry_after: Option<u64>,
+    login: Option<String>,
+    still_blocked: bool,
+}
+
+#[derive(Clone)]
+struct Cooldown {
+    login: Option<String>,
+    until: Instant,
+}
+
+#[derive(Default)]
+enum Probe {
+    #[default]
+    Idle,
+    Reading(Vec<rune::Waker>, Option<Cooldown>),
+    Ready(Vec<Window>, Instant),
+    Backoff(Cooldown),
+}
+
+enum Event {
+    Read {
+        refresh: bool,
+        wake: Option<rune::Waker>,
+        now: Instant,
+    },
+    Received(Reply, Instant),
+}
+
+enum Effect {
+    None,
+    Start(Option<String>),
+    Notify(Vec<rune::Waker>),
+}
+
+impl Probe {
+    fn step(&mut self, event: Event) -> Effect {
+        match event {
+            Event::Read { refresh, wake, now } => {
+                let cooldown = match self {
+                    Self::Reading(listeners, _) => {
+                        if let Some(w) = wake
+                            && !listeners.iter().any(|old| Arc::ptr_eq(old, &w))
+                        {
+                            listeners.push(w);
+                        }
+                        return Effect::None;
+                    }
+                    Self::Ready(_, until) if !refresh && now < *until => return Effect::None,
+                    Self::Backoff(wait) if now < wait.until => {
+                        if !refresh {
+                            return Effect::None;
+                        }
+                        Some(wait.clone())
+                    }
+                    _ => None,
+                };
+                let blocked = cooldown.as_ref().and_then(|wait| wait.login.clone());
+                *self = Self::Reading(wake.into_iter().collect(), cooldown);
+                Effect::Start(blocked)
+            }
+            Event::Received(reply, now) => {
+                let Self::Reading(listeners, cooldown) = self else {
+                    return Effect::None;
+                };
+                let wake = Effect::Notify(std::mem::take(listeners));
+                *self = if let Some(wait) = cooldown.take().filter(|_| reply.still_blocked) {
+                    Self::Backoff(wait)
+                } else if reply.windows.is_empty() {
+                    let delay = Duration::from_secs(reply.retry_after.unwrap_or(60).max(1));
+                    Self::Backoff(Cooldown {
+                        login: reply.login,
+                        until: now
+                            .checked_add(delay)
+                            .unwrap_or(now + Duration::from_secs(86400)),
+                    })
+                } else {
+                    Self::Ready(reply.windows, now + Duration::from_secs(120))
+                };
+                wake
+            }
+        }
+    }
+}
+
+static PROBES: LazyLock<Mutex<HashMap<&'static str, Probe>>> = LazyLock::new(Default::default);
+pub(super) static WINDOWS: Slot<HashMap<&'static str, Vec<Window>>> = Slot::new();
+
+pub(crate) fn load_fixture(app: &mut App, allowances: &serde_json::Value) {
+    let store = app.kernel.slots.get_mut(&WINDOWS);
+    store.clear();
+    for harness in ["codex", "claude-code"] {
+        if let Some(value) = allowances.get(harness)
+            && let Ok(windows) = serde_json::from_value(value.clone())
+        {
+            store.insert(harness, windows);
+        }
+    }
+}
+
+pub(crate) fn windows<'a>(app: &'a App, info: &SessionInfo) -> Option<&'a [Window]> {
+    let fixture = matches!(*app.source, crate::Source::Fixture) && managed(&info.id);
+    if !(fixture || owns(app, &info.id)) || !matches!(info.agent.as_str(), "codex" | "claude-code")
+    {
+        return None;
+    }
+    Some(
+        app.kernel
+            .slots
+            .get(&WINDOWS)
+            .get(info.agent.as_str())
+            .map(Vec::as_slice)
+            .unwrap_or_default(),
+    )
+}
+
+pub(crate) fn version(app: &App) -> u64 {
+    app.kernel.slots.version(&WINDOWS)
+}
+
+fn read(harness: &'static str, blocked: Option<String>) {
+    let reply = connection::executable()
+        .and_then(|exe| {
+            Command::new(exe)
+                .args(["usage", harness])
+                .args(blocked)
+                .output()
+                .ok()
+        })
+        .filter(|out| out.status.success())
+        .and_then(|out| serde_json::from_slice(&out.stdout).ok())
+        .unwrap_or_default();
+    let effect = PROBES
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(harness)
+        .or_default()
+        .step(Event::Received(reply, Instant::now()));
+    if let Effect::Notify(listeners) = effect {
+        for wake in listeners {
+            wake();
+        }
+    }
+}
+
+pub(super) fn poll(app: &mut App, tx: &mut Tx) -> bool {
+    let session = app
+        .active_session_id()
+        .filter(|id| owns(app, id))
+        .and_then(|id| {
+            let harness = Harness::parse(&app.session(id)?.agent)?;
+            (harness != Harness::OpenCode).then(|| (id.to_owned(), harness.id()))
+        });
+    let refresh = app.kernel.slots.get(&STATE).usage_session != session;
+    if refresh {
+        app.kernel.slots.get_mut(&STATE).usage_session = session.clone();
+    }
+    let Some((_, harness)) = session else {
+        return false;
+    };
+    request(app, tx, harness, refresh)
+}
+
+pub(super) fn completed(app: &mut App, tx: &mut Tx, session: &str) {
+    if let Some(h) = app.session(session).and_then(|s| Harness::parse(&s.agent))
+        && h != Harness::OpenCode
+    {
+        request(app, tx, h.id(), true);
+    }
+}
+
+fn request(app: &mut App, tx: &mut Tx, harness: &'static str, refresh: bool) -> bool {
+    let now = Instant::now();
+    let mut probes = PROBES.lock().unwrap_or_else(PoisonError::into_inner);
+    let probe = probes.entry(harness).or_default();
+    let effect = probe.step(Event::Read {
+        refresh,
+        now,
+        wake: (*app.waker).clone(),
+    });
+    let windows = match probe {
+        Probe::Ready(windows, until) => {
+            tx.wake_after(until.saturating_duration_since(now));
+            windows.as_slice()
+        }
+        Probe::Backoff(wait) => {
+            tx.wake_after(wait.until.saturating_duration_since(now));
+            &[]
+        }
+        _ => &[],
+    };
+    let changed = app
+        .kernel
+        .slots
+        .untracked(&WINDOWS)
+        .get(harness)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        != windows;
+    if changed {
+        app.kernel
+            .slots
+            .get_mut(&WINDOWS)
+            .insert(harness, windows.to_vec());
+    }
+    drop(probes);
+    if let Effect::Start(blocked) = effect {
+        std::thread::spawn(move || read(harness, blocked));
+    }
+    changed
+}

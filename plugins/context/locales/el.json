@@ -1,4 +1,8 @@
 {
+  "usage.week": "Εβδομάδα",
+  "usage.month": "Μήνας",
+  "usage.remaining": "Απομένει {{percent}}%",
+  "usage.unavailable": "Μη διαθέσιμα στοιχεία χρήσης",
   "tab.title": "Πλαίσιο",
   "mobile.title": "Χρήση",
   "usage.tokens": "Διακριτικά",

@@ -1,4 +1,8 @@
 {
+  "usage.week": "هفته",
+  "usage.month": "ماه",
+  "usage.remaining": "{{percent}}% باقی مانده",
+  "usage.unavailable": "اطلاعات مصرف در دسترس نیست",
   "tab.title": "زمینه",
   "mobile.title": "استفاده",
   "usage.tokens": "توکن ها",

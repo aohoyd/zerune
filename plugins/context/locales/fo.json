@@ -1,4 +1,8 @@
 {
+  "usage.week": "Vika",
+  "usage.month": "Mánaður",
+  "usage.remaining": "{{percent}}% eftir",
+  "usage.unavailable": "Nýtsludátur eru ikki tøkar",
   "tab.title": "Samanhangur",
   "mobile.title": "Nýtsla",
   "usage.tokens": "Merki",

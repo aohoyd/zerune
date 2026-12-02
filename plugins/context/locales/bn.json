@@ -1,4 +1,8 @@
 {
+  "usage.week": "সপ্তাহ",
+  "usage.month": "মাস",
+  "usage.remaining": "{{percent}}% বাকি",
+  "usage.unavailable": "ব্যবহারের তথ্য পাওয়া যাচ্ছে না",
   "tab.title": "প্রসঙ্গ",
   "mobile.title": "ব্যবহার",
   "usage.tokens": "টোকেন",

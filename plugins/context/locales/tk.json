@@ -1,4 +1,8 @@
 {
+  "usage.week": "Hepde",
+  "usage.month": "Aý",
+  "usage.remaining": "{{percent}}% galdy",
+  "usage.unavailable": "Ulanyş maglumatlary elýeterli däl",
   "tab.title": "Kontekst",
   "mobile.title": "Ulanylyş",
   "usage.tokens": "Belgiler",

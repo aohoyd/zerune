@@ -1,6 +1,10 @@
 {
   "tab.title": "Context",
   "mobile.title": "Usage",
+  "usage.week": "Week",
+  "usage.month": "Month",
+  "usage.remaining": "{{percent}}% left",
+  "usage.unavailable": "Usage unavailable",
   "usage.tokens": "Tokens",
   "usage.contextUsed": "Context used",
   "usage.usage": "Context used",

@@ -1,4 +1,8 @@
 {
+  "usage.week": "週",
+  "usage.month": "月",
+  "usage.remaining": "剩餘 {{percent}}%",
+  "usage.unavailable": "無法取得用量",
   "tab.title": "上下文",
   "mobile.title": "用法",
   "usage.tokens": "Token",

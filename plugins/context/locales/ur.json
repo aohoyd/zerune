@@ -1,4 +1,8 @@
 {
+  "usage.week": "ہفتہ",
+  "usage.month": "مہینہ",
+  "usage.remaining": "{{percent}}% باقی",
+  "usage.unavailable": "استعمال کی معلومات دستیاب نہیں",
   "tab.title": "سیاق و سباق",
   "mobile.title": "استعمال",
   "usage.tokens": "ٹوکنز",

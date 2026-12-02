@@ -175,7 +175,7 @@ impl CachedSessionSweep {
 #[derive(Clone, PartialEq, Eq)]
 pub(crate) struct SessionInputs {
     server: opencode_kit::servers::ServerKey,
-    shared: [Stamp; 10],
+    shared: [Stamp; 10 + cfg!(not(target_arch = "wasm32")) as usize],
     sandboxes_ver: u64,
     session_signal: (u64, u64),
     transcript: Stamp,
@@ -190,6 +190,8 @@ impl SessionInputs {
             // Polling a parked server checks out and restores these cells within one turn.
             server: crate::servers::runtime::active(app).clone(),
             shared: [
+                #[cfg(not(target_arch = "wasm32"))]
+                Stamp(0, crate::session::agents::usage::version(app)),
                 Stamp(sessions_id, sessions_ver),
                 { let (id, ver) = crate::session_cost::projects_structural_version(app); Stamp(id, ver) },
                 Stamp::of(&app.running),

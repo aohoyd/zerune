@@ -43,6 +43,7 @@ impl SessionOutcome {
 /// Staged revert, workspace, fork source, and non-standard outcome strings boxed out of [`SessionCold`] (`8 B` when `None`).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SessionRare {
+    pub context_usage: (Option<u64>, Option<u64>),
     /// The message a staged revert rewinds to (`revert.messageID`): it and everything after it is hidden.
     pub revert: Option<Box<str>>,
     /// Fallback string when [`SessionInfo::outcome`] is [`SessionOutcome::Custom`].
@@ -55,14 +56,14 @@ pub struct SessionRare {
 
 impl SessionRare {
     pub const fn is_empty(&self) -> bool {
-        self.revert.is_none() && self.custom_outcome.is_none() && self.fork_source.is_none() && self.workspace_id.is_none()
+        self.revert.is_none() && self.custom_outcome.is_none() && self.fork_source.is_none() && self.workspace_id.is_none() && self.context_usage.0.is_none() && self.context_usage.1.is_none()
     }
 
     pub fn pack(revert: Option<Box<str>>, custom_outcome: Option<Box<str>>, fork_source: OptParentId) -> Option<Box<Self>> {
         if revert.is_none() && custom_outcome.is_none() && fork_source.is_none() {
             None
         } else {
-            Some(Box::new(Self { revert, custom_outcome, fork_source, workspace_id: None }))
+            Some(Box::new(Self { revert, custom_outcome, fork_source, workspace_id: None, context_usage: (None, None) }))
         }
     }
 }
@@ -121,6 +122,7 @@ pub struct SessionInfo {
     pub outcome: SessionOutcome,
     /// Whether a desktop holds the session's browser.
     pub browser: BrowserGrant,
+    pub has_legacy_rules: bool,
 }
 
 impl Clone for SessionInfo {
@@ -142,6 +144,7 @@ impl Clone for SessionInfo {
             outcome: self.outcome,
             cold: self.cold.clone(),
             browser: self.browser,
+            has_legacy_rules: self.has_legacy_rules,
         }
     }
 }
@@ -150,18 +153,18 @@ impl Clone for SessionInfo {
 // + 20 B align-1 pack (`3 * 6 B` OptTimestamp + `outcome` + `browser`) = 140 B -> 144 B inline
 // with 0 B heap for `<= 30 B` session IDs (vs 136 B inline + 48–64 B heap `Arc<str>` previously;
 // 6 B `OptTimestamp` avoids growing inline size to 152 B).
-// `SessionRare` is heap-allocated only on sessions with `revert`, `custom_outcome`, `workspace_id`, or `fork_source`
+// `SessionRare` is heap-allocated only on sessions with `revert`, `custom_outcome`, `workspace_id`, `fork_source`, or local context usage
 // (+8 B per forked session via interned `OptParentId`; 0 B on ordinary and archived sessions).
 #[cfg(target_pointer_width = "64")]
 const _: () = {
-    assert!(size_of::<SessionRare>() == 56);
+    assert!(size_of::<SessionRare>() == 88);
     assert!(size_of::<SessionCold>() == 16);
     assert!(size_of::<SessionInfo>() == 144);
 };
 
 #[cfg(target_pointer_width = "32")]
 const _: () = {
-    assert!(size_of::<SessionRare>() == 28);
+    assert!(size_of::<SessionRare>() == 64);
     assert!(size_of::<SessionCold>() == 12);
     assert!(size_of::<SessionInfo>() <= 112);
 };

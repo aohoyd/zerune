@@ -1,4 +1,8 @@
 {
+  "usage.week": "Vecka",
+  "usage.month": "Månad",
+  "usage.remaining": "{{percent}}% kvar",
+  "usage.unavailable": "Användningsdata saknas",
   "tab.title": "Kontext",
   "mobile.title": "Användning",
   "usage.tokens": "Tokens",

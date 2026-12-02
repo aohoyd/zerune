@@ -1,4 +1,8 @@
 {
+  "usage.week": "주",
+  "usage.month": "월",
+  "usage.remaining": "{{percent}}% 남음",
+  "usage.unavailable": "사용량을 확인할 수 없음",
   "tab.title": "컨텍스트",
   "mobile.title": "사용량",
   "usage.tokens": "토큰",

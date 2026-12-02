@@ -1,4 +1,8 @@
 {
+  "usage.week": "Semana",
+  "usage.month": "Mês",
+  "usage.remaining": "{{percent}}% restantes",
+  "usage.unavailable": "Uso indisponível",
   "tab.title": "Contexto",
   "mobile.title": "Uso",
   "usage.tokens": "Tokens",

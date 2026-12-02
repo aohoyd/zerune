@@ -1,4 +1,8 @@
 {
+  "usage.week": "ሳምንት",
+  "usage.month": "ወር",
+  "usage.remaining": "{{percent}}% ቀርቷል",
+  "usage.unavailable": "የአጠቃቀም መረጃ የለም",
   "tab.title": "አውድ",
   "mobile.title": "አጠቃቀም",
   "usage.tokens": "ቶከኖች",

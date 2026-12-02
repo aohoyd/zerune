@@ -1,4 +1,8 @@
 {
+  "usage.week": "Ҳафта",
+  "usage.month": "Моҳ",
+  "usage.remaining": "{{percent}}% боқӣ монд",
+  "usage.unavailable": "Маълумоти истифода дастрас нест",
   "tab.title": "Контекст",
   "mobile.title": "Истифода",
   "usage.tokens": "Токенҳо",

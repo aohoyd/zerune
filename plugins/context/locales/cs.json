@@ -1,4 +1,8 @@
 {
+  "usage.week": "Týden",
+  "usage.month": "Měsíc",
+  "usage.remaining": "Zbývá {{percent}}%",
+  "usage.unavailable": "Údaje o využití nejsou dostupné",
   "tab.title": "Kontext",
   "mobile.title": "Použití",
   "usage.tokens": "Tokeny",

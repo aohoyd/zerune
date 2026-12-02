@@ -1,4 +1,8 @@
 {
+  "usage.week": "Շաբաթ",
+  "usage.month": "Ամիս",
+  "usage.remaining": "Մնացել է {{percent}}%",
+  "usage.unavailable": "Օգտագործման տվյալները հասանելի չեն",
   "tab.title": "Համատեքստ",
   "mobile.title": "Օգտագործում",
   "usage.tokens": "Թոքեններ",

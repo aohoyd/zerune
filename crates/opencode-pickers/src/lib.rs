@@ -21,6 +21,7 @@ pub mod flyout;
 pub mod go_badge;
 pub mod go_meter;
 mod host;
+mod model_order;
 pub mod hover;
 mod items_cache;
 pub mod knobs;

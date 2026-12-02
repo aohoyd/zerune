@@ -1,4 +1,8 @@
 {
+  "usage.week": "Javë",
+  "usage.month": "Muaj",
+  "usage.remaining": "{{percent}}% të mbetura",
+  "usage.unavailable": "Të dhënat e përdorimit nuk janë të disponueshme",
   "tab.title": "Konteksti",
   "mobile.title": "Përdorimi",
   "usage.tokens": "Shenjat",

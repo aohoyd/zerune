@@ -1,4 +1,8 @@
 {
+  "usage.week": "Uke",
+  "usage.month": "Måned",
+  "usage.remaining": "{{percent}}% igjen",
+  "usage.unavailable": "Forbruk utilgjengelig",
   "tab.title": "Kontekst",
   "mobile.title": "Bruk",
   "usage.tokens": "Tokener",

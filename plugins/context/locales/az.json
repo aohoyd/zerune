@@ -1,4 +1,8 @@
 {
+  "usage.week": "Həftə",
+  "usage.month": "Ay",
+  "usage.remaining": "{{percent}}% qalıb",
+  "usage.unavailable": "İstifadə məlumatı mövcud deyil",
   "tab.title": "Kontekst",
   "mobile.title": "İstifadə",
   "usage.tokens": "Tokenlər",

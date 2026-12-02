@@ -1,4 +1,8 @@
 {
+  "usage.week": "أسبوع",
+  "usage.month": "شهر",
+  "usage.remaining": "المتبقي {{percent}}%",
+  "usage.unavailable": "بيانات الاستخدام غير متاحة",
   "tab.title": "سياق",
   "mobile.title": "الاستخدام",
   "usage.tokens": "الرموز المميزة",

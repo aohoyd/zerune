@@ -1,11 +1,10 @@
 //! Sessions, Models, Server (its cached reads and events; requests are in `net`), Servers and
 //! Theme: what a render reads of the app's data.
-
 pub mod owners;
-
+#[cfg(not(target_arch = "wasm32"))]
+mod native_usage;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-
 pub use opencode_plugin_runtime::js::encode_uri;
 use opencode_plugin_runtime::js::{
     Resource, approx_fetched_bytes, evict_resources_lru, next_resource_tick, resource_value,
@@ -340,12 +339,13 @@ fn version_pair(app: &App, info: &opencode_kit::model::SessionInfo, f: &SessionF
         (model.map_or("", |m| m.provider.as_str()), model.map_or("", |m| m.id.as_str()), model.map_or("", |m| m.variant.as_str()), &info.agent, f.proj_id, app.held(id)),
     )
         .hash(&mut h);
+    #[cfg(not(target_arch = "wasm32"))]
+    native_usage::hash(app, info, &mut h);
     // The Context tab lists the inbox's waiting input too.
     let msgs_ver = messages_version_for(app, info, f.t, last, id);
     msgs_ver.hash(&mut h);
     (h.finish(), msgs_ver)
 }
-
 pub(super) fn resolve_project_id_fast<'a>(
     app: &'a App,
     info: &'a opencode_kit::model::SessionInfo,
@@ -499,7 +499,8 @@ fn build_session(app: &App, srv_id: &str, s: &BuiltSession<'_>) -> spec::Session
     };
     let model = info.model.as_deref();
     let has_model = model.is_some_and(|m| !m.id.is_empty());
-    spec::Session {
+    #[allow(unused_mut)]
+    let mut session = spec::Session {
         id: info.id.to_string(), server_id: srv_id.to_owned(), directory: info.directory.clone(), title: info.title.to_string(),
         parent_id: info.parent.as_deref().map(str::to_owned), project_id: f.proj_id.map(str::to_owned),
         agent: (!info.agent.is_empty()).then(|| info.agent.as_str().to_owned()),
@@ -511,7 +512,11 @@ fn build_session(app: &App, srv_id: &str, s: &BuiltSession<'_>) -> spec::Session
         created: Some(info.created as f64), updated: Some(info.updated as f64),
         messages: f.t.map(|t| t.total_message_count() as i64), last_error_status: f.err_status.map(i64::from),
         status: spec::SessionStatus::parse(f.status),
-    }
+        ..Default::default()
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    native_usage::write(&mut session, app, info);
+    session
 }
 
 fn server(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {

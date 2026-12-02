@@ -1,4 +1,8 @@
 {
+  "usage.week": "Minggu",
+  "usage.month": "Bulan",
+  "usage.remaining": "Tersisa {{percent}}%",
+  "usage.unavailable": "Data penggunaan tidak tersedia",
   "tab.title": "Konteks",
   "mobile.title": "Penggunaan",
   "usage.tokens": "Token",

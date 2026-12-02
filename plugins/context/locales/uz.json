@@ -1,4 +1,8 @@
 {
+  "usage.week": "Hafta",
+  "usage.month": "Oy",
+  "usage.remaining": "{{percent}}% qoldi",
+  "usage.unavailable": "Foydalanish maʼlumotlari mavjud emas",
   "tab.title": "Kontekst",
   "mobile.title": "Foydalanish",
   "usage.tokens": "Tokenlar",

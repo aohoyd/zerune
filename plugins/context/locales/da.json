@@ -1,4 +1,8 @@
 {
+  "usage.week": "Uge",
+  "usage.month": "Måned",
+  "usage.remaining": "{{percent}}% tilbage",
+  "usage.unavailable": "Forbrug ikke tilgængeligt",
   "tab.title": "Kontekst",
   "mobile.title": "Brug",
   "usage.tokens": "Tokens",

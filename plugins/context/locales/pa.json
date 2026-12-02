@@ -1,4 +1,8 @@
 {
+  "usage.week": "ਹਫ਼ਤਾ",
+  "usage.month": "ਮਹੀਨਾ",
+  "usage.remaining": "{{percent}}% ਬਾਕੀ",
+  "usage.unavailable": "ਵਰਤੋਂ ਦੀ ਜਾਣਕਾਰੀ ਉਪਲਬਧ ਨਹੀਂ",
   "tab.title": "تناظر",
   "mobile.title": "ورتوں",
   "usage.tokens": "ٹوکن",

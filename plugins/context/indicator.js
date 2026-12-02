@@ -4,14 +4,16 @@
 
 const ui = require("@opencode/ui");
 
+const nativeUsage = require("./native_usage");
 const indicator = {};
 
 function usageStats(env, s, unmeasured) {
     const u = s.usage;
-    const total = u ? u.input + u.output + u.reasoning + u.cacheRead + u.cacheWrite : unmeasured ? null : 0;
-    let percent = null;
+    const last = u ? u.input + u.output + u.reasoning + u.cacheRead + u.cacheWrite : unmeasured ? null : 0;
+    const total = s.contextTokens ?? last;
+    let percent = total != null && s.contextWindow > 0 ? Math.round(total / s.contextWindow * 100) : null;
     let modelInfo = null;
-    if (u && s.usageProviderId && s.usageModelId) {
+    if (percent == null && u && s.usageProviderId && s.usageModelId) {
         modelInfo = env.Models.Get(s.usageProviderId, s.usageModelId);
         const limit = modelInfo.contextLimit;
         if (limit != null && limit > 0) {
@@ -98,11 +100,12 @@ indicator.menu = function (env, view, props) {
             }),
         ]);
     }
-    const rows = [line(env.I18n.T("usage.tokens"), usage.total != null ? env.I18n.Number(usage.total) : "\u2014")];
-    if (usage.showCost) {
+    const rows = [line(env.I18n.T("usage.tokens"), usage.total != null ? env.I18n.Number(usage.total) : "—")];
+    if (!session.allowances && usage.showCost) {
         rows.push(line(env.I18n.T("usage.cost"), env.I18n.Number(usage.cost, { style: "currency" })));
     }
-    rows.push(line(env.I18n.T("usage.usage"), usage.total != null ? `${usage.percent ?? 0}%` : "\u2014"));
+    rows.push(line(env.I18n.T("usage.usage"), usage.total != null ? `${usage.percent ?? 0}%` : "—"));
+    if (session.allowances) rows.push(line(env.I18n.T("usage.week"), nativeUsage.weekly(env.I18n, session.allowances).remaining));
     rows.push(ui.box({ w: "full", py: 2 }, [ui.box({ w: "full", h: 1, fill: "border-weak" })]));
     rows.push(
         ui.row(

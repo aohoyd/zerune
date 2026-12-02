@@ -1,4 +1,8 @@
 {
+  "usage.week": "Setmana",
+  "usage.month": "Mes",
+  "usage.remaining": "Queda {{percent}}%",
+  "usage.unavailable": "Ús no disponible",
   "tab.title": "Context",
   "mobile.title": "Ús",
   "usage.tokens": "Fitxes",

@@ -1,4 +1,8 @@
 {
+  "usage.week": "सप्ताह",
+  "usage.month": "महीना",
+  "usage.remaining": "{{percent}}% शेष",
+  "usage.unavailable": "उपयोग की जानकारी उपलब्ध नहीं है",
   "tab.title": "कॉन्टेक्स्ट",
   "mobile.title": "उपयोग",
   "usage.tokens": "टोकन",

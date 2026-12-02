@@ -1,4 +1,8 @@
 {
+  "usage.week": "Hét",
+  "usage.month": "Hónap",
+  "usage.remaining": "{{percent}}% maradt",
+  "usage.unavailable": "A használati adatok nem érhetők el",
   "tab.title": "Kontextus",
   "mobile.title": "Használat",
   "usage.tokens": "Tokenek",

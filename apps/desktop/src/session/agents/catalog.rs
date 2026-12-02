@@ -15,8 +15,7 @@ enum Catalog {
         visible: Snapshot,
         listeners: Vec<rune::Waker>,
     },
-    Ready(Arc<Value>),
-    Retry(Snapshot),
+    Idle(Snapshot),
 }
 
 enum Event {
@@ -34,15 +33,14 @@ enum Effect {
 impl Catalog {
     fn visible(&self) -> Option<&Arc<Value>> {
         match self {
-            Self::Ready(value) => Some(value),
-            Self::Refreshing { visible, .. } | Self::Retry(visible) => visible.as_ref(),
+            Self::Refreshing { visible, .. } | Self::Idle(visible) => visible.as_ref(),
         }
     }
 
     fn step(&mut self, event: Event) -> Effect {
         match event {
             Event::Open(wake) => match self {
-                Self::Retry(previous) => {
+                Self::Idle(previous) => {
                     let visible = previous.clone();
                     *self = Self::Refreshing {
                         visible: visible.clone(),
@@ -58,7 +56,6 @@ impl Catalog {
                     }
                     Effect::None
                 }
-                Self::Ready(_) => Effect::None,
             },
             completed => {
                 let Self::Refreshing { listeners, .. } = self else {
@@ -66,8 +63,8 @@ impl Catalog {
                 };
                 let notify = Effect::Notify(std::mem::take(listeners));
                 *self = match completed {
-                    Event::Loaded(snapshot) => Self::Ready(snapshot),
-                    Event::Failed(snapshot) => Self::Retry(snapshot),
+                    Event::Loaded(snapshot) => Self::Idle(Some(snapshot)),
+                    Event::Failed(snapshot) => Self::Idle(snapshot),
                     Event::Open(_) => unreachable!(),
                 };
                 notify
@@ -98,7 +95,7 @@ pub(super) fn open(s: &mut App, h: Harness) {
     let entry = catalogs.entry(id).or_insert_with(|| {
         let saved = storage::json(GLOBAL, &key(id))
             .filter(|v| usable(v, id) && v["context"].is_string() && v["source"] == "live");
-        Catalog::Retry(saved.map(Arc::new))
+        Catalog::Idle(saved.map(Arc::new))
     });
     let effect = entry.step(Event::Open((*s.waker).clone()));
     if let Some(snapshot) = entry.visible() {

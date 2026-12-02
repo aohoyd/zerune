@@ -1,4 +1,8 @@
 {
+  "usage.week": "ပတ်",
+  "usage.month": "လ",
+  "usage.remaining": "{{percent}}% ကျန်သည်",
+  "usage.unavailable": "အသုံးပြုမှု အချက်အလက် မရနိုင်ပါ",
   "tab.title": "ဆက်စပ်အကြောင်းအရာ",
   "mobile.title": "အသုံးပြုမှု",
   "usage.tokens": "တိုကင်များ",

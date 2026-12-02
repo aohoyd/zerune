@@ -6,6 +6,7 @@ mod routing;
 pub(crate) use routing::{offer, open_session, read_history, owns_page};
 mod options;
 mod timeline;
+pub(crate) mod usage;
 pub use connection::shutdown;
 
 use opencode_kernel::{Feature, KernelBuilder, Slot};
@@ -59,6 +60,7 @@ enum Link {
 #[derive(Default)]
 struct State {
     link: Link,
+    usage_session: Option<(String, &'static str)>,
     drafts: HashMap<String, Harness>,
     /// Approval questions are addressed to the specific provider request that issued them.
     replays: HashMap<String, history::Replay>,
@@ -76,6 +78,7 @@ impl Feature<App> for Agents {
     }
     fn register(&self, b: &mut KernelBuilder<App>) {
         b.register_slot(&STATE);
+        b.register_slot(&usage::WINDOWS);
         b.schedule(crate::tick::stage::INGEST_STREAM, "local_agents.poll", poll);
     }
 }
@@ -255,7 +258,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     if !local(s) {
         return false;
     }
-    let catalog_changed = catalog::sync(s);
+    let catalog_changed = catalog::sync(s) | usage::poll(s, tx);
     if let Link::ReconnectAt(at) = s.kernel.slots.get(&STATE).link {
         if now < at {
             tx.wake_after(std::time::Duration::from_secs_f64(at - now));
@@ -367,6 +370,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
                 }
             } else {
                 history::live(s, id, &update);
+                if event["type"] == "done" { usage::completed(s, tx, id); }
             }
         }
     }

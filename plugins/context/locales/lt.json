@@ -1,4 +1,8 @@
 {
+  "usage.week": "Savaitė",
+  "usage.month": "Mėnuo",
+  "usage.remaining": "Liko {{percent}}%",
+  "usage.unavailable": "Naudojimo duomenys nepasiekiami",
   "tab.title": "Kontekstas",
   "mobile.title": "Naudojimas",
   "usage.tokens": "Žetonai",

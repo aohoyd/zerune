@@ -1487,6 +1487,10 @@
       { "name": "maxFraction", "type": "integer?", "doc": "The most fraction digits. Defaults to 3 for `decimal`, 2 for `currency`, 0 for `percent` and `compact`." },
       { "name": "localePattern", "type": "boolean?", "since": "1.5", "doc": "For `currency`, formats with the interface language's localized currency pattern (such as `1.234,50 $` or `1,84 USD`) instead of prefixing the narrow currency symbol. Defaults to false." }
     ] },
+    { "name": "AllowanceWindow", "kind": "record", "rust": true, "doc": "An account allowance window reported by the active harness.", "fields": [
+      { "name": "label", "type": "string", "doc": "Window label from the usage provider." },
+      { "name": "used", "type": "number", "doc": "Percentage of the allowance consumed, from 0 to 100." }
+    ] },
     { "name": "SessionUsage", "kind": "record", "rust": true, "doc": "A session's token counts at its last step.", "fields": [
       { "name": "input", "type": "integer", "doc": "Input tokens." },
       { "name": "output", "type": "integer", "doc": "Output tokens." },
@@ -1507,6 +1511,9 @@
       { "name": "version", "type": "integer", "doc": "Changes whenever anything here does: put it in a memo's version." },
       { "name": "messagesVersion", "type": "integer", "doc": "Changes when its newest messages or its inbox's waiting input do, not as older ones are read or the reader scrolls: the version for a read of its newest messages." },
       { "name": "cost", "type": "number", "doc": "What it cost in USD, its subagents' sessions included." },
+      { "name": "contextTokens", "type": "number?", "doc": "Conversation context occupancy reported by the local harness, in tokens." },
+      { "name": "contextWindow", "type": "number?", "doc": "Conversation context capacity reported by the local harness, in tokens." },
+      { "name": "allowances", "type": "{AllowanceWindow}?", "doc": "Account allowance windows for a local subscription harness. Empty when unavailable." },
       { "name": "usage", "type": "SessionUsage?", "doc": "Token counts at the last step with tokens." },
       { "name": "usageProviderId", "type": "string?", "doc": "The provider of the step `usage` came from." },
       { "name": "usageModelId", "type": "string?", "doc": "The model of the step `usage` came from." },

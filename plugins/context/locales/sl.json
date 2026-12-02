@@ -1,4 +1,8 @@
 {
+  "usage.week": "Teden",
+  "usage.month": "Mesec",
+  "usage.remaining": "Preostalo {{percent}}%",
+  "usage.unavailable": "Podatki o uporabi niso na voljo",
   "tab.title": "Kontekst",
   "mobile.title": "Uporaba",
   "usage.tokens": "Žetoni",

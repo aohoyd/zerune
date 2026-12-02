@@ -1,4 +1,8 @@
 {
+  "usage.week": "שבוע",
+  "usage.month": "חודש",
+  "usage.remaining": "נותרו {{percent}}%",
+  "usage.unavailable": "נתוני השימוש אינם זמינים",
   "tab.title": "הקשר",
   "mobile.title": "שימוש",
   "usage.tokens": "אסימונים",

@@ -1,4 +1,8 @@
 {
+  "usage.week": "សប្ដាហ៍",
+  "usage.month": "ខែ",
+  "usage.remaining": "នៅសល់ {{percent}}%",
+  "usage.unavailable": "មិនមានទិន្នន័យការប្រើប្រាស់",
   "tab.title": "បរិបទ",
   "mobile.title": "ការប្រើប្រាស់",
   "usage.tokens": "សញ្ញាសម្ងាត់",

@@ -1,4 +1,8 @@
 {
+  "usage.week": "සතිය",
+  "usage.month": "මාසය",
+  "usage.remaining": "{{percent}}% ඉතිරියි",
+  "usage.unavailable": "භාවිත දත්ත නොමැත",
   "tab.title": "සන්දර්භය",
   "mobile.title": "භාවිතය",
   "usage.tokens": "ටෝකන",

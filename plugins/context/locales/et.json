@@ -1,4 +1,8 @@
 {
+  "usage.week": "Nädal",
+  "usage.month": "Kuu",
+  "usage.remaining": "{{percent}}% alles",
+  "usage.unavailable": "Kasutusandmed pole saadaval",
   "tab.title": "Kontekst",
   "mobile.title": "Kasutamine",
   "usage.tokens": "Tokenid",

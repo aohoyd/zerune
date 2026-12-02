@@ -1,4 +1,8 @@
 {
+  "usage.week": "Долоо хоног",
+  "usage.month": "Сар",
+  "usage.remaining": "{{percent}}% үлдсэн",
+  "usage.unavailable": "Хэрэглээний мэдээлэл алга",
   "tab.title": "Контекст",
   "mobile.title": "Ашиглалт",
   "usage.tokens": "Токенууд",

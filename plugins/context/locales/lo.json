@@ -1,4 +1,8 @@
 {
+  "usage.week": "ອາທິດ",
+  "usage.month": "ເດືອນ",
+  "usage.remaining": "ເຫຼືອ {{percent}}%",
+  "usage.unavailable": "ບໍ່ມີຂໍ້ມູນການນຳໃຊ້",
   "tab.title": "ບໍລິບົດ",
   "mobile.title": "ການນໍາໃຊ້",
   "usage.tokens": "ໂທເຄັນ",
