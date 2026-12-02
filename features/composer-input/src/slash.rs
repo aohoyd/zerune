@@ -74,6 +74,13 @@ pub struct Item {
     keycaps: Vec<String>,
 }
 
+impl Item {
+    pub fn external(id: String, name: String, description: String) -> Self {
+        Self { id, title: name.clone(), name, description, keys: Vec::new(), builtin: None, args: true,
+            row_key: String::new(), label: String::new(), keycaps: Vec::new() }
+    }
+}
+
 impl PartialEq for Item {
     fn eq(&self, other: &Self) -> bool {
         (&self.id, &self.name, &self.title, &self.description, &self.keys, self.builtin, self.args)
@@ -416,6 +423,11 @@ pub trait SlashHost {
         None
     }
 
+    /// Alternate command source for the active composer.
+    fn harness_items(&self) -> Option<Vec<Item>> { None }
+    fn command_prefix(&self) -> char { '/' }
+    fn command_empty(&self) -> &'static str { opencode_i18n::t!("ui.promptInput.noMatchingItems") }
+
     /// Monotonic version stamp covering built-in/plugin slash commands, keybinds, locale, and
     /// active composer session/directory context. Returning `0` disables stamp-gated reuse.
     fn builtin_slash_stamp(&self) -> u64 {
@@ -457,6 +469,7 @@ pub fn slash_query(host: &dyn SlashHost) -> Option<String> {
 /// the app's in Desktop's order ([`ORDER`]), each with its description only (none for
 /// `/new` and `/terminal`) and its keys.
 pub fn slash_list(host: &dyn SlashHost) -> Vec<Item> {
+    if let Some(items) = host.harness_items() { return items; }
     let server_key = host.slash_server_key();
     let dir = host.slash_directory();
     let server = host.slash().active_commands(host.slash_is_live(), &server_key, &dir).iter().map(|c| Item {

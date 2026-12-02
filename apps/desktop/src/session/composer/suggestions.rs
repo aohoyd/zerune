@@ -172,6 +172,12 @@ impl App {
     }
 
     pub fn suggest_input(&mut self, tx: &mut Tx) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some((_, query)) = crate::session::agents::invocations::skill_trigger(self) {
+            let query = query.to_owned();
+            self.suggest(machine::Event::Input { context: None, context_open: None, command: Some(&query) }, tx);
+            return;
+        }
         #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
         (crate::attachments::split::eager_module().suggest_input)(self, tx);
         #[cfg(all(target_arch = "wasm32", rune_wasm_split))]

@@ -32,6 +32,7 @@ enum Command {
         base: Option<String>,
         message: String,
         text: String,
+        encoded: Option<String>,
         model: Option<String>,
         reasoning: Option<zeron_proto::ReasoningLevel>,
         access: Option<zeron_proto::AccessMode>,
@@ -58,6 +59,12 @@ enum Command {
     Options {
         harness: String,
     },
+    Invocations {
+        harness: String,
+        cwd: PathBuf,
+        session: Option<String>,
+        skills: bool,
+    },
     Read {
         session: String,
         #[serde(default)]
@@ -67,6 +74,7 @@ enum Command {
         session: String,
         message: String,
         text: String,
+        encoded: Option<String>,
         model: Option<String>,
         reasoning: Option<zeron_proto::ReasoningLevel>,
         plan: Option<bool>,
@@ -178,12 +186,32 @@ impl Manager {
             let response = match serde_json::from_str::<Envelope>(&line) {
                 Ok(Envelope {
                     id,
-                    command: Command::Options { harness },
+                    command: query @ (Command::Options { .. } | Command::Invocations { .. }),
                 }) => {
                     self.store.replied(key, json!({"pending":true}))?;
                     let path = self.path.clone();
                     tokio::spawn(async move {
-                        let result = driver::catalog(&harness).await;
+                        let result = match query {
+                            Command::Options { harness } => driver::catalog(&harness).await,
+                            Command::Invocations {
+                                harness,
+                                cwd,
+                                session,
+                                skills,
+                            } => {
+                                let target = match session {
+                                    Some(id) => Store::open(&path)
+                                        .and_then(|store| store.session(&id))
+                                        .map(|(h, dir, _)| (h, PathBuf::from(dir))),
+                                    None => Ok((harness, cwd)),
+                                };
+                                match target {
+                                    Ok((h, dir)) => driver::invocations(&h, &dir, skills).await,
+                                    Err(error) => Err(error),
+                                }
+                            }
+                            _ => unreachable!(),
+                        };
                         if let Ok(store) = Store::open(&path) {
                             let response = match result {
                                 Ok(result) => json!({"id":id,"result":result}),
@@ -222,6 +250,7 @@ impl Manager {
                 base,
                 message,
                 text,
+                encoded,
                 model,
                 reasoning,
                 access,
@@ -249,6 +278,7 @@ impl Manager {
                     session,
                     message,
                     text,
+                    encoded,
                     model,
                     reasoning,
                     access,
@@ -307,7 +337,9 @@ impl Manager {
                 result["cwd"] = json!(checkout);
                 Ok(result)
             }
-            Command::Shutdown | Command::Options { .. } => unreachable!(),
+            Command::Shutdown | Command::Invocations { .. } | Command::Options { .. } => {
+                unreachable!()
+            }
             Command::Delete { session } => {
                 ensure!(
                     session.starts_with("ses_rune_"),
@@ -346,6 +378,7 @@ impl Manager {
                 session,
                 message,
                 text,
+                encoded,
                 model,
                 reasoning,
                 plan,
@@ -371,7 +404,18 @@ impl Manager {
                     "{} CLI is unavailable",
                     harness.display_name()
                 );
-                let mut request = driver::request(text.clone(), cwd, model, resume)?;
+                let prompt = match encoded {
+                    Some(encoded) => {
+                        zeron_proto::invocation::validate_harness_invocations(
+                            &encoded,
+                            harness.id(),
+                        )
+                        .map_err(anyhow::Error::msg)?;
+                        zeron_proto::invocation::harness_prompt(&encoded, harness.id())
+                    }
+                    None => text.clone(),
+                };
+                let mut request = driver::request(prompt, cwd, model, resume)?;
                 request.reasoning = reasoning;
                 request.plan = plan.unwrap_or(false);
                 ensure!(
@@ -435,7 +479,7 @@ impl Manager {
                     && let Some(live) = self.live.get_mut(&session)
                 {
                     let steer = SteerMessage {
-                        prompt: text.clone(),
+                        prompt: request.prompt.clone(),
                         message_id: Some(message.clone()),
                         attachments: vec![],
                         config: reconfigure.then(|| Box::new(request.clone())),

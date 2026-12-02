@@ -62,6 +62,54 @@ pub async fn catalog(id: &str) -> Result<Value> {
     )
 }
 
+pub async fn invocations(id: &str, cwd: &std::path::Path, skills_only: bool) -> Result<Value> {
+    use std::collections::HashSet;
+    use zeron_proto::invocation::Invocation;
+
+    let harness = driver(id)?;
+    let (commands, skills) = tokio::join!(
+        async {
+            if skills_only {
+                Ok(Vec::new())
+            } else {
+                harness.commands_for(cwd).await
+            }
+        },
+        harness.skills(cwd)
+    );
+    // The slash picker combines both catalogs, as in Zeron's chat/completions.luau.
+    // Keep an available catalog usable if the other discovery call failed.
+    let (commands, skills) = match (commands, skills) {
+        (Ok(commands), Ok(skills)) => (commands, skills.unwrap_or_default()),
+        (Ok(commands), Err(_)) if !commands.is_empty() => (commands, Vec::new()),
+        (Err(_), Ok(Some(skills))) if skills.iter().any(|skill| skill.enabled) => {
+            (Vec::new(), skills)
+        }
+        (Err(error), _) | (_, Err(error)) => return Err(error.into()),
+    };
+    let aliases: HashSet<_> = skills
+        .iter()
+        .filter_map(|s| s.command.as_ref().map(|c| c.name.as_str()))
+        .collect();
+    let mut rows = Vec::new();
+    for command in commands {
+        if aliases.contains(command.name.as_str()) {
+            continue;
+        }
+        let item = Invocation::Command { name: command.name };
+        rows.push(json!({"name":item.name(),"link":Invocation::link(&item),"description":command.description}));
+    }
+    for skill in skills.into_iter().filter(|s| s.enabled) {
+        let item = Invocation::Skill {
+            name: skill.name,
+            path: skill.path,
+            command: skill.command,
+        };
+        rows.push(json!({"name":item.name(),"link":Invocation::link(&item),"description":skill.description}));
+    }
+    Ok(json!(rows))
+}
+
 pub enum Update {
     Event(AgentEvent),
     Input(

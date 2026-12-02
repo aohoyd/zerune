@@ -1,4 +1,5 @@
 mod catalog;
+pub(crate) mod invocations;
 mod connection;
 pub(crate) mod delegation;
 mod history;
@@ -61,6 +62,7 @@ enum Link {
 struct State {
     link: Link,
     usage_session: Option<(String, &'static str)>,
+    invocations: invocations::Catalog,
     drafts: HashMap<String, Harness>,
     /// Approval questions are addressed to the specific provider request that issued them.
     replays: HashMap<String, history::Replay>,
@@ -235,6 +237,14 @@ pub fn submit(s: &mut App, _tx: &mut Tx) -> bool {
     let mut request = json!({"op":"send","id":{"submit":scope,"message":message,"session":session},
         "session":session,"message":message,"text":text,"model":options["model"],"reasoning":options["reasoning"],
         "access":options["access"],"plan":options["plan"]});
+    match invocations::encoded(s) {
+        Ok(Some(encoded)) => request["encoded"] = json!(encoded),
+        Ok(None) => {}
+        Err(error) => {
+            crate::status_toast::fail(s, "Send failed", error);
+            return true;
+        }
+    }
     if let Some(h) = harness {
         request["op"] = json!("start");
         request["harness"] = json!(h.id());
@@ -283,6 +293,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         tx.wake_after(std::time::Duration::ZERO);
     }
     for update in updates {
+        if invocations::received(s, &update, tx) { continue; }
         if let Some(id)=update["id"]["delete"].as_str(){
             let error=update["error"].as_str().map(|message|opencode_kit::wire_error::WireError::new("DELETE",id,
                 opencode_kit::wire_error::WireKind::Shape(message.into())));
@@ -305,6 +316,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             } else if matches!(&*s.route,Route::Draft(id)|Route::Session{id,..} if id==scope) {
                 if text.as_deref() == Some(s.composer.text.as_str()) {
                     s.composer.clear();
+                    s.suggest(crate::suggestions::machine::Event::Close, tx);
                 }
                 if let Route::Draft(_) = &*s.route
                     && let Some(id) = update["result"]["session"].as_str()
@@ -318,6 +330,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             continue;
         }
         if update["disconnected"] == true {
+            s.kernel.slots.get_mut(&STATE).invocations.disconnect();
             s.kernel.slots.get_mut(&STATE).submitting.clear();
             s.kernel.slots.get_mut(&STATE).link = Link::ReconnectAt(now + 1.0);
             tx.wake_after(std::time::Duration::from_secs(1));

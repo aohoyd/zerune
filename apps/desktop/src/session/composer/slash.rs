@@ -182,6 +182,21 @@ impl SlashHost for App {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn harness_items(&self) -> Option<Vec<Item>> {
+        crate::session::agents::invocations::items(self)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn command_prefix(&self) -> char {
+        crate::session::agents::invocations::prefix(self)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn command_empty(&self) -> &'static str {
+        crate::session::agents::invocations::empty(self)
+    }
+
     fn builtin_slash_stamp(&self) -> u64 {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut h = DefaultHasher::new();
@@ -402,6 +417,8 @@ impl App {
     }
 
     pub fn pick_command(&mut self, id: &str, menu: bool, tx: &mut Tx) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::invocations::pick(self, id, menu) { return; }
         #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
         (crate::attachments::split::eager_module().pick_command)(self, id, menu, tx);
         #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
@@ -429,6 +446,8 @@ impl App {
     }
 
     pub fn poll_commands(&mut self, tx: &mut Tx) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(changed) = crate::session::agents::invocations::poll(self) { return changed; }
         #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
         { (crate::attachments::split::eager_module().poll_commands)(self, tx) }
         #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
