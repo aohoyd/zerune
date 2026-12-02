@@ -1,7 +1,7 @@
 //! Native composer completions follow Zeron's apps/zgx/ui/screens/chat/invocations.luau.
 //! Rune editor pills own the byte ranges, including across undo and surrounding edits.
 use super::{Harness, STATE, command, picker_scope};
-use crate::suggestions::machine::Popover;
+use crate::suggestions::machine::{self, Popover};
 use crate::{App, slash::Item};
 use rune::Tx;
 use serde_json::{Value, json};
@@ -94,7 +94,7 @@ fn native(s: &App) -> bool {
     picker_scope(s).is_some_and(|(h, _, _)| h != Harness::OpenCode)
 }
 
-pub(crate) fn skill_trigger(s: &App) -> Option<(usize, &str)> {
+fn skill_trigger(s: &App) -> Option<(usize, &str)> {
     if !native(s) {
         return None;
     }
@@ -111,6 +111,22 @@ pub(crate) fn skill_trigger(s: &App) -> Option<(usize, &str)> {
         return None;
     }
     Some((start, query))
+}
+
+pub(crate) fn suggest_input(s: &mut App, tx: &mut Tx) -> bool {
+    let Some((_, query)) = skill_trigger(s) else {
+        return false;
+    };
+    let query = query.to_owned();
+    s.suggest(
+        machine::Event::Input {
+            context: None,
+            context_open: None,
+            command: Some(&query),
+        },
+        tx,
+    );
+    true
 }
 
 pub(crate) fn prefix(s: &App) -> char {

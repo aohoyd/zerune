@@ -79,7 +79,7 @@ pub async fn invocations(id: &str, cwd: &std::path::Path, skills_only: bool) -> 
     );
     // The slash picker combines both catalogs, as in Zeron's chat/completions.luau.
     // Keep an available catalog usable if the other discovery call failed.
-    let (commands, skills) = match (commands, skills) {
+    let (commands, mut skills) = match (commands, skills) {
         (Ok(commands), Ok(skills)) => (commands, skills.unwrap_or_default()),
         (Ok(commands), Err(_)) if !commands.is_empty() => (commands, Vec::new()),
         (Err(_), Ok(Some(skills))) if skills.iter().any(|skill| skill.enabled) => {
@@ -87,6 +87,7 @@ pub async fn invocations(id: &str, cwd: &std::path::Path, skills_only: bool) -> 
         }
         (Err(error), _) | (_, Err(error)) => return Err(error.into()),
     };
+    skills.retain(|skill| skill.enabled);
     let aliases: HashSet<_> = skills
         .iter()
         .filter_map(|s| s.command.as_ref().map(|c| c.name.as_str()))
@@ -99,7 +100,7 @@ pub async fn invocations(id: &str, cwd: &std::path::Path, skills_only: bool) -> 
         let item = Invocation::Command { name: command.name };
         rows.push(json!({"name":item.name(),"link":Invocation::link(&item),"description":command.description}));
     }
-    for skill in skills.into_iter().filter(|s| s.enabled) {
+    for skill in skills {
         let item = Invocation::Skill {
             name: skill.name,
             path: skill.path,

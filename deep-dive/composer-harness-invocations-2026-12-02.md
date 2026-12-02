@@ -14,9 +14,9 @@ Rune already used Zeron’s Codex and Claude adapters. The missing information w
 
 ## How Zeron does it
 
-Zeron’s desktop composer calls `chat.invocations` with the harness and target chat or project. It caches the catalog by harness, device and place. When the picker reopens, it can show the previous rows while it refreshes. Choosing a row records a mapping from its visible token to its canonical link. At send time, the Luau composer scans the draft for matching tokens at word boundaries. A repeated occurrence can therefore inherit the same selection. Rune binds the identity to each individual editor pill. [Zeron composer](../../zeron/apps/zgx/ui/screens/chat/invocations.luau)
+Zeron’s desktop composer calls `chat.invocations` with the harness and target chat or project. It caches the catalog by harness, device and place. When the picker reopens, it can show the previous rows while it refreshes. Choosing a row records a mapping from its visible token to its canonical link. At send time, the Luau composer scans the draft for matching tokens at word boundaries. A repeated occurrence can therefore inherit the same selection. Rune binds the identity to each individual editor pill. [Zeron composer](https://github.com/zeronsh/zeron/blob/ae294f5342e53e1e25a28165e168bf7d7412b467/apps/zgx/ui/screens/chat/invocations.luau)
 
-The shared link is ordinary Markdown with a `zeron-invoke:` destination containing a hex-encoded JSON value. A command carries its name. A skill also carries its path and, when the harness advertises one, a native command mapping. That lets the engine defer provider-specific conversion until it knows the destination. [Invocation format and conversion](../../zeron/crates/proto/src/invocation.rs)
+The shared link is ordinary Markdown with a `zeron-invoke:` destination containing a hex-encoded JSON value. A command carries its name. A skill also carries its path and, when the harness advertises one, a native command mapping. That lets the engine defer provider-specific conversion until it knows the destination. [Invocation format and conversion](https://github.com/zeronsh/zeron/blob/ae294f5342e53e1e25a28165e168bf7d7412b467/crates/proto/src/invocation.rs)
 
 | What the user sends | What reaches the harness |
 |---|---|
