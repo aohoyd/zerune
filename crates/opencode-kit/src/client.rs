@@ -569,12 +569,8 @@ impl Server {
     /// session) switches the session's agent, then its model, before it's admitted. A queued one
     /// mustn't reconfigure the turn it waits behind, so it only records its choice.
     pub(crate) fn apply_choice(&self, session: &str, prompt: &Prompt) -> Result<(), WireError> {
-        let agent_applied = self.apply_access(session, prompt).map_err(WireError::access_policy)?;
         if prompt.delivery == Some(Delivery::Queue) {
             return Ok(());
-        }
-        if !agent_applied && let Some(agent) = &prompt.agent {
-            self.switch_agent(session, agent)?;
         }
         if let Some(m) = &prompt.model {
             self.switch_model(session, m).await?;
@@ -633,12 +629,38 @@ impl Server {
         self.create(serde_json::json!({ "location": { "directory": directory } })).await
     }
 
+    /// `create_session` under `id`, running `agent` and `model` from the start (Desktop's
+    /// `session.create` from the new-session page), so its first prompt needs no switches.
+    pub fn create_session_as(&self, id: &str, directory: &str, agent: Option<&str>, model: Option<&model::ModelRef>) -> Result<SessionInfo, WireError> {
+        self.create_with_access(id, directory, agent, model, None)
+    }
+
+    fn create_with_access(&self, id: &str, directory: &str, agent: Option<&str>, model: Option<&model::ModelRef>, access: Option<crate::access::Access>) -> Result<SessionInfo, WireError> {
+        let mut body = serde_json::json!({ "id": id, "location": { "directory": directory } });
+        if let Some(agent) = agent {
+            body["agent"] = agent.into();
+        }
+        if let Some(m) = model {
+            body["model"] = serde_json::json!({ "id": m.id, "providerID": m.provider });
+            if !m.variant.is_empty() && m.variant != "default" {
+                body["model"]["variant"] = m.variant.clone().into();
+            }
+        }
+        self.create_with_policy(body, directory, agent, access)
+    }
+
+    pub(crate) fn create(&self, body: Value) -> Result<SessionInfo, WireError> {
+        let v = self.write("POST", "/api/session", Some(body))?;
+        let info = model::parse_session(v.get("data").unwrap_or(&v));
+        if info.id.is_empty() { Err(WireError::new("POST", "/api/session", WireKind::Shape("no session in the reply".into()))) } else { Ok(info) }
+    }
+
     /// Create and admit the first prompt, calling `after_create` between `POST /api/session` and
     /// `POST /prompt` (used by the fail-open `<= 1 s` new-session browser-attach gate).
     pub async fn start_as(&self, id: &str, directory: &str, prompt: &Prompt, after_create: impl FnOnce(&SessionInfo)) -> Result<SessionInfo, WireError> {
         let info = self.create_with_access(id, directory, prompt.agent.as_deref(), prompt.model.as_ref(), prompt.access)?;
-        if prompt.access.is_some() { self.apply_access(id, prompt).map_err(WireError::access_policy)?; }
         after_create(&info);
+        self.verify_first_prompt_access(id, prompt)?;
         self.admit_first_prompt_boxed(id, directory, prompt).await.map(|()| info)
     }
     #[inline(never)] fn admit_first_prompt_boxed<'a>(&'a self, id: &'a str, directory: &'a str, prompt: &'a Prompt) -> crate::async_task::BoxFuture<'a, Result<(), WireError>> { Box::pin(async move {

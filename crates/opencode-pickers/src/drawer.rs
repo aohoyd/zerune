@@ -275,6 +275,7 @@ fn menu<S: PickerHost>(s: &S, p: &Pal, kind: Kind) -> El {
                 card.child(text(if item.heading.is_empty() { group.clone() } else { item.heading.clone() }).font(MENU).color(p.muted).ml(12.0))
             } else { card };
             let pick = item.key.clone();
+            let plan_toggle = super::plan::is_toggle(&item.key);
             let on = if kind == Kind::Agent { s.picker_mode_checked(&item.key) } else { item.key == selected };
             card.child(
                 with_prefixed_key("option-", item.key.as_str(), |k| row().key(k))
@@ -294,8 +295,8 @@ fn menu<S: PickerHost>(s: &S, p: &Pal, kind: Kind) -> El {
                     .hover(if on { rune::Color::TRANSPARENT } else { p.hover })
                     .on_press(move |s: &mut S, tx: &mut Tx| s.choose_picker_tx(&pick, tx))
                     .child(col().grow(1.0).shrink().min_w(0.0).child(text(item.label.clone()).font(MENU).color(p.text).truncate()).children((!item.note.is_empty()).then(|| text(item.note).font(MENU).color(p.muted).truncate())))
-                    .children((item.key == "toggle/plan").then(|| super::view::plan_switch(s, p)))
-                    .children((on && item.key != "toggle/plan").then(|| icon(&ic::CHECK, 16.0).color(p.icon_muted).ml(4.0))),
+                    .children(plan_toggle.then(|| super::plan::switch(s, p)))
+                    .children((on && !plan_toggle).then(|| icon(&ic::CHECK, 16.0).color(p.icon_muted).ml(4.0))),
             )
         },
     );

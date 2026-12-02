@@ -730,8 +730,8 @@ mod picker_ops {
         fn picker_items(&self) -> PickerItems { <S as PickerHost>::picker_items(self) }
         fn agent_option(&self, p: &Pal, mut opt: Opt, item: &super::Item) -> Opt {
             opt = opt.checked(self.picker_mode_checked(&item.key));
-            if item.key == "toggle/plan" {
-                opt = opt.role("menuitemcheckbox").checked(false).trailing(super::plan_switch(self, p));
+            if super::super::plan::is_toggle(&item.key) {
+                opt = opt.role("menuitemcheckbox").checked(false).trailing(super::super::plan::switch(self, p));
             }
             if !item.note.is_empty() { opt = opt.after(rune::text(item.note.clone()).font(super::UI).color(p.muted).truncate()); }
             opt
@@ -756,6 +756,7 @@ fn picker_inner(s: &dyn picker_ops::PickerOps, p: &Pal) -> El {
     let (mut list, mut footer, mut group) = (pop::List::new("picker-options", MENU), None, "");
     for item in &items {
         let is_add = kind == Kind::Project && item.key == ADD_PROJECT_KEY;
+        let plan_toggle = kind == Kind::Agent && super::plan::is_toggle(&item.key);
         if !is_add && !item.group.is_empty() && item.group != group {
             let heading = if item.heading.is_empty() { item.group.as_str() } else { item.heading.as_str() };
             list.header(p, ["group-", item.group.as_str()].concat(), heading);
@@ -766,7 +767,7 @@ fn picker_inner(s: &dyn picker_ops::PickerOps, p: &Pal) -> El {
         let o = picker_item_opt(p, is_add, item, is_active, &selected, lead);
         let o = if kind == Kind::Agent { s.agent_option(p, o, item) } else { o };
         let row = s.option(p, o, Rc::from(item.key.as_str())).focusable(true).tab_index(-1).no_focus_ring();
-        if is_add || kind == Kind::Agent && item.key == "toggle/plan" { footer = Some(row); } else { list.option(row, is_active); }
+        if is_add || plan_toggle { footer = Some(row); } else { list.option(row, is_active); }
     }
     finish_picker_menu(s.knobs(), p, kind, &s.pickers().search.text, menu, list, footer)
 }
@@ -774,12 +775,4 @@ fn picker_inner(s: &dyn picker_ops::PickerOps, p: &Pal) -> El {
 /// The open menu (agent, effort or project), above its trigger.
 pub fn picker<S: PickerHost>(s: &S, p: &Pal) -> El {
     picker_inner(s, p)
-}
-
-
-pub(super) fn plan_switch<S: PickerHost>(s: &S, p: &Pal) -> El {
-    rune_kit::Switch::new(s.picker_mode_checked("toggle/plan"))
-        .web().label(opencode_i18n::t!("rune.composer.access.plan")).hide_label()
-        .on_toggle_tx(|s: &mut S, tx| s.choose_picker_tx("toggle/plan", tx))
-        .build(crate::palette::kit(p))
 }

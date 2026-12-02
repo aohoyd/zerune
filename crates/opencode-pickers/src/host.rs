@@ -651,7 +651,7 @@ pub trait PickerHost: Sized + 'static {
         }
         if kind == Kind::Agent && self.picker_mode_rows().is_some() {
             if !self.picker_mode_choose(key) { return; }
-            if key == "toggle/plan" { return; }
+            if super::plan::is_toggle(key) { return; }
         } else if !self.apply_selection_for(kind, key) { return; }
         tx.color_motion(rune::Spring::NONE);
         self.close_picker_with(menu::CloseReason::Picked, tx);

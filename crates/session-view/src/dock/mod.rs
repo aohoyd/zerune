@@ -47,6 +47,7 @@ pub enum DockPendingStamp {
 /// Hosts that render [`question::face`] and route keys through [`question::key`] should also call
 /// [`question::poll`] each tick so a single-select confirmation beat advances.
 pub trait DockHost: ComposerHost {
+    fn dock_allow_always(&self, _session: &str) -> bool { true }
     fn dock(&self) -> &Dock;
     fn dock_mut(&mut self) -> &mut Dock;
     /// The open requests in session `id`'s family (a subagent's show on its root).

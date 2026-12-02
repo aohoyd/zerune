@@ -94,12 +94,7 @@ pub(super) fn live(s: &mut App, session: &str, row: &Value) {
 
 fn apply_live(s: &mut App, session: &str, row: &Value) {
     apply(s, session, row);
-    if row["event"]["type"] == "user"
-        && let Some(h) = s.session(session).map(|i| i.agent.clone())
-        && let Some(mode) = row["event"]["options"]["access"].as_str().and_then(opencode_kit::access::Access::parse)
-    {
-        crate::pickers::access::confirmed(s, &h, session, Some(mode));
-    }
+    super::capabilities::confirm_live_access(s, session, &row["event"]);
 }
 
 fn apply(s: &mut App, session: &str, row: &Value) {

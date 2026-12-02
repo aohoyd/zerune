@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::client::{Prompt, Server};
+use crate::model::{Delivery, SessionInfo};
 use crate::wire_error::{WireError, WireKind};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -151,7 +152,62 @@ fn may_settle_ask(grant: &Value, rules: &[Value]) -> bool {
 }
 
 impl Server {
-    pub(crate) fn access_rules(
+    pub(crate) fn apply_prompt_agent(
+        &self,
+        session: &str,
+        prompt: &Prompt,
+    ) -> Result<(), WireError> {
+        // Queued prompts still verify that the requested policy already holds.
+        let applied = self
+            .apply_access(session, prompt)
+            .map_err(WireError::access_policy)?;
+        if !applied
+            && prompt.delivery != Some(Delivery::Queue)
+            && let Some(agent) = &prompt.agent
+        {
+            self.switch_agent(session, agent)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn create_with_policy(
+        &self,
+        mut body: Value,
+        directory: &str,
+        agent: Option<&str>,
+        access: Option<Access>,
+    ) -> Result<SessionInfo, WireError> {
+        let Some(mode) = access else {
+            return self.create(body);
+        };
+        let rules = self
+            .access_rules(mode, agent.unwrap_or("build"), directory, &Value::Null)
+            .map_err(WireError::access_policy)?;
+        body["permissions"] = rules.clone();
+        let info = self.create(body)?;
+        if info.permissions != rules {
+            return Err(WireError::new(
+                "POST",
+                "/api/session",
+                WireKind::AccessPolicy("Server did not confirm the requested permissions".into()),
+            ));
+        }
+        Ok(info)
+    }
+
+    pub(crate) fn verify_first_prompt_access(
+        &self,
+        session: &str,
+        prompt: &Prompt,
+    ) -> Result<(), WireError> {
+        if prompt.access.is_some() {
+            self.apply_access(session, prompt)
+                .map_err(WireError::access_policy)?;
+        }
+        Ok(())
+    }
+
+    fn access_rules(
         &self,
         mode: Access,
         agent: &str,
@@ -217,7 +273,7 @@ impl Server {
         Ok(Value::Array(rules))
     }
 
-    pub(crate) fn apply_access(&self, session: &str, prompt: &Prompt) -> Result<bool, WireError> {
+    fn apply_access(&self, session: &str, prompt: &Prompt) -> Result<bool, WireError> {
         if prompt.access.is_none() && prompt.agent.is_none() {
             return Ok(false);
         }
@@ -240,7 +296,7 @@ impl Server {
         }
         let time = &info["time"];
         let busy = time["busy"].as_i64() > time["idle"].as_i64();
-        if prompt.delivery == Some(crate::model::Delivery::Queue) || busy {
+        if prompt.delivery == Some(Delivery::Queue) || busy {
             return Err(error(
                 &path,
                 "Wait for the current turn to finish before changing access or agent",

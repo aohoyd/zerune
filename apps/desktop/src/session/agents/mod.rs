@@ -1,5 +1,7 @@
 mod capabilities;
-pub(crate) use capabilities::opening as access_opening;
+pub(crate) use capabilities::{
+    accepted_access, access_harness, opening as access_opening, supported_access, supports_plan,
+};
 mod catalog;
 pub(crate) mod invocations;
 mod connection;
@@ -453,19 +455,4 @@ pub fn answer(s: &mut App, request: &str, action: &crate::question::reply::Actio
         crate::status_toast::fail(s, "Answer failed", e);
     }
     true
-}
-
-pub(crate) fn access_harness(s: &App) -> Option<&'static str> {
-    picker_scope(s).filter(|(h, _, _)| *h != Harness::OpenCode).map(|(h, _, _)| h.id())
-}
-pub(crate) fn accepted_access(s: &App, id: &str) -> Option<opencode_kit::access::Access> {
-    opencode_kit::access::Access::parse(s.kernel.slots.get(&STATE).options.get(id)?["access"].as_str()?)
-}
-pub(crate) fn supported_access(s: &App) -> Vec<opencode_kit::access::Access> {
-    access_harness(s).and_then(|h| s.kernel.slots.get(&STATE).capabilities.get(h))
-        .and_then(|v| v["access"].as_array()).into_iter().flatten()
-        .filter_map(|v| opencode_kit::access::Access::parse(v.as_str()?)).collect()
-}
-pub(crate) fn supports_plan(s: &App) -> bool {
-    access_harness(s).and_then(|h| s.kernel.slots.get(&STATE).capabilities.get(h)).is_some_and(|v| v["plan"] == true)
 }

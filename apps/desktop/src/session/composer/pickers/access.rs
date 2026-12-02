@@ -4,7 +4,7 @@ use crate::{App, Route};
 use opencode_kernel::Slot;
 use opencode_kit::access::{Access, current};
 use serde_json::Value;
-use session_view::pickers::{Item, PickerHost};
+use session_view::pickers::{Item, PickerHost, plan};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -116,14 +116,14 @@ pub(super) fn rows(s: &App) -> Vec<Item> {
             ..Item::new(format!("access/{}", m.id()), mode_label(m))
         })
         .collect();
-    if !native && (rows.is_empty() || agents.iter().any(|a| a != "build" && a != "plan")) {
-        rows.extend(agents.iter().filter(|a| *a != "plan").map(|a| Item {
+    if !native && (rows.is_empty() || agents.iter().any(|a| a != "build" && a != plan::AGENT)) {
+        rows.extend(agents.iter().filter(|a| *a != plan::AGENT).map(|a| Item {
             group: "agent".into(),
             heading: opencode_i18n::t!("rune.composer.access.agent").into(),
             ..Item::new(format!("agent/{a}"), opencode_kit::model::capitalize(a))
         }));
     }
-    let plan = agents.iter().any(|a| a == "plan");
+    let plan = agents.iter().any(|a| a == plan::AGENT);
     #[cfg(not(target_arch = "wasm32"))]
     let plan = if native {
         crate::session::agents::supports_plan(s)
@@ -131,27 +131,30 @@ pub(super) fn rows(s: &App) -> Vec<Item> {
         plan
     };
     if plan {
-        rows.push(Item::new(
-            "toggle/plan",
-            opencode_i18n::t!("rune.composer.access.plan"),
-        ));
+        rows.push(plan::item());
     }
     rows
 }
 
+fn toggle_plan(host: &mut App) -> bool {
+    let agent = if host.selection().agent == plan::AGENT {
+        host.pickers()
+            .previous_agent
+            .get(&host.picker_scope())
+            .filter(|agent| {
+                host.picker_local_mode().is_none() && host.pickers().agents.contains(agent)
+            })
+            .cloned()
+            .unwrap_or_else(|| "build".into())
+    } else {
+        plan::AGENT.into()
+    };
+    host.apply_selection_for(super::Kind::Agent, &agent)
+}
+
 pub(super) fn choose(s: &mut App, key: &str) -> bool {
-    if key == "toggle/plan" {
-        let agent = if s.selection().agent == "plan" {
-            s.pickers()
-                .previous_agent
-                .get(&s.picker_scope())
-                .filter(|a| s.picker_local_mode().is_none() && s.pickers().agents.contains(a))
-                .cloned()
-                .unwrap_or_else(|| "build".into())
-        } else {
-            "plan".into()
-        };
-        return s.apply_selection_for(super::Kind::Agent, &agent);
+    if key == plan::KEY {
+        return toggle_plan(s);
     }
     if let Some(agent) = key.strip_prefix("agent/") {
         return s.apply_selection_for(super::Kind::Agent, agent);

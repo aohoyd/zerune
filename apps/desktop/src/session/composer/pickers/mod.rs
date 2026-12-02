@@ -203,7 +203,7 @@ impl PickerHost for App {
     fn picker_mode_checked(&self, key: &str) -> bool {
         if let Some(mode) = key.strip_prefix("access/") { return access::selected(self).is_some_and(|m| m.id() == mode); }
         let agent = self.selection().agent;
-        key.strip_prefix("agent/") == Some(&agent) || (key == "toggle/plan" && agent == "plan")
+        key.strip_prefix("agent/") == Some(&agent) || session_view::pickers::plan::checked(key, &agent)
     }
     fn picker_mode_choose(&mut self, key: &str) -> bool { access::choose(self, key) }
     fn picker_agent_opening(&mut self, tx: &mut Tx) {
