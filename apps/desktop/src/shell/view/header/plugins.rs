@@ -200,6 +200,8 @@ pub(crate) fn version(s: &App) -> u64 {
         rune::Tracked::version(&s.composer_ext.pickers.catalog),
     );
     let mut h = std::hash::DefaultHasher::new();
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::session::agents::usage::version(s).hash(&mut h);
     (
         context_on,
         details_on,

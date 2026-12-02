@@ -1,4 +1,4 @@
-use super::STATE;
+use super::{STATE, usage};
 use crate::App;
 use opencode_kit::model::{Assistant, Message, ModelRef, Part, ToolStatus, Transcript};
 use serde_json::Value;
@@ -7,13 +7,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
     let kind = event["type"].as_str().unwrap_or_default();
 
     if kind == "contextUsage" {
-        if let Some(info) = s.sessions.iter_mut().find(|info| info.id == id) {
-            // Harness reports can update either field, including a zero after compaction.
-            let context = &mut info.metadata["runeAgentContext"];
-            for key in ["tokens", "window"] {
-                if let Some(n) = event[key].as_u64() { context[key] = Value::from(n); }
-            }
-        }
+        usage::apply_context(s, id, event);
         return;
     }
     let t = s

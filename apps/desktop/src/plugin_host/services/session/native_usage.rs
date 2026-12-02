@@ -2,10 +2,9 @@
 
 use std::hash::{Hash, Hasher};
 
-use rune_psychoscript::Record;
+use opencode_plugin_spec as spec;
 use opencode_kit::model::SessionInfo;
 
-use super::record;
 use crate::App;
 use crate::session::agents::usage::{self, Window};
 
@@ -17,8 +16,7 @@ struct Usage<'a> {
 
 fn read<'a>(app: &'a App, info: &SessionInfo) -> Option<Usage<'a>> {
     let allowances = usage::windows(app, info)?;
-    let context = &info.metadata["runeAgentContext"];
-    let (tokens, window) = (context["tokens"].as_u64(), context["window"].as_u64());
+    let (tokens, window) = usage::context(info);
     Some(Usage {
         tokens,
         window,
@@ -36,19 +34,14 @@ pub(super) fn hash(app: &App, info: &SessionInfo, h: &mut impl Hasher) {
     }
 }
 
-pub(super) fn write(s: &mut Record<'_, '_>, app: &App, info: &SessionInfo) {
+pub(super) fn write(s: &mut spec::Session, app: &App, info: &SessionInfo) {
     let Some(usage) = read(app, info) else { return };
-    if let Some(tokens) = usage.tokens { s.num("contextTokens", tokens as f64); }
-    if let Some(window) = usage.window { s.num("contextWindow", window as f64); }
-    let ctx = s.ctx();
-    let mut rows = Vec::with_capacity(usage.allowances.len());
-    for window in usage.allowances {
-        let row = record(ctx, 2, |r| {
-            r.str("label", &window.label);
-            r.num("used", window.used);
-        });
-        rows.push(row);
-    }
-    let allowances = ctx.new_array_from(&rows);
-    s.val("allowances", allowances);
+    s.context_tokens = usage.tokens.map(|n| n as f64);
+    s.context_window = usage.window.map(|n| n as f64);
+    s.allowances = Some(usage.allowances.iter().map(|w| {
+        let mut row = spec::AllowanceWindow::default();
+        row.label = w.label.clone();
+        row.used = w.used;
+        row
+    }).collect());
 }

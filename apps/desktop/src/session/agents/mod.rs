@@ -106,6 +106,10 @@ pub fn owns(s: &App, id: &str) -> bool {
     managed(id) && local(s)
 }
 
+pub(crate) fn owns_or_fixture(s: &App, id: &str) -> bool {
+    owns(s, id) || (matches!(*s.source, Source::Fixture) && managed(id))
+}
+
 /// The native agents can open a project even while the OpenCode server is unavailable.
 pub fn choose_folder(s: &mut App, tx: &mut Tx) -> bool {
     if !local(s) {
