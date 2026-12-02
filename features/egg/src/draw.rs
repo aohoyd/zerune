@@ -6,7 +6,7 @@ use opencode_ui::palette::Pal;
 
 use super::gpu::{BACK, FRONT, MID, Shape};
 use super::lodger::render::Affine;
-use super::{Live, SHIMMER, Shimmer};
+use super::{Live, SHIMMER, Shimmer, logo};
 
 /// A pin layer's region in panel points, its texture's pixels and scale, and where it lands.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -76,7 +76,7 @@ pub fn scene(scene: &mut super::gpu::Scene, live: &Live, p: &Pal, slots: &[(u32,
         let stage = live.lodger.stage;
         let rect = if geo.panel[3] > 0.0 {
             let [x, y] = origin(rect, scale);
-            [(x + stage.x * scale) as f32, (y + stage.y * scale) as f32, (174.0 * stage.k * scale) as f32, rect[3]]
+            [(x + stage.x * scale) as f32, (y + stage.y * scale) as f32, (logo::W * stage.k * scale) as f32, rect[3]]
         } else {
             rect
         };
@@ -97,7 +97,7 @@ fn layer(origin: [f64; 2], r: [f64; 4], scale: f64) -> LayerAt {
 /// The wordmark's box: the flat letters (while shown), the notch, the shimmer, then the lodger.
 fn mid(out: &mut Vec<Shape>, live: &Live, p: &Pal, rect: [f32; 4], now: f64) {
     out.clear();
-    let kd = f64::from(rect[2]) / 174.0;
+    let kd = f64::from(rect[2]) / logo::W;
     let stage = Affine([kd, 0.0, 0.0, kd, f64::from(rect[0]), f64::from(rect[1])]);
     let d = &live.lodger.drawn;
     let dark = live.geo.get().dark;
@@ -105,25 +105,25 @@ fn mid(out: &mut Vec<Shape>, live: &Live, p: &Pal, rect: [f32; 4], now: f64) {
     if live.page.flat == super::Flat::Egg {
         let (stem, weak) = super::view::letter_colors(p);
         let (weak_a, stem, weak) = (f64::from(weak.a), enc(stem), enc(weak));
-        for &(x, y, w, h, counter) in super::logo::RECTS {
-            let i = usize::from(x / 30);
+        for &(x, y, w, h, counter) in logo::RECTS {
+            let i = logo::letter_at(x);
             let (opacity, m) = d.letters[i];
             let a = opacity * 0.16;
             let color = if counter { premul(weak, a * weak_a) } else { premul(stem, a) };
             out.push(axis_rect(stage.then(m), [x, y, w, h].map(f64::from), color, RECT, [0.0; 4]));
         }
-        let (opacity, m) = d.letters[5];
+        let (opacity, m) = d.letters[logo::LAST_LETTER];
         if d.notch * opacity > 0.0 {
-            out.push(axis_rect(stage.then(m), [164.6, 8.6, 3.8, 3.8], premul(enc(p.bg_base), d.notch * opacity), RECT, [0.0; 4]));
+            out.push(axis_rect(stage.then(m), logo::NOTCH, premul(enc(p.bg_base), d.notch * opacity), RECT, [0.0; 4]));
         }
         if let Shimmer::Running { since } = live.shimmer {
             let t = ((now - since) / SHIMMER).clamp(0.0, 1.0);
             let peak = if dark { 0.0672 } else { 0.45 };
             let o = if t < 0.2 { peak * t / 0.2 } else if t <= 0.8 { peak } else { peak * (1.0 - t) / 0.2 };
-            let w = 174.0 * kd;
+            let w = logo::W * kd;
             let x50 = f64::from(rect[0]) + (-0.5 + 2.0 * t) * w;
             let mask = [(x50 - 0.3 * w) as f32, x50 as f32, (x50 + 0.3 * w) as f32, 0.0];
-            for &(x, y, ww, h, counter) in super::logo::RECTS {
+            for &(x, y, ww, h, counter) in logo::RECTS {
                 if !counter {
                     out.push(axis_rect(stage, [x, y, ww, h].map(f64::from), premul([1.0; 3], o), SHIMMER_KIND, mask));
                 }
@@ -141,7 +141,7 @@ fn mid(out: &mut Vec<Shape>, live: &Live, p: &Pal, rect: [f32; 4], now: f64) {
     }
     if d.pin > 0.0 {
         let m = stage.then(d.pin_at);
-        out.push(transformed(m, [-1.9, -1.9, 3.8, 3.8], 0.0, premul(eye, 1.0), PIN, [side[0] as f32, side[1] as f32, side[2] as f32, d.pin as f32]));
+        out.push(transformed(m, logo::SLOT_PIN, 0.0, premul(eye, 1.0), PIN, [side[0] as f32, side[1] as f32, side[2] as f32, d.pin as f32]));
     }
     let critter = stage.then(d.critter);
     if d.body > 0.0 {

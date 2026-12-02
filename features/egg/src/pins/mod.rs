@@ -10,11 +10,11 @@ mod physics;
 
 use machine::{Board, Event, Pin, PinPhase};
 
+use super::logo;
 use super::rng::Rng;
 use super::sound::Cue;
 
-pub const COLS: f64 = 58.0;
-pub const ROWS: f64 = 14.0;
+pub use super::logo::{COLS, ROWS};
 pub const REST_TILT: [f64; 2] = [0.42, 0.7];
 /// The reveal's span with the `sweep` entrance (the story's static board).
 const REVEAL: f64 = 0.75;
@@ -134,17 +134,7 @@ pub struct Pins {
 impl Pins {
     /// A new board (`mountPinBoard`), born at `now`; `still` is Reduce Motion: it shows at rest.
     pub fn new(entrance: Entrance, now: f64, still: bool) -> Pins {
-        // One pin covers three logo units. Traverse in row order for the reveal animation.
-        let mut grid = [[0; COLS as usize]; ROWS as usize];
-        for &(x, y, w, h, shadow) in super::logo::RECTS {
-            let level = if shadow { 1 } else if x < 90 { 2 } else { 3 };
-            for row in &mut grid[usize::from(y / 3)..usize::from((y + h) / 3)] {
-                row[usize::from(x / 3)..usize::from((x + w) / 3)].fill(level);
-            }
-        }
-        let pins = grid.iter().enumerate().flat_map(|(r, row)| row.iter().enumerate()
-            .filter(|(_, level)| **level != 0)
-            .map(move |(c, &level)| Pin::new(c as u8, r as u8, level))).collect();
+        let pins = logo::pins().map(|(c, r, level)| Pin::new(c, r, level)).collect();
         Pins {
             pins,
             view: View { pitch: 7.0, depth: 12.0, size: 6.0, ..View::default() },
@@ -163,9 +153,7 @@ impl Pins {
     /// `layout`: the panel's size, the wordmark box's rect and the composer's left, right and top,
     /// all in panel points. True when something moved.
     pub fn layout(&mut self, w: f64, h: f64, logo: [f64; 4], composer: Option<[f64; 3]>) -> bool {
-        let pitch = (logo[2] / COLS).round().max(3.0);
-        let x0 = (logo[0] + (logo[2] - pitch * COLS) / 2.0).round();
-        let y0 = (logo[1] + (logo[3] - pitch * ROWS) / 2.0).round();
+        let (x0, y0, pitch) = logo::fit(logo);
         let v = &mut self.view;
         if v.w == w && v.h == h && v.pitch == pitch && v.x0 == x0 && v.y0 == y0 {
             return false;

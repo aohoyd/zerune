@@ -9,7 +9,7 @@ use opencode_ui::virtual_key::with_u64_key;
 
 use super::lodger::{HOLE, Stage};
 use super::wordmark::{self, Grip, State};
-use super::{EggHost, Geo, gpu};
+use super::{EggHost, Geo, gpu, logo};
 
 /// The drop hint: the composer gives a little under the carried lodger (`wordmark.css:31-37`).
 pub const SINK: Easing = Easing::cubic(0.34, 1.56, 0.64, 1.0);
@@ -46,7 +46,7 @@ fn wordmark_parts(s: &dyn EggHost, p: &Pal, width: f32, top: Option<f32>, dark: 
         Some(l) => still.opacity(if l.page.flat == super::Flat::Page { 1.0 } else { 0.0 }).opacity_motion(Anim::INSTANT),
     });
     if live.is_some() {
-        boxed = boxed.child(el().key("egg-mid").transition(Transition::none()).absolute(at[0], at[1]).size(174.0 * k, 42.0 * k).effect(gpu::MID).a11y_hidden());
+        boxed = boxed.child(el().key("egg-mid").transition(Transition::none()).absolute(at[0], at[1]).size(logo::W as f32 * k, logo::H as f32 * k).effect(gpu::MID).a11y_hidden());
     }
     let state = live.map_or(State::Hidden, |l| l.state);
     // The eyes peek when the pointer comes within 24 units of the hole: a box around that reach,
@@ -62,7 +62,7 @@ fn wordmark_parts(s: &dyn EggHost, p: &Pal, width: f32, top: Option<f32>, dark: 
     });
     let grip = wordmark::grip(state);
     let grip = (grip != Grip::None).then(|| {
-        let (gx, gy, gw, gh) = if grip == Grip::Hidden { (153.0, 8.0, 18.0, 14.0) } else { (174.0, 18.0, 24.0, 24.0) };
+        let [gx, gy, gw, gh] = if grip == Grip::Hidden { logo::HIDDEN_GRIP } else { logo::IDLE_GRIP };
         let el = el()
             .key("egg-grip")
             .absolute(at[0] + gx as f32 * k, at[1] + gy as f32 * k)
@@ -136,8 +136,8 @@ pub fn wordmark<H: EggHost + 'static>(s: &H, p: &Pal, width: f32, top: Option<f3
 /// lower halves in `weak`.
 pub fn logo_at(k: f32, stem: rune::Color, weak: rune::Color) -> El {
     // A picture, as Desktop's SVG and canvas are: right to left doesn't mirror it.
-    let mut logo = el().size(58.0 * 3.0 * k, 14.0 * 3.0 * k).dir(rune::Direction::Ltr);
-    for &(x, y, w, h, counter) in super::logo::RECTS {
+    let mut logo = el().size(logo::W as f32 * k, logo::H as f32 * k).dir(rune::Direction::Ltr);
+    for &(x, y, w, h, counter) in logo::RECTS {
         logo = logo.child(el().absolute(f32::from(x) * k, f32::from(y) * k).size(f32::from(w) * k, f32::from(h) * k).fill(if counter { weak } else { stem }));
     }
     logo
@@ -147,11 +147,11 @@ pub fn logo_at(k: f32, stem: rune::Color, weak: rune::Color) -> El {
 /// starts from before a layout of its own has been read.
 fn rest_geo(width: f32, top: Option<f32>, dark: bool) -> Geo {
     let width = f64::from(if width > 0.0 { width } else { 1280.0 });
-    let span = (174.0 / 234.0) * 0.8 * (width - 48.0).min(720.0);
+    let span = (logo::W / logo::OFFICIAL_WIDTH) * 0.8 * (width - 48.0).min(720.0);
     let content = (width - 48.0).min(880.0);
     let x = 24.0 + (width - 48.0 - content) / 2.0 + (content - span) / 2.0;
     let y = f64::from(top.unwrap_or(0.0));
-    Geo { panel: [0.0, 0.0, width, 0.0], logo: [x, y, span, span * 42.0 / 174.0], composer: None, wrap: None, radius: f64::from(opencode_ui::style::COMPOSER_RADIUS), dark }
+    Geo { panel: [0.0, 0.0, width, 0.0], logo: [x, y, span, span * logo::H / logo::W], composer: None, wrap: None, radius: f64::from(opencode_ui::style::COMPOSER_RADIUS), dark }
 }
 
 /// The geometry the last layout put on screen, read while the egg is out (each read re-runs

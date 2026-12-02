@@ -10,6 +10,7 @@ use machine::{Event, Exit, State, timing};
 
 use super::ease::Tween;
 use super::lodger::{BallPose, Lodger, Sender};
+use super::logo;
 use super::pins::Pins;
 use super::rng::Rng;
 use super::sound::Cue;
@@ -141,11 +142,10 @@ impl Game {
         self.h = h;
         self.composer = composer;
         match logo {
-            Some([x, _, lw, _]) => {
-                let pitch = (lw / 58.0).round().max(3.0);
-                let x0 = (x + (lw - pitch * 58.0) / 2.0).round();
+            Some(logo) => {
+                let (x0, _, pitch) = logo::fit(logo);
                 self.l = x0;
-                self.r = x0 + pitch * 58.0;
+                self.r = x0 + pitch * logo::COLS;
             }
             None => {
                 self.l = composer.x.max(0.0);
