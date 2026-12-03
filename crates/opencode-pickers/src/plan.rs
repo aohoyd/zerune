@@ -1,7 +1,7 @@
 //! The independent Plan toggle in the agent picker.
 use super::{Item, PickerHost};
 use crate::palette::Pal;
-use rune::{El, Tx};
+use rune::El;
 
 pub const AGENT: &str = "plan";
 pub const KEY: &str = "toggle/plan";
@@ -28,5 +28,5 @@ pub(super) fn switch<S: PickerHost>(host: &S, p: &Pal) -> El {
         .label(label())
         .hide_label()
         .on_toggle_tx(|host: &mut S, tx| host.choose_picker_tx(KEY, tx))
-        .build(crate::palette::kit(p))
+        .build(&crate::palette::kit(p))
 }

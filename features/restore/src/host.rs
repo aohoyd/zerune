@@ -283,6 +283,8 @@ pub trait RestoreHost: opencode_kernel::AppEnv {
 
     /// Loaded transcript for session `id`, if in memory.
     fn transcript(&self, _id: &str) -> Option<&Transcript> { None }
+    /// Sessions restored from a local journal already have an offline transcript source.
+    fn uses_transcript_cache(&self, _server: &ServerKey, _id: &str) -> bool { true }
     /// Session `id`'s loaded transcript version, which moves on every edit to it (a message that
     /// isn't the last one included).
     fn transcript_version(&self, _id: &str) -> Option<u64> { None }

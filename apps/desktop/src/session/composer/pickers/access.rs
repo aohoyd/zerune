@@ -19,6 +19,33 @@ static CHOICES: Slot<Choices> = Slot::new();
 const STORE: &str = "opencode.global.dat";
 const DEFAULTS: &str = "rune.composer.access.defaults";
 
+fn draft_key(id: &str) -> String {
+    format!("rune.composer.access.draft.{id}")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn restore_draft(s: &mut App, id: &str) {
+    let overrides = crate::storage::json(STORE, &draft_key(id));
+    let choices = s.kernel.slots.get_or_default(&CHOICES);
+    choices.staged.retain(|(_, scope), _| scope != id);
+    if let Some(Value::Object(overrides)) = overrides {
+        for (harness, value) in overrides {
+            if let Some(mode) = value.as_str().and_then(Access::parse) {
+                choices.staged.insert((harness, id.into()), mode);
+            }
+        }
+    }
+}
+
+pub(crate) fn forget_draft(s: &mut App, id: &str) {
+    if let Some(choices) = s.kernel.slots.try_get_mut(&CHOICES) {
+        choices.staged.retain(|(_, scope), _| scope != id);
+    }
+    if s.persists() {
+        crate::storage::delete(STORE, &draft_key(id));
+    }
+}
+
 pub(super) fn restore(s: &mut App) {
     if let Some(value) = crate::storage::json(STORE, DEFAULTS)
         && let Ok(defaults) = serde_json::from_value(value)
@@ -161,12 +188,15 @@ pub(super) fn choose(s: &mut App, key: &str) -> bool {
     let scope = s.picker_scope();
     let draft = s.picker_draft();
     let persists = s.persists();
-    let key = (h.to_owned(), scope);
+    let key = (h.to_owned(), scope.clone());
     let choices = s.kernel.slots.get_or_default(&CHOICES);
     choices.staged.insert(key, mode);
     if draft {
         choices.drafts.insert(h.into(), mode);
         if persists {
+            crate::storage::update(STORE, &draft_key(&scope), |overrides| {
+                overrides.insert(h.into(), Value::from(mode.id()));
+            });
             crate::storage::update(STORE, DEFAULTS, |defaults| {
                 defaults.insert(h.into(), Value::from(mode.id()));
             });
@@ -198,7 +228,8 @@ pub(crate) fn confirmed(s: &mut App, harness: &str, id: &str, mode: Option<Acces
 }
 
 pub(crate) fn managed(s: &App, id: &str) -> bool {
-    if id.starts_with("ses_rune_") {
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::session::agents::owns_or_fixture(s, id) {
         return true;
     }
     let mut at = Some(id);

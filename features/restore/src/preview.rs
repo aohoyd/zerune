@@ -213,6 +213,7 @@ fn remove_boot_preview(host: &mut dyn RestoreHost, server: &ServerKey, id: &str)
 /// The boot packet's preview of `id`, decoded into its transcript so Frame 0 draws immediately.
 /// Returns the normalized server key whose preview was loaded so callers query [`older_on`] directly.
 pub(crate) fn take_boot_preview(host: &mut dyn RestoreHost, server: &ServerKey, id: &str) -> Option<ServerKey> {
+    if !host.uses_transcript_cache(server, id) { return None; }
     let norm = host.normalize_peer_key(server);
     let (stored_server, bytes) = remove_boot_preview(host, &norm, id)
         .or_else(|| host.storage_boot_preview(server.as_str(), id).map(|(_, b)| (norm.clone(), b)))
@@ -432,6 +433,7 @@ fn is_busy(host: &dyn RestoreHost, id: &str, messages: &[Message]) -> bool {
 pub fn preview_place(host: &mut dyn RestoreHost) {
     if host.active_session_id().is_none_or(|id| host.transcript(id).is_none()) { return; }
     let RestoreRoute::Session { server, id } = host.route() else { return };
+    if !host.uses_transcript_cache(&server, &id) { return; }
     let (msg_stamp, turn) = {
         let Some(t) = host.transcript(&id) else { return };
         // Nor while history fills the gap under a place's preview: the transcript has a hole.
@@ -717,7 +719,7 @@ fn poll_preview_inner(
     let effect = pd.step(PreviewDebounceEvent::Poll { route_ver, now: clock, force: now });
     host.restore().preview_debounce.set(pd);
     let current_route = match host.route() {
-        RestoreRoute::Session { server, id } => Some((server, id)),
+        RestoreRoute::Session { server, id } => host.uses_transcript_cache(&server, &id).then_some((server, id)),
         _ => None,
     };
     let (defer_incoming, flush_departed_live) = match effect {

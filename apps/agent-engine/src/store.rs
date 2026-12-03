@@ -119,6 +119,15 @@ impl Store {
         }).collect()
     }
 
+    /// Last record each chat needs before the desktop can publish its restored turn.
+    pub fn replay_ends(&self, after: i64) -> Result<std::collections::BTreeMap<String, i64>> {
+        let mut query = self.0.prepare(
+            "SELECT session, max(seq) FROM events WHERE seq>? GROUP BY session",
+        )?;
+        Ok(query.query_map([after], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn recover(&self) -> Result<()> {
         self.0.execute("INSERT INTO events(session,message,body)
             SELECT session,message,'{\"type\":\"done\",\"status\":\"interrupted\",\"error\":\"Session manager restarted\"}'

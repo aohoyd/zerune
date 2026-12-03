@@ -59,6 +59,9 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
             }));
             t.messages.len() - 1
         });
+    let ends_current_turn = kind == "done" && t.messages.iter().rev()
+        .find(|row| matches!(row, Message::User { .. }))
+        .is_some_and(|row| row.id() == message);
     let Message::Assistant(a) = &mut t.messages[i] else {
         return;
     };
@@ -175,6 +178,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                     text: result.to_owned(),
                 });
             }
+            if !ends_current_turn { return; }
             if let Some(info) = s.sessions.iter_mut().find(|info| info.id == id) {
                 info.updated = now;
                 info.idle = Some(now);

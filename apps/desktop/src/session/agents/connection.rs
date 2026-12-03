@@ -45,6 +45,7 @@ pub fn start(wake: Option<rune::Waker>, cursor: i64) -> Result<Connection, Strin
         .arg("serve")
         .arg(db)
         .arg(cursor.to_string())
+        .arg("snapshot")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

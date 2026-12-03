@@ -125,7 +125,12 @@ pub(crate) fn restore(s: &mut App) -> bool {
     };
     let projects = materialize_projects(raw_projects);
     rune::marks::mark("state.list");
-    let saved_list = SavedList::from_sessions(&sessions);
+    // The OpenCode list can retire only its own cached rows. Local journals
+    // deliver their own archive and deletion records, in either startup order.
+    let rows = sessions.iter();
+    #[cfg(not(target_arch = "wasm32"))]
+    let rows = rows.filter(|row| !crate::session::agents::managed(&row.id));
+    let saved_list = SavedList::from_rows(rows);
     *s.projects = projects;
     s.sessions_listed(sessions);
     let saved = crate::tabs::load_projects_for_key(&key, &server_base);

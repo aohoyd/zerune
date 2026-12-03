@@ -4,6 +4,42 @@ use opencode_kit::model::ModelRef;
 use serde_json::{Value, json};
 use session_view::pickers::Item as ModelItem;
 
+const GLOBAL: &str = "opencode.global.dat";
+
+fn draft_key(id: &str) -> String {
+    format!("rune.agent.draft-model.{id}")
+}
+
+pub(crate) fn restore_draft_pick(s: &mut App, id: &str) {
+    crate::pickers::access::restore_draft(s, id);
+    let saved = crate::storage::json(GLOBAL, &draft_key(id));
+    let state = s.kernel.slots.get_mut(&STATE);
+    if let Some(record) = saved
+        && let Some(h) = record["harness"].as_str().and_then(Harness::parse)
+        && h != Harness::OpenCode
+    {
+        state.drafts.insert(id.into(), h);
+        state.options.insert(id.into(), json!({"model":record["model"],"reasoning":record["reasoning"]}));
+    } else {
+        state.drafts.remove(id);
+        state.options.remove(id);
+    }
+}
+
+pub(crate) fn forget_draft_pick(s: &mut App, id: &str) {
+    crate::pickers::access::forget_draft(s, id);
+    clear_draft_model(s, id);
+}
+
+fn clear_draft_model(s: &mut App, id: &str) {
+    let state = s.kernel.slots.get_mut(&STATE);
+    state.drafts.remove(id);
+    state.options.remove(id);
+    if s.persists() {
+        crate::storage::delete(GLOBAL, &draft_key(id));
+    }
+}
+
 pub(crate) fn variants(s: &App, key: &str) -> Option<Vec<String>> {
     let (current, _, draft) = picker_scope(s)?;
     let (provider, id) = key.split_once(':')?;
@@ -47,12 +83,10 @@ pub(crate) fn opening(s: &mut App) {
 /// from the model provider. Native session metadata identifies the harness instead.
 pub(crate) fn mode(s: &App) -> Option<&'static str> {
     let scope = match &*s.route {
-        crate::Route::Session { id, .. } if super::managed(id) => id.as_str(),
+        crate::Route::Session { id, .. } if super::owns_or_fixture(s, id) => id.as_str(),
         crate::Route::Draft(_) => {
             let (harness, scope, _) = picker_scope(s)?;
-            if harness == Harness::OpenCode {
-                return None;
-            }
+            if harness == Harness::OpenCode { return None; }
             scope
         }
         _ => return None,
@@ -129,28 +163,28 @@ pub(crate) fn pick(s: &mut App, key: &str, effort: Option<&str>) -> bool {
         return false;
     };
     let scope = scope.to_owned();
-    let state = s.kernel.slots.get_mut(&STATE);
     let choice = [Harness::Codex, Harness::Claude].into_iter().find_map(|h| {
         let id = key.strip_prefix(h.label())?.strip_prefix(':')?;
         Some((h, id))
     });
     let Some((h, id)) = choice else {
-        if draft {
-            state.drafts.remove(&scope);
-            state.options.remove(&scope);
+        if draft && current != Harness::OpenCode {
+            clear_draft_model(s, &scope);
         }
         return false;
     };
     if !draft && current != h {
         return false;
     }
+    let persist = draft && s.persists();
+    let state = s.kernel.slots.get_mut(&STATE);
     if draft {
         state.drafts.insert(scope.clone(), h);
     }
     if current != h {
         state.options.remove(&scope);
     }
-    let cfg = state.options.entry(scope).or_insert_with(|| json!({}));
+    let cfg = state.options.entry(scope.clone()).or_insert_with(|| json!({}));
     let model = (id != "Default model").then_some(id);
     if let Some(effort) = effort {
         cfg["reasoning"] = json!((!effort.is_empty()).then_some(effort));
@@ -158,5 +192,8 @@ pub(crate) fn pick(s: &mut App, key: &str, effort: Option<&str>) -> bool {
         cfg["reasoning"] = Value::Null;
     }
     cfg["model"] = json!(model);
+    if persist {
+        crate::storage::set_json(GLOBAL, &draft_key(&scope), &json!({"harness":h.id(),"model":model,"reasoning":cfg["reasoning"]}));
+    }
     true
 }

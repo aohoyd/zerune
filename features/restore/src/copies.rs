@@ -311,7 +311,7 @@ fn decode_copy(server: &ServerKey, bytes: Option<Vec<u8>>) -> (Vec<Message>, Opt
 
 /// The tab of `id` on `server` opens without its transcript in memory: its copy is asked for.
 pub fn ask_copy(host: &mut dyn RestoreHost, server: &ServerKey, id: &str) {
-    if !host.persists() || host.has_transcript(id) {
+    if !host.persists() || !host.uses_transcript_cache(server, id) || host.has_transcript(id) {
         return;
     }
     let entry = copy_key(host, server, id);

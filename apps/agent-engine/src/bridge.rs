@@ -51,10 +51,23 @@ pub async fn ensure_running(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub async fn connect(path: &Path, mut cursor: i64) -> Result<()> {
+pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()> {
     ensure_running(path).await?;
     let mut store = Store::open(path)?;
     let client = uuid::Uuid::new_v4().to_string();
+    if snapshot {
+        // A newly started manager takes its lock before it records interrupted
+        // turns. Wait for its command loop before choosing the replay boundary.
+        store.enqueue(&client, r#"{"id":"ready","op":"list"}"#)?;
+        while store.replies(&client)?.is_empty() {
+            anyhow::ensure!(running(path)?, "session manager stopped during startup");
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        let ends = store.replay_ends(cursor)?;
+        let mut out = io::stdout().lock();
+        writeln!(out, "{}", serde_json::json!({"replayEnds": ends}))?;
+        out.flush()?;
+    }
     let mut outstanding = 0usize;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut tick = tokio::time::interval(Duration::from_millis(50));

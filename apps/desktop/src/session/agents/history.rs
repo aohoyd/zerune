@@ -10,13 +10,89 @@ thread_local! {
     static POSITIONS: RefCell<HashMap<(u32,String),i64>> = RefCell::new(HashMap::new());
 }
 
+/// Keep startup rows in journal order for each session. Publish the entire
+/// turn history in the frame that receives the last row from the snapshot.
+/// A new bridge continues from the received cursor, including buffered rows.
+#[derive(Default)]
+pub(super) enum CatchUp {
+    #[default]
+    Live,
+    Reading(HashMap<String, PendingRows>),
+}
+
+pub(super) struct PendingRows {
+    through: i64,
+    rows: Vec<Value>,
+}
+
+pub(super) enum JournalEvent<'a> {
+    Connected(&'a serde_json::Map<String, Value>),
+    Row(Value),
+}
+
+impl CatchUp {
+    pub(super) fn reading(&self, session: &str) -> bool {
+        matches!(self, Self::Reading(pending) if pending.contains_key(session))
+    }
+
+    pub(super) fn step(&mut self, event: JournalEvent<'_>) -> Vec<Value> {
+        match event {
+            JournalEvent::Connected(ends) => {
+                if ends.is_empty() {
+                    return Vec::new();
+                }
+                let mut pending = match std::mem::take(self) {
+                    Self::Reading(pending) => pending,
+                    Self::Live => HashMap::new(),
+                };
+                for (session, through) in ends
+                    .iter()
+                    .filter_map(|(id, end)| Some((id, end.as_i64()?)))
+                {
+                    pending
+                        .entry(session.clone())
+                        .and_modify(|batch| batch.through = through)
+                        .or_insert_with(|| PendingRows {
+                            through,
+                            rows: Vec::new(),
+                        });
+                }
+                *self = Self::Reading(pending);
+                Vec::new()
+            }
+            JournalEvent::Row(row) => {
+                let Self::Reading(pending) = self else {
+                    return vec![row];
+                };
+                let session = row["session"].as_str().unwrap_or_default();
+                let Some(batch) = pending.get_mut(session) else {
+                    return vec![row];
+                };
+                if row["seq"].as_i64().is_some_and(|seq| seq >= batch.through) {
+                    let mut rows = pending.remove(session).unwrap().rows;
+                    rows.push(row);
+                    if pending.is_empty() {
+                        *self = Self::Live;
+                    }
+                    rows
+                } else {
+                    batch.rows.push(row);
+                    Vec::new()
+                }
+            }
+        }
+    }
+}
+
 pub(super) struct Replay {
     through: i64,
+    history: Vec<Value>,
     live: Vec<Value>,
 }
 
 pub fn open(s: &mut App, session: &str) {
-    if s.transcripts.contains_key(session)
+    if s.kernel.slots.get(&STATE).catch_up.reading(session)
+        || s.transcripts.contains_key(session)
         || s.kernel.slots.get(&STATE).replays.contains_key(session)
     {
         return;
@@ -25,13 +101,11 @@ pub fn open(s: &mut App, session: &str) {
     if through == 0 {
         return;
     }
-    POSITIONS.with_borrow_mut(|positions| {
-        positions.remove(&(rune::Tracked::id(&s.transcripts), session.into()));
-    });
     s.kernel.slots.get_mut(&STATE).replays.insert(
         session.into(),
         Replay {
             through,
+            history: Vec::new(),
             live: Vec::new(),
         },
     );
@@ -49,24 +123,16 @@ fn page(s: &mut App, session: &str, after: i64) {
 }
 
 pub(super) fn received(s: &mut App, session: &str, reply: &Value) {
-    let Some(through) = s
-        .kernel
-        .slots
-        .get(&STATE)
-        .replays
-        .get(session)
-        .map(|r| r.through)
-    else {
+    let Some(replay) = s.kernel.slots.get_mut(&STATE).replays.get_mut(session) else {
         return;
     };
-    let rows = reply["result"].as_array();
-    if let Some(rows) = rows {
-        for row in rows
-            .iter()
-            .take_while(|row| row["seq"].as_i64().is_some_and(|seq| seq <= through))
-        {
-            apply(s, session, row);
-        }
+    let through = replay.through;
+    if let Some(rows) = reply["result"].as_array() {
+        replay.history.extend(
+            rows.iter()
+                .take_while(|row| row["seq"].as_i64().is_some_and(|seq| seq <= through))
+                .cloned(),
+        );
         if rows.len() == 512
             && let Some(last) = rows.last().and_then(|v| v["seq"].as_i64())
             && last < through
@@ -74,17 +140,49 @@ pub(super) fn received(s: &mut App, session: &str, reply: &Value) {
             page(s, session, last);
             return;
         }
-    } else if let Some(error) = reply["error"].as_str() {
-        crate::status_toast::fail(s, "Could not read chat history", error);
+    } else {
+        s.kernel.slots.get_mut(&STATE).replays.remove(session);
+        crate::status_toast::fail(
+            s,
+            "Could not read chat history",
+            reply["error"].as_str().unwrap_or("Invalid journal page"),
+        );
+        return;
     }
     if let Some(replay) = s.kernel.slots.get_mut(&STATE).replays.remove(session) {
+        // Another window may have populated the shared transcript while these
+        // pages were in flight. Only an empty cache needs its position reset.
+        if !s.transcripts.contains_key(session) {
+            POSITIONS.with_borrow_mut(|positions| {
+                positions.remove(&(rune::Tracked::id(&s.transcripts), session.into()));
+            });
+        }
+        for row in replay.history {
+            apply(s, session, &row);
+        }
         for event in replay.live {
             apply_live(s, session, &event);
         }
     }
 }
 
+/// The bridge that owned the page requests has gone away. The journal
+/// includes any live rows buffered by the old replay, up to the new cursor.
+pub(super) fn resume(s: &mut App) {
+    let sessions = std::mem::take(&mut s.kernel.slots.get_mut(&STATE).replays);
+    for session in sessions.into_keys() {
+        open(s, &session);
+    }
+}
+
 pub(super) fn live(s: &mut App, session: &str, row: &Value) {
+    if !s.transcripts.contains_key(session)
+        && POSITIONS.with_borrow(|positions| {
+            positions.contains_key(&(rune::Tracked::id(&s.transcripts), session.into()))
+        })
+    {
+        open(s, session);
+    }
     if let Some(replay) = s.kernel.slots.get_mut(&STATE).replays.get_mut(session) {
         replay.live.push(row.clone());
     } else {
@@ -99,7 +197,10 @@ fn apply_live(s: &mut App, session: &str, row: &Value) {
 
 fn apply(s: &mut App, session: &str, row: &Value) {
     let event = &row["event"];
-    if matches!(event["type"].as_str(),Some("created" | "archiveChanged" | "deleted")) {
+    if matches!(
+        event["type"].as_str(),
+        Some("created" | "archiveChanged" | "deleted")
+    ) {
         return;
     }
     let Some(seq) = row["seq"].as_i64() else {

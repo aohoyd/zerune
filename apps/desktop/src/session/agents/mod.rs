@@ -70,6 +70,7 @@ struct State {
     drafts: HashMap<String, Harness>,
     /// Approval questions are addressed to the specific provider request that issued them.
     replays: HashMap<String, history::Replay>,
+    catch_up: history::CatchUp,
     cursor: i64,
     submitting: HashMap<String, String>,
     capabilities: capabilities::Catalog,
@@ -140,7 +141,7 @@ fn picker_scope(s: &App) -> Option<(Harness, &str, bool)> {
     }
 }
 
-pub(crate) use options::{mode, model, opening, pick, rows, variants};
+pub(crate) use options::{forget_draft_pick, mode, model, opening, pick, restore_draft_pick, rows, variants};
 
 fn command(s: &mut App, cmd: Value) -> Result<(), String> {
     if !local(s) {
@@ -149,6 +150,7 @@ fn command(s: &mut App, cmd: Value) -> Result<(), String> {
     if !matches!(s.kernel.slots.get(&STATE).link, Link::Online(_)) {
         let c = connection::start((*s.waker).clone(), s.kernel.slots.get(&STATE).cursor)?;
         s.kernel.slots.get_mut(&STATE).link = Link::Online(c);
+        history::resume(s);
     }
     let Link::Online(c) = &s.kernel.slots.get(&STATE).link else {
         unreachable!()
@@ -232,8 +234,9 @@ pub fn submit(s: &mut App, _tx: &mut Tx) -> bool {
         Route::Draft(id) | Route::Session { id, .. } => id.clone(),
         _ => unreachable!(),
     };
-    if s.kernel.slots.get(&STATE).replays.contains_key(&scope) {
-        crate::status_toast::say(s, "Chat settings are loading", "Send once the session history is available.");
+    let state = s.kernel.slots.get(&STATE);
+    if state.catch_up.reading(&scope) || state.replays.contains_key(&scope) {
+        crate::status_toast::say(s, "Chat history is loading", "Send once the session history is available.");
         return true;
     }
     if s.kernel.slots.get(&STATE).submitting.contains_key(&scope) {
@@ -306,6 +309,10 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         tx.wake_after(std::time::Duration::ZERO);
     }
     for update in updates {
+        if let Some(ends) = update["replayEnds"].as_object() {
+            s.kernel.slots.get_mut(&STATE).catch_up.step(history::JournalEvent::Connected(ends));
+            continue;
+        }
         if invocations::received(s, &update, tx) { continue; }
         if let Some(id)=update["id"]["delete"].as_str(){
             let error=update["error"].as_str().map(|message|opencode_kit::wire_error::WireError::new("DELETE",id,
@@ -350,58 +357,75 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             tx.wake_after(std::time::Duration::from_secs(1));
         } else if let Some(error) = update["error"].as_str() {
             crate::status_toast::fail(s, "Agent engine", error);
-        } else if let Some(id) = update["session"].as_str() {
+        } else if update["session"].is_string() {
             let seq = update["seq"].as_i64().unwrap_or_default();
             if seq <= s.kernel.slots.get(&STATE).cursor {
                 continue;
             }
             s.kernel.slots.get_mut(&STATE).cursor = seq;
-            let event = &update["event"];
-            let at = update["at"]
-                .as_i64()
-                .filter(|v| *v > 0)
-                .unwrap_or(*s.now_ms);
-            if event["type"]=="deleted" {
-                use crate::session_menu::SessionMenuHost;
-                let gone=[id.to_owned()];
-                s.hide_archived(&gone);
-                s.sessions.retain(|info|info.id!=id);
-                s.transcripts.remove(id);
-                if s.tabs.iter().any(|t|t.id==id) || s.active_session_id()==Some(id) {
-                    let server=crate::servers::runtime::active(s).clone();
-                    s.on_sessions_removed(&server,&gone,tx);
-                }
-            } else if event["type"]=="archiveChanged" {
-                if event["archived"]==true {
-                    if let Some(info)=s.sessions.iter_mut().find(|info|info.id==id){
-                        info.archived=Some(at);let filed=info.clone();s.inbox_file(filed);
-                    }
-                } else {s.unarchive_session_locally(id);}
-            } else if event["type"] == "created" {
-                if s.session(id).is_none() {
-                    let mut info = SessionInfo {
-                        id: id.into(),
-                        directory: event["cwd"].as_str().unwrap_or_default().into(),
-                        title: event["harness"].as_str().unwrap_or_default().into(),
-                        agent: event["harness"].as_str().unwrap_or_default().into(),
-                        parent: event["parent"].as_str().map(str::to_owned),
-                        created: at,
-                        updated: at,
-                        ..Default::default()
-                    };
-                    info.project = s
-                        .project_for_session(&info)
-                        .map(|p| p.id.clone())
-                        .unwrap_or_default();
-                    s.sessions.insert(0, info);
-                }
-            } else {
-                history::live(s, id, &update);
-                if event["type"] == "done" { usage::completed(s, tx, id); }
+            let rows = s.kernel.slots.get_mut(&STATE).catch_up.step(history::JournalEvent::Row(update));
+            for row in rows {
+                journal_row(s, &row, tx);
             }
         }
     }
     changed
+}
+
+fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
+    let Some(id) = update["session"].as_str() else { return };
+    let event = &update["event"];
+    let at = update["at"]
+        .as_i64()
+        .filter(|v| *v > 0)
+        .unwrap_or(*s.now_ms);
+    if event["type"]=="deleted" {
+        use crate::session_menu::SessionMenuHost;
+        let gone=[id.to_owned()];
+        s.hide_archived(&gone);
+        s.sessions.retain(|info|info.id!=id);
+        s.transcripts.remove(id);
+        s.kernel.slots.get_mut(&STATE).replays.remove(id);
+        s.running.remove(id);
+        if s.tabs.iter().any(|t|t.id==id) || s.active_session_id()==Some(id) {
+            let server=crate::servers::runtime::active(s).clone();
+            s.on_sessions_removed(&server,&gone,tx);
+        }
+    } else if event["type"]=="archiveChanged" {
+        if event["archived"]==true {
+            if let Some(info)=s.sessions.iter_mut().find(|info|info.id==id){
+                info.archived=Some(at);let filed=info.clone();s.inbox_file(filed);
+            }
+        } else {s.unarchive_session_locally(id);}
+    } else if event["type"] == "created" {
+        let mut info = SessionInfo {
+            id: id.into(),
+            directory: event["cwd"].as_str().unwrap_or_default().into(),
+            title: event["harness"].as_str().unwrap_or_default().into(),
+            agent: event["harness"].as_str().unwrap_or_default().into(),
+            parent: event["parent"].as_str().map(str::to_owned),
+            created: at,
+            updated: at,
+            ..Default::default()
+        };
+        info.project = s
+            .project_for_session(&info)
+            .map(|p| p.id.clone())
+            .unwrap_or_default();
+        // packages/app/src/session/model.ts resolves the project from
+        // the session directory when project metadata arrives later.
+        if let Some(old) = s.sessions.iter_mut().find(|row| row.id == id) {
+            old.directory = info.directory;
+            old.agent = info.agent;
+            old.parent = info.parent;
+            if !info.project.is_empty() { old.project = info.project; }
+        } else {
+            s.sessions.insert(0, info);
+        }
+    } else {
+        history::live(s, id, update);
+        if event["type"] == "done" { usage::completed(s, tx, id); }
+    }
 }
 
 pub fn children(s: &App, p: &Pal, parent: &str) -> Vec<El> {

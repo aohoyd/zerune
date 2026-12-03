@@ -528,12 +528,8 @@ impl App {
     /// Promotes a `Start::Creating` entry once non-ack server proof shows session `id` exists
     /// (from a streamed event, a session/page/inbox/active snapshot, or outbox admission).
     pub(crate) fn promote_start(&mut self, id: &str, info: Option<SessionInfo>, tx: &mut Tx) -> bool {
-        if !Tracked::untracked(&self.queue.starts).belongs_to(crate::servers::runtime::active(self), id) {
-            return false;
-        }
-        if !matches!(self.queue.starts.step(id, Event::Created).first(), Some(Effect::Promote)) {
-            return false;
-        }
+        let Some(Effect::Promote { draft }) = self.queue.starts.step(id, Event::Created).into_iter().next() else { return false };
+        if let Some(draft) = draft { crate::pickers::access::forget_draft(self, &draft); }
         self.finish_promote_start(id, info, tx);
         true
     }

@@ -29,7 +29,11 @@ impl SavedList {
     /// Captures the session ids restored from the saved list so [`Self::retire`] can drop any row
     /// the server's first live response omits.
     pub fn from_sessions(sessions: &[SessionInfo]) -> Self {
-        Self { sessions: sessions.iter().map(|x| x.id.to_string()).collect() }
+        Self::from_rows(sessions.iter())
+    }
+
+    pub fn from_rows<'a>(rows: impl Iterator<Item = &'a SessionInfo>) -> Self {
+        Self { sessions: rows.map(|x| x.id.to_string()).collect() }
     }
 
     /// The server's list is in: the saved one's sessions leave `sessions`, for the list to add

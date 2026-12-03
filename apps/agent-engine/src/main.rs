@@ -29,6 +29,7 @@ async fn main() -> Result<()> {
                         .map(|v| v.parse())
                         .transpose()?
                         .unwrap_or_default(),
+                    std::env::args().nth(4).as_deref() == Some("snapshot"),
                 )
                 .await
             }
