@@ -23,6 +23,7 @@ use rune::{Drag, El, Ime, KeyEvent, Tx};
 use session_view::palette::Pal;
 
 use crate::{App, Route};
+use crate::surfaces::plan_review;
 
 pub(crate) static SIDE: Slot<SideState> = Slot::new();
 
@@ -407,8 +408,8 @@ impl App {
     pub fn dock_placement(&self) -> DockPlacement {
         self.settings.terminal_placement
     }
-    pub fn show_pane_tab<R>(&mut self, tx: &mut Tx, show: impl FnOnce(&mut Self) -> R) -> R {
-        show_pane_tab(self, tx, show)
+    pub fn show_pane_tab(&mut self, tx: &mut Tx, show: impl FnOnce(&mut Self)) {
+        show_pane_tab(self, tx, show);
     }
     pub fn keeping_keyboard<R>(&mut self, open: impl FnOnce(&mut Self) -> R) -> R {
         keeping_keyboard(self, open)

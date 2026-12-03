@@ -1,4 +1,6 @@
+mod plan_review;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -8,14 +10,32 @@ pub struct Store(Connection);
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
-        let db = Connection::open(path)?;
-        db.busy_timeout(std::time::Duration::from_secs(5))?;
+        let mut db = Connection::open(path)?;
+        let timeout = Duration::from_secs(5);
+        db.busy_timeout(timeout)?;
+        // Concurrent first opens can both hold a read lock while switching to WAL.
+        // SQLite returns BUSY immediately when waiting would deadlock that upgrade.
+        let deadline = Instant::now() + timeout;
+        loop {
+            match db.execute_batch("PRAGMA journal_mode=WAL") {
+                Err(e) if e.sqlite_error_code() == Some(rusqlite::ErrorCode::DatabaseBusy)
+                    && Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
+                result => {
+                    result?;
+                    break;
+                }
+            }
+        }
         db.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;
+            "PRAGMA foreign_keys=ON;
             CREATE TABLE IF NOT EXISTS calls (id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT NOT NULL, body TEXT NOT NULL, reply TEXT);
             CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY, harness TEXT NOT NULL, cwd TEXT NOT NULL,
                 parent TEXT REFERENCES sessions(id), native TEXT);
+            CREATE TABLE IF NOT EXISTS plan_reviews (
+                call TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), path TEXT NOT NULL,
+                revision TEXT NOT NULL UNIQUE, markdown TEXT NOT NULL, answer TEXT);
+            CREATE UNIQUE INDEX IF NOT EXISTS pending_plan_by_session ON plan_reviews(session) WHERE answer IS NULL;
             CREATE TABLE IF NOT EXISTS events (
                 seq INTEGER PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id),
                 message TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL DEFAULT (unixepoch('subsec')*1000));
@@ -26,14 +46,24 @@ impl Store {
             CREATE UNIQUE INDEX IF NOT EXISTS prompts ON events(session,message)
                 WHERE json_extract(body,'$.type')='user';",
         )?;
-        // Upgrade journals created by earlier development builds.
-        if !db.query_row(
+        // Concurrent first opens must agree on which legacy columns still need migration.
+        let migration = db.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if !migration.query_row(
             "SELECT EXISTS(SELECT 1 FROM pragma_table_info('events') WHERE name='at')",
             [],
             |r| r.get::<_, bool>(0),
         )? {
-            db.execute_batch("ALTER TABLE events ADD COLUMN at INTEGER NOT NULL DEFAULT 0")?;
+            migration.execute_batch("ALTER TABLE events ADD COLUMN at INTEGER NOT NULL DEFAULT 0")?;
         }
+        if !migration.query_row(
+            "SELECT EXISTS(SELECT 1 FROM pragma_table_info('events') WHERE name='image_receipt')",
+            [],
+            |r| r.get::<_, bool>(0),
+        )? {
+            migration.execute_batch("ALTER TABLE events ADD COLUMN image_receipt TEXT")?;
+        }
+        migration.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS image_receipts ON events(session,image_receipt) WHERE image_receipt IS NOT NULL")?;
+        migration.commit()?;
         Ok(Self(db))
     }
 
@@ -129,6 +159,8 @@ impl Store {
     }
 
     pub fn recover(&self) -> Result<()> {
+        self.0.execute("DELETE FROM plan_reviews", [])?;
+        self.0.execute("UPDATE events SET image_receipt=NULL WHERE image_receipt IS NOT NULL", [])?;
         self.0.execute("INSERT INTO events(session,message,body)
             SELECT session,message,'{\"type\":\"done\",\"status\":\"interrupted\",\"error\":\"Session manager restarted\"}'
             FROM events GROUP BY session,message HAVING sum(json_extract(body,'$.type')='user')>0
@@ -199,6 +231,7 @@ impl Store {
     pub fn delete_family(&mut self, ids: &[String]) -> Result<()> {
         let tx = self.0.transaction()?;
         for id in ids {
+            tx.execute("DELETE FROM plan_reviews WHERE session=?", [id])?;
             // Publish before pruning so journal cursors always advance, including for the last chat.
             tx.execute(
                 "INSERT INTO events(session,message,body) VALUES(?,'','{\"type\":\"deleted\"}')",
@@ -246,6 +279,30 @@ impl Store {
         .collect()
     }
 
+    /// Consumes the one-time receipt on its originating user message, even if a later
+    /// start or steer is already journaled. Historical journal bodies stay immutable.
+    pub fn take_image_inputs(database: &Path, session: &str, token: &str) -> Result<Option<Vec<String>>> {
+        let db = Connection::open_with_flags(database, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+        db.busy_timeout(Duration::from_secs(5))?;
+        let paths: Option<String> = db.query_row(
+            "UPDATE events SET image_receipt=NULL WHERE session=? AND image_receipt=?
+             RETURNING json_extract(body,'$.imageInputs')",
+            params![session, token], |row| row.get(0),
+        ).optional()?;
+        Ok(paths.map(|paths| serde_json::from_str(&paths)).transpose()?)
+    }
+
+    /// Only the latest user turn may be continued through its plan decision.
+    pub fn plan_options(&self, session: &str, proposal: &str) -> Result<Value> {
+        let options: String = self.0.query_row(
+            "SELECT json_extract(body,'$.options') FROM events WHERE session=?1
+             AND message=?2 AND json_extract(body,'$.type')='user'
+             AND seq=(SELECT max(seq) FROM events WHERE session=?1 AND json_extract(body,'$.type')='user')
+             AND EXISTS (SELECT 1 FROM events WHERE session=?1 AND message=?2 AND json_extract(body,'$.type')='planProposed')",
+            params![session, proposal], |r| r.get(0)).optional()?.context("this plan has been superseded")?;
+        Ok(serde_json::from_str(&options)?)
+    }
+
     pub fn sent(&self, session: &str, message: &str) -> Result<bool> {
         Ok(self
             .0
@@ -266,6 +323,11 @@ impl Store {
         native: Option<&str>,
     ) -> Result<i64> {
         let tx = self.0.transaction()?;
+        // A stopped or interrupted turn cannot consume its outstanding MCP call.
+        if body["type"] == "done" {
+            tx.execute("UPDATE events SET image_receipt=NULL WHERE session=? AND message=? AND image_receipt IS NOT NULL", params![session, message])?;
+            tx.execute("DELETE FROM plan_reviews WHERE session=? AND answer IS NULL", [session])?;
+        }
         if let Some(native) = native {
             tx.execute(
                 "UPDATE sessions SET native=? WHERE id=?",
@@ -273,8 +335,8 @@ impl Store {
             )?;
         }
         tx.execute(
-            "INSERT INTO events(session,message,body,at) VALUES(?,?,?,unixepoch('subsec')*1000)",
-            params![session, message, serde_json::to_string(body)?],
+            "INSERT INTO events(session,message,body,at,image_receipt) VALUES(?,?,?,unixepoch('subsec')*1000,?)",
+            params![session, message, serde_json::to_string(body)?, body["imageToken"].as_str().filter(|_| body["type"] == "user")],
         )?;
         let seq = tx.last_insert_rowid();
         tx.commit()?;

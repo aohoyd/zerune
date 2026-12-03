@@ -1,7 +1,9 @@
 #![forbid(unsafe_code)]
 
 mod bridge;
+mod codex_images;
 mod driver;
+mod plan_wire;
 mod mcp;
 mod service;
 mod store;
@@ -14,6 +16,7 @@ use zeron_harness::{ClaudeHarness, CodexHarness, Harness};
 #[tokio::main]
 async fn main() -> Result<()> {
     match std::env::args().nth(1).as_deref() {
+        Some("app-server" | "--print") => plan_wire::run().await,
         Some("serve" | "daemon") => {
             let arg = &std::env::args_os()
                 .nth(2)

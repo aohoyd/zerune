@@ -39,7 +39,18 @@ Clients stream the matching `.ocpatch`, verify its exact size and SHA-256 agains
 
 Linux packages (`.tar.zst`, AppImage, DEB, RPM) are built on Ubuntu 24.04 targeting glibc 2.31 and published via `opencode.ai/update`. Set the AppImage's executable bit before launching it (`chmod +x`). Unpacked `.tar.zst` installs and writable AppImages update through `opencode.ai/update` (preferring `ocpatch-v1` deltas on `.tar.zst`); non-writable AppImages, `.deb`, and `.rpm` installs open external download redirects. Legacy `anomalyco/opencode-rune` `gh-releases-zsync` AppImage embedding is disabled by default unless `OPENCODE_RUNE_APPIMAGE_ZSYNC=1` is set.
 
-## Packaging & signing summary
+## Zerune local-agent release check
+
+On each supported OS and architecture, run the packaged sidecar’s `catalog` command before publishing. Use the binary from the candidate package. Confirm that it exits successfully and prints JSON entries with IDs `codex` and `claude-code`. The `installed` field reflects which harnesses are available on that machine.
+
+| Package | Command |
+|---|---|
+| macOS | From the app bundle, run `Contents/MacOS/zerune-engine catalog`. |
+| Windows | From the installed directory, run `.\zerune-engine.exe catalog` in PowerShell. |
+| Linux DEB or RPM | Run `/usr/bin/zerune-engine catalog`. |
+| Linux AppImage | Run the AppImage with `--appimage-extract`, then run `./squashfs-root/usr/bin/zerune-engine catalog`. |
+
+## Comparison with the official desktop
 
 | Platform | Artifacts | Signing & updates |
 | --- | --- | --- |

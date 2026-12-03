@@ -278,6 +278,7 @@ fn failed(s: &mut App, e: opencode_kit::wire_error::WireError, tx: &mut Tx) {
 fn settled(s: &mut App, ticket: Ticket, result: Result<Option<SessionInfo>, opencode_kit::wire_error::WireError>, tx: &mut Tx) {
     let (session, attempt) = (ticket.session.as_str(), ticket.attempt);
     match ticket.kind {
+        TicketKind::PlanReview => crate::session::proposed_plan::settled(s, session, attempt, result.map(|_| ()).map_err(|e| e.to_string()), tx),
         TicketKind::Stop => {
             if let Err(e) = result {
                 stop::failed(s, session, attempt, &e);

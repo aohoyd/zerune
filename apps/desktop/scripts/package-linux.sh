@@ -8,46 +8,23 @@ version=${OPENCODE_RUNE_VERSION:?}
 expected="zerune $version (${OPENCODE_RUNE_BUILD_CHANNEL:?})"
 [[ $("$bin" --version) == "$expected" ]] || { echo "Expected $expected" >&2; exit 1; }
 
-# Match official OpenCode channel identities, icons, and window classes
-# (packages/desktop/src/main/identity.ts; apps/desktop/src/workspace/lifecycle/launch/boot.rs).
-case $OPENCODE_RUNE_BUILD_CHANNEL in
-  stable)
-    app_name=${OPENCODE_RUNE_APP_NAME:-OpenCode}
-    wm_class=${OPENCODE_RUNE_BUNDLE_ID:-ai.opencode.desktop}
-    icon_assets=$(dirname "$0")/../assets/icon-prod
-    slug=opencode
-    deb_replaces=$'Replaces: opencode\n'
-    compat_relaunch_dir=opt/OpenCode
-    compat_relaunch_link=opt/OpenCode/ai.opencode
-    ;;
-  dev)
-    app_name=${OPENCODE_RUNE_APP_NAME:-OpenCode Dev}
-    wm_class=${OPENCODE_RUNE_BUNDLE_ID:-ai.opencode.desktop.dev}
-    icon_assets=$(dirname "$0")/../assets/icon-dev
-    slug=opencode-dev
-    deb_replaces=$'Replaces: opencode-dev\n'
-    compat_relaunch_dir="opt/OpenCode Dev"
-    compat_relaunch_link="opt/OpenCode Dev/ai.opencode.desktop.dev"
-    ;;
-  beta)
-    app_name=${OPENCODE_RUNE_APP_NAME:-OpenCode (Rune) Beta}
-    wm_class=${OPENCODE_RUNE_BUNDLE_ID:-opencode-rune}
-    icon_assets=$(dirname "$0")/../assets/icon
-    slug=opencode-rune
-    deb_replaces=
-    compat_relaunch_dir=
-    compat_relaunch_link=
-    ;;
-  *)
-    app_name=${OPENCODE_RUNE_APP_NAME:-OpenCode Dev}
-    wm_class=${OPENCODE_RUNE_BUNDLE_ID:-ai.opencode.desktop.local}
-    icon_assets=$(dirname "$0")/../assets/icon-dev
-    slug=opencode-dev-local
-    deb_replaces=
-    compat_relaunch_dir=
-    compat_relaunch_link=
-    ;;
-esac
+# The stable channel is the production OpenCode: its name, icons and window class (the app id
+# `apps/desktop/src/workspace/lifecycle/launch/boot.rs` sets), not the Rune build's.
+if [[ $OPENCODE_RUNE_BUILD_CHANNEL == stable ]]; then
+  app_name="Zerune Stable" wm_class=ai.opencode.desktop icon_assets=$(dirname "$0")/../assets/icon-prod
+  # The package, executable, share folder and icon take the name of the Electron app they replace
+  # in place. The Rune build's stay apart, so both can be installed at once.
+  slug=opencode
+  compat_relaunch_dir=opt/OpenCode
+  compat_relaunch_link=opt/OpenCode/ai.opencode
+  deb_replaces=$'Replaces: opencode\n'
+else
+  app_name=Zerune wm_class=opencode-rune icon_assets=$(dirname "$0")/../assets/icon
+  slug=opencode-rune
+  compat_relaunch_dir=
+  compat_relaunch_link=
+  deb_replaces=
+fi
 
 machine=$(uname -m)
 case $machine in
@@ -74,13 +51,17 @@ doc=share/doc/$slug
 scheme=${OPENCODE_RUNE_URL_SCHEME:-}
 if [[ -z $scheme ]]; then
   case $OPENCODE_RUNE_BUILD_CHANNEL in
-    stable|dev) scheme=opencode ;;
+    stable) scheme=opencode ;;
     beta) scheme=opencode-rune-beta ;;
-    *) scheme=opencode-local ;;
+    local) scheme=opencode-rune-dev ;;
+    *) scheme=opencode-rune ;;
   esac
 fi
 scheme=${scheme,,}
-install -Dm755 "$bin" "$root/usr/bin/$slug"
+install -Dm755 "$bin" "$root/usr/bin/zerune"
+ln -s zerune "$root/usr/bin/$slug"
+agent=$("$repo_root/apps/agent-engine/build.sh" release)
+install -Dm755 "$agent" "$root/usr/bin/zerune-engine"
 # Strip the executable, removing ~45 MB of .symtab/.strtab while keeping .eh_frame for panic
 # unwinding. RPM disables __strip globally so bundled opencode-cli's EOF Bun payload stays intact.
 if [ "${OPENCODE_RUNE_KEEP_SYMBOLS:-0}" != "1" ]; then
@@ -474,7 +455,7 @@ $compat_rpm_install
 %files
 /usr/bin/zerune
 /usr/bin/$slug
-/usr/bin/opencode-agent-engine
+/usr/bin/zerune-engine
 $icon_rpm_files
 /usr/$desktop
 $compat_rpm_files

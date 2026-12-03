@@ -134,6 +134,9 @@ pub(super) fn cards_hooks() -> Option<CardsHooks> {
 /// Extends [`QuoteHost`] because line comments share the composer's pending comment cards
 /// ([`crate::quote::Quotes`]), composer focus, spellcheck setting, and `@` file path search.
 pub trait LineCommentsHost: QuoteHost + opencode_kernel::AppEnv {
+    /// Local agent submissions release their cards when the sidecar acknowledges receipt.
+    fn awaits_comment_receipt(&self, _session: &str) -> bool { false }
+
     /// Line-comments state (tracked read).
     fn line_comments(&self) -> &LineComments;
     /// Line-comments state without registering a reactive read (for poll/tick gates).

@@ -191,6 +191,11 @@ pub(super) fn selection_resync_stamp_impl(s: &App) -> u64 {
 }
 
 impl LineCommentsHost for App {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn awaits_comment_receipt(&self, session: &str) -> bool {
+        crate::session::agents::owns(self, session)
+    }
+
     fn line_comments(&self) -> &LineComments {
         self.kernel.slots.get(&LINE_COMMENTS)
     }

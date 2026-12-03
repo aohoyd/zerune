@@ -69,6 +69,7 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
         out.flush()?;
     }
     let mut outstanding = 0usize;
+    let mut previous_reviews = None;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     loop {
@@ -86,6 +87,12 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
                 for (seq,event) in store.updates(cursor)? {
                     writeln!(out,"{event}")?;
                     cursor=seq;
+                }
+                let revisions = store.review_revisions()?;
+                if previous_reviews.as_ref() != Some(&revisions) {
+                    let reviews = store.pending_reviews()?;
+                    writeln!(out,"{}", serde_json::json!({"savedReviews":reviews}))?;
+                    previous_reviews = Some(revisions);
                 }
                 out.flush()?;
                 if !running(path).context("checking the session manager")? {break;}

@@ -258,7 +258,7 @@ impl App {
             return;
         }
         let wire = self.mention_wire();
-        if wire.text.is_empty() && !self.composer_ext.attach.any() && !self.kernel.slots.get(&crate::quote::QUOTE).any() {
+        if wire.text.is_empty() && self.composer_ext.attach.context.is_empty() && !self.composer_ext.attach.any() && !self.kernel.slots.get(&crate::quote::QUOTE).any() {
             return;
         }
         if self.composer_ext.attach.has_pending_uploads_for(
@@ -372,6 +372,7 @@ impl App {
         let (agent, model) = self.picked_choice();
         // The server's user message takes this id, so it replaces the local copy below.
         let prompt = Prompt {
+            rune_plan_review: self.selection().agent == "plan",
             id: Some(opencode_kit::client::message_id()),
             text: text.clone(),
             files: wire
@@ -638,6 +639,10 @@ impl App {
     /// `SubmitMode::Alternate` when `alternate` is true (timeline/terminal quotes) and
     /// `SubmitMode::Default` when false (browser, file, review comments — Enter's delivery).
     pub(crate) fn send_comment(&mut self, key: u64, alternate: bool, launch_from: Option<&str>, tx: &mut Tx) -> Option<Option<String>> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.active_session_id().is_some_and(|id| crate::session::agents::owns(self, id)) {
+            return crate::session::agents::send_comment(self, key).map(Some);
+        }
         let quote = self.kernel.slots.get(&crate::quote::QUOTE).items.iter().find(|q| q.key == key)?.clone();
         let before = self.newest_send(None);
         // What the composer holds steps aside while the comment goes on its own.

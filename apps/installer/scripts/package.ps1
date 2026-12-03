@@ -181,9 +181,9 @@ if ($Payload) {
     Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
     New-Item -ItemType Directory $stage | Out-Null
     $agentTarget = Join-Path $root 'apps/agent-engine/target'
-    Invoke-Cargo (@('build', '--locked', '--manifest-path', (Join-Path $root 'apps/agent-engine/Cargo.toml'), '--target-dir', $agentTarget, '--target', $triple) + @(if ($Profile -eq 'release') { '--release' }))
-    $agentProfile = if ($Profile -eq 'release') { 'release' } else { 'debug' }
-    Copy-Item (Join-Path $agentTarget "$triple/$agentProfile/opencode-agent-engine.exe") $stage
+    Invoke-Cargo (@('build', '--locked', '--manifest-path', (Join-Path $root 'apps/agent-engine/Cargo.toml'), '--target-dir', $agentTarget, '--target', $triple) + @(if ($isRelease) { '--release' }))
+    $agentProfile = if ($isRelease) { 'release' } else { 'debug' }
+    Copy-Item (Join-Path $agentTarget "$triple/$agentProfile/zerune-engine.exe") $stage
     $exe = Join-Path $stage 'zerune.exe'
     if ($thin) {
         Copy-Item (Join-Path $appBin 'opencode-desktop-thin.exe') $exe
@@ -280,7 +280,7 @@ if ($Payload) {
     $embed = $tarZst
     Remove-Item -Recurse -Force $stage
     # The PDB keeps the name its image looks for beside itself: the library's, which holds the app.
-    if ($Profile -eq 'release' -and $symbols) { Copy-Item (Join-Path $appBin $(if ($thin) { 'opencode_desktop_app.pdb' } else { 'zerune.pdb' })) $Out }
+    if ($isRelease -and $symbols) { Copy-Item (Join-Path $appBin $(if ($thin) { 'opencode_desktop_app.pdb' } else { 'zerune.pdb' })) $Out }
 }
 
 $env:OPENCODE_RUNE_SETUP_PAYLOAD = $embed

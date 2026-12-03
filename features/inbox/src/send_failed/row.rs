@@ -47,6 +47,7 @@ fn serialize_prompt_with_blobs(
         comments,
         agent,
         model,
+        rune_plan_review,
     } = p;
     let mut out = Vec::with_capacity(text.len().saturating_add(256));
     out.push(b'{');
@@ -110,6 +111,8 @@ fn serialize_prompt_with_blobs(
     serde_json::to_writer(&mut out, agent)?;
     push_key(&mut out, &mut first, "model");
     serde_json::to_writer(&mut out, model)?;
+    push_key(&mut out, &mut first, "rune_plan_review");
+    serde_json::to_writer(&mut out, rune_plan_review)?;
     out.push(b'}');
     Ok(String::from_utf8(out).unwrap_or_else(|_| "null".into()))
 }

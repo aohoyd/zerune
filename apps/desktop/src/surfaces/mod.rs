@@ -42,3 +42,4 @@ mod automation_scenes {
         ("session-automations", story::setup_session),
     ]);
 }
+pub(crate) mod plan_review;

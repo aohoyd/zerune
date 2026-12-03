@@ -9,4 +9,4 @@ if [[ -n $triple ]]; then args+=(--target "$triple"); fi
 cargo build "${args[@]}" >&2
 output=$profile
 if [[ $profile == dev ]]; then output=debug; fi
-printf '%s\n' "$engine/target/${triple:+$triple/}$output/opencode-agent-engine"
+printf '%s\n' "$engine/target/${triple:+$triple/}$output/zerune-engine"

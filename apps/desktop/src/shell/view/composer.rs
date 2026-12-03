@@ -522,7 +522,7 @@ impl ComposerHost for App {
         chips
     }
     fn composer_has_extra_payload(&self) -> bool {
-        self.kernel.slots.get(&crate::quote::QUOTE).any()
+        !self.composer_ext.attach.context.is_empty() || self.kernel.slots.get(&crate::quote::QUOTE).any()
     }
     /// Desktop's (`composer/model.ts:113-120`): a shell example, a follow-up while the session
     /// works or has prompts queued, else the question.

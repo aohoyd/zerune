@@ -220,7 +220,8 @@ impl NarrowHost for App {
     }
 
     fn narrow_views(&self) -> Vec<NarrowView> {
-        crate::plugin_host::panels::narrow_views(self)
+        use crate::surfaces::plan_review;
+        let mut views: Vec<_> = crate::plugin_host::panels::narrow_views(self)
             .into_iter()
             .map(|(id, v)| {
                 let icon = {
@@ -239,7 +240,17 @@ impl NarrowHost for App {
                     icon,
                 }
             })
-            .collect()
+            .collect();
+        if self.active_session_id().is_some_and(|id| plan_review::pending(self, id)) {
+            views.push(NarrowView {
+                id: plan_review::TAB.into(),
+                title: plan_review::TITLE.into(),
+                order: 11.0,
+                kind: Kind::Tab,
+                icon: crate::panels::icon_by_name(Some("review")),
+            });
+        }
+        views
     }
 
     fn location_bar_stamp(&self, session_id: &str) -> Option<u64> {

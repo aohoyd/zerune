@@ -260,6 +260,7 @@ pub fn build() -> Kernel<App> {
     b.with_feature(&crate::projects::ProjectsFeature);
     b.with_feature(&crate::restore::RestoreFeature);
     b.with_feature(&crate::review::ReviewFeature);
+    b.with_feature(&crate::surfaces::plan_review::PlanReviewFeature);
     b.with_feature(&crate::session_menu::SessionMenuFeature);
     b.with_feature(&crate::settings::SettingsFeature);
     b.with_feature(&crate::background_notice::BackgroundNoticeFeature);

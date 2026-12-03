@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use serde_json::{Value, json};
 
 pub struct Connection {
-    pub commands: Sender<Value>,
+    pub(super) commands: Sender<(Value, Option<super::attachments::Payload>)>,
     pub events: Receiver<Value>,
 }
 
@@ -15,7 +15,7 @@ pub fn database() -> Option<PathBuf> {
 }
 
 pub(super) fn executable() -> Option<PathBuf> {
-    let name = format!("opencode-agent-engine{}", std::env::consts::EXE_SUFFIX);
+    let name = format!("zerune-engine{}", std::env::consts::EXE_SUFFIX);
     let packaged = std::env::current_exe().ok()?.with_file_name(&name);
     if packaged.is_file() {
         return Some(packaged);
@@ -39,11 +39,12 @@ pub fn start(wake: Option<rune::Waker>, cursor: i64) -> Result<Connection, Strin
     dir.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
-    dir.create(db.parent().ok_or("Invalid agent data directory")?)
+    let data = db.parent().ok_or("Invalid agent data directory")?.to_owned();
+    dir.create(&data)
         .map_err(|e| e.to_string())?;
     let mut child = Command::new(exe)
         .arg("serve")
-        .arg(db)
+        .arg(&db)
         .arg(cursor.to_string())
         .arg("snapshot")
         .stdin(Stdio::piped())
@@ -55,10 +56,19 @@ pub fn start(wake: Option<rune::Waker>, cursor: i64) -> Result<Connection, Strin
         .stdout
         .take()
         .ok_or("Agent engine output unavailable")?;
-    let (commands, rx) = channel::<Value>();
+    let (commands, rx) = channel::<(Value, Option<super::attachments::Payload>)>();
     let (tx, events) = channel::<Value>();
+    let errors = tx.clone();
+    let writer_wake = wake.clone();
     std::thread::spawn(move || {
-        for command in rx {
+        for (mut command, payload) in rx {
+            if let Some(payload) = payload
+                && let Err(error) = payload.prepare(&mut command, &data)
+            {
+                let _ = errors.send(json!({"id":command["id"],"error":error}));
+                if let Some(wake) = &writer_wake { wake(); }
+                continue;
+            }
             if writeln!(input, "{command}")
                 .and_then(|_| input.flush())
                 .is_err()

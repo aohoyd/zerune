@@ -23,13 +23,13 @@ pub fn tools() -> Vec<McpTool> {
 pub fn dispatch(s: &mut App, call: McpCall) -> Option<McpCall> {
     if !matches!(
         call.name.as_str(),
-        "create_chat" | "create_chats" | "read_chat" | "send_message" | "wait_for_turn"
+        "review_plan" | "create_chat" | "create_chats" | "read_chat" | "send_message" | "wait_for_turn"
     ) {
         return Some(call);
     }
     if !super::local(s) {
         call.respond(McpResult::error(
-            "Rune delegation requires a writable local desktop session.",
+            "This tool requires a writable local desktop session.",
         ));
         return None;
     }
@@ -37,7 +37,7 @@ pub fn dispatch(s: &mut App, call: McpCall) -> Option<McpCall> {
         call.respond(McpResult::error("The originating session is unavailable."));
         return None;
     };
-    if parent.parent.is_some() {
+    if call.name != "review_plan" && parent.parent.is_some() {
         call.respond(McpResult::error("Delegation is limited to one level."));
         return None;
     }

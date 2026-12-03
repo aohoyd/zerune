@@ -9,20 +9,12 @@
 # Environment:
 #   OPENCODE_RUNE_VERSION        (stamped into apps/desktop/Cargo.toml first)
 #   OPENCODE_RUNE_BUILD_CHANNEL  (compiled in; `opencode-desktop --version` prints both)
-#   OPENCODE_RUNE_APP_NAME       (default: "OpenCode" on stable, "OpenCode Dev" on dev/other)
-#   OPENCODE_RUNE_EXECUTABLE     (default: "OpenCode" on stable, "OpenCode Dev" on dev, "opencode-desktop" on other)
-#   OPENCODE_RUNE_SQUIRREL_BRIDGE (1 bundles the minimal Squirrel.framework ShipIt relaunch shim for
-#                                 Electron -> Rune cutover; default: 1 on stable/dev, 0 on beta/other)
-#   OPENCODE_RUNE_LEGACY_MACOS_TRAMPOLINE (1 bundles a signed Mach-O exec trampoline at
-#                                 Contents/MacOS/opencode-desktop when CFBundleExecutable differs so
-#                                 live dev Rune builds such as 0.0.0-dev-1450 can stage and apply
-#                                 in-place updates; default: 1 on dev, 0 on stable/beta/other)
-#   OPENCODE_RUNE_BUNDLE_ID      (default: "ai.opencode.desktop" on stable, "ai.opencode.desktop.dev" on dev,
-#                                 "ai.opencode.desktop.local" on other)
-#   OPENCODE_RUNE_ICON           (default: "$ROOT/apps/desktop/assets/icon-prod/icon.icns" on stable, plus its
-#                                 Liquid Glass icon.icon compiled to Assets.car when actool is there;
-#                                 "$ROOT/apps/desktop/assets/icon-dev/icon.icns" on dev/other)
-#   OPENCODE_RUNE_URL_SCHEME     (default: "opencode" on stable/dev; "opencode-local" on other)
+#   OPENCODE_RUNE_APP_NAME       (default: "OpenCode (Rune)"; "OpenCode" on the stable channel)
+#   OPENCODE_RUNE_BUNDLE_ID      (default: "anomaly.opencode-rune"; "ai.opencode.desktop" on stable)
+#   OPENCODE_RUNE_ICON           (default: "$ROOT/apps/desktop/assets/icon.icns"; the stable channel's is
+#                                 "$ROOT/apps/desktop/assets/icon-prod/icon.icns", plus its Liquid Glass
+#                                 icon.icon compiled to Assets.car when actool is there)
+#   OPENCODE_RUNE_URL_SCHEME     (default: "opencode-rune"; "opencode" on stable)
 #   OPENCODE_RUNE_TARGET         (optional Cargo target triple, e.g. x86_64-apple-darwin)
 #   OPENCODE_RUNE_PROFILE        (default: "release"; e.g. "release-thin" for faster dev CI; a pull request
 #                                 from a branch with "thin-build" in its name builds release-thin)
@@ -61,59 +53,24 @@ OUT=${1:?usage: build-app.sh OUT}
 : "${OPENCODE_RUNE_VERSION:?Set OPENCODE_RUNE_VERSION}"
 : "${OPENCODE_RUNE_BUILD_CHANNEL:?Set OPENCODE_RUNE_BUILD_CHANNEL}"
 ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
-# Match official OpenCode channel identities, executables, and icons (packages/desktop/src/main/identity.ts).
-# Squirrel.Mac renames the installed bundle to <CFBundleExecutable>.app on update, so packaged stable/dev
-# channels keep Electron's CFBundleExecutable ("OpenCode" / "OpenCode Dev") and ship a minimal
-# Squirrel.framework ShipIt relaunch shim for the one-time Electron -> Rune cutover.
-case "$OPENCODE_RUNE_BUILD_CHANNEL" in
-  stable)
-    PRODUCT_NAME=OpenCode
-    DEFAULT_EXE_NAME=OpenCode
-    DEFAULT_BUNDLE_ID=ai.opencode.desktop
-    DEFAULT_URL_SCHEME=opencode
-    ICON_DIR=$ROOT/apps/desktop/assets/icon-prod
-    DEFAULT_SQUIRREL_BRIDGE=1
-    DEFAULT_LEGACY_MACOS_TRAMPOLINE=0
-    ;;
-  dev)
-    PRODUCT_NAME="OpenCode Dev"
-    DEFAULT_EXE_NAME="OpenCode Dev"
-    DEFAULT_BUNDLE_ID=ai.opencode.desktop.dev
-    DEFAULT_URL_SCHEME=opencode
-    ICON_DIR=$ROOT/apps/desktop/assets/icon-dev
-    DEFAULT_SQUIRREL_BRIDGE=1
-    DEFAULT_LEGACY_MACOS_TRAMPOLINE=1
-    ;;
-  beta)
-    PRODUCT_NAME="OpenCode (Rune) Beta"
-    DEFAULT_EXE_NAME=opencode-desktop
-    DEFAULT_BUNDLE_ID=anomaly.opencode-rune.beta
-    DEFAULT_URL_SCHEME=opencode-rune-beta
-    ICON_DIR=$ROOT/apps/desktop/assets
-    DEFAULT_SQUIRREL_BRIDGE=0
-    DEFAULT_LEGACY_MACOS_TRAMPOLINE=0
-    ;;
-  *)
-    PRODUCT_NAME="OpenCode Dev"
-    DEFAULT_EXE_NAME=opencode-desktop
-    DEFAULT_BUNDLE_ID=ai.opencode.desktop.local
-    DEFAULT_URL_SCHEME=opencode-local
-    ICON_DIR=$ROOT/apps/desktop/assets/icon-dev
-    DEFAULT_SQUIRREL_BRIDGE=0
-    DEFAULT_LEGACY_MACOS_TRAMPOLINE=0
-    ;;
-esac
-DEFAULT_ICON=$ICON_DIR/icon.icns
+# The stable channel uses the production OpenCode identity and icons.
+if [ "$OPENCODE_RUNE_BUILD_CHANNEL" = stable ]; then
+  PRODUCT_NAME="Zerune Stable"
+  DEFAULT_BUNDLE_ID=ai.opencode.desktop
+  DEFAULT_URL_SCHEME=opencode
+  ICON_DIR=$ROOT/apps/desktop/assets/icon-prod
+  DEFAULT_ICON=$ICON_DIR/icon.icns
+else
+  PRODUCT_NAME=Zerune
+  DEFAULT_BUNDLE_ID=anomaly.opencode-rune
+  DEFAULT_URL_SCHEME=opencode-rune
+  ICON_DIR=
+  DEFAULT_ICON=$ROOT/apps/desktop/assets/icon.icns
+fi
 APP_NAME=${OPENCODE_RUNE_APP_NAME:-$PRODUCT_NAME}
-EXE_NAME=${OPENCODE_RUNE_EXECUTABLE:-$DEFAULT_EXE_NAME}
 BUNDLE_ID=${OPENCODE_RUNE_BUNDLE_ID:-$DEFAULT_BUNDLE_ID}
 ICON_PATH=${OPENCODE_RUNE_ICON:-$DEFAULT_ICON}
 URL_SCHEME=${OPENCODE_RUNE_URL_SCHEME:-$DEFAULT_URL_SCHEME}
-SQUIRREL_BRIDGE=${OPENCODE_RUNE_SQUIRREL_BRIDGE:-$DEFAULT_SQUIRREL_BRIDGE}
-LEGACY_MACOS_TRAMPOLINE=${OPENCODE_RUNE_LEGACY_MACOS_TRAMPOLINE:-$DEFAULT_LEGACY_MACOS_TRAMPOLINE}
-case "$EXE_NAME" in
-  ""|*/*|*\"*|*\\*) echo "Invalid OPENCODE_RUNE_EXECUTABLE: '$EXE_NAME'" >&2; exit 1 ;;
-esac
 PROFILE=${OPENCODE_RUNE_PROFILE:-release}
 # A pull request from a branch with "thin-build" in its name is built as the dev channel builds
 # (release-thin), so a change can be sized and timed as that channel ships it.
@@ -126,7 +83,7 @@ export OPENCODE_RUNE_BUNDLE_ASSETS
 
 case "$OPENCODE_RUNE_VERSION" in
   0.0.0-dev-[0-9]*) BUILD=${OPENCODE_RUNE_VERSION#0.0.0-dev-} ;;
-  0.0.0-pr-[0-9]*) BUILD=${OPENCODE_RUNE_VERSION##*-} ;;
+  0.0.0-pr-[0-9]*-[0-9]*) BUILD=${OPENCODE_RUNE_VERSION##*-} ;;
   *) BUILD=$(printf '%s\n' "${OPENCODE_RUNE_VERSION%%-*}" | awk -F. '{ print ($1 * 10000) + ($2 * 100) + $3 }') ;;
 esac
 
@@ -535,19 +492,14 @@ if [ "$cross" = "0" ]; then
   }
 fi
 
-xml_escape() {
-  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
-}
-
 mkdir -p "$OUT"
 APP="$OUT/$APP_NAME.app"
-APP_EXE="$APP/Contents/MacOS/$EXE_NAME"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/zerune"
 agent=$("$ROOT/apps/agent-engine/build.sh" release "$target_triple")
-install -m755 "$agent" "$APP/Contents/MacOS/opencode-agent-engine"
-codesign --force --sign - "$APP/Contents/MacOS/opencode-agent-engine"
+install -m755 "$agent" "$APP/Contents/MacOS/zerune-engine"
+codesign --force --sign - "$APP/Contents/MacOS/zerune-engine"
 # The exe ships without its symbol names. macOS reads every byte of a new executable file before
 # its first run (XProtect: 5.6-5.9 ms per MiB on an M4), and the names are 27.5 MiB of a 180 MiB
 # thin-LTO exe and 9 MiB of a fat-LTO one. They go into a dSYM first (same UUID as the exe, so
@@ -665,9 +617,11 @@ fi
 cp "$ROOT/LICENSE" "$APP/Contents/Resources/LICENSE"
 cp "$ROOT/THIRD_PARTY_NOTICES.md" "$APP/Contents/Resources/THIRD_PARTY_NOTICES.md"
 
+xml_escape() {
+  printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'
+}
 ESC_NAME=$(xml_escape "$APP_NAME")
 ESC_PRODUCT=$(xml_escape "$PRODUCT_NAME")
-ESC_EXE=$(xml_escape "$EXE_NAME")
 ESC_ID=$(xml_escape "$BUNDLE_ID")
 ESC_SCHEME=$(xml_escape "$URL_SCHEME")
 

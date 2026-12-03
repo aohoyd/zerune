@@ -9,6 +9,9 @@ use crate::model::{self, Delivery};
 /// so a local copy shown before the server's arrives is replaced rather than doubled.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Prompt {
+    /// A Rune client owns native review of this plan-mode turn.
+    #[serde(default)]
+    pub rune_plan_review: bool,
     pub id: Option<String>,
     pub text: String,
     pub files: Vec<FileInput>,
@@ -150,6 +153,7 @@ impl Prompt {
         }
         let display = self.display_text.as_ref().filter(|d| **d != self.text);
         let mut metadata = serde_json::Map::new();
+        if self.rune_plan_review { metadata.insert("runePlanReview".into(), true.into()); }
         if display.is_some() || !self.attachments.is_empty() || !self.comments.is_empty() {
             // Desktop reads `displayText` only beside a `comments` list.
             let attachments: Vec<Value> = self.attachments.iter().map(PathAttachment::json).collect();
@@ -353,14 +357,14 @@ fn write_comment(comment: &crate::quote::PromptComment, out: &mut Vec<u8>) -> se
             let selection = lines.map(|(start_line, end_line)| SelectionRef { start_line, end_line, start_char: 0, end_char: 0, side: *side, end_side: *end_side });
             crate::json::to_writer_dyn(out, &FileCommentRef { path, selection, comment: comment.trim(), preview: preview.as_deref(), origin: *origin })
         }
-        PromptComment::Note(NoteComment { origin, label, title, subtitle, icon, subject, comment, href, live_subject: _, live_href: _ }) =>
+        PromptComment::Note(NoteComment { origin, label, title, subtitle, icon, subject, comment, href, live_subject: _, live_href: _, review_draft: _, review_comment_id: _ }) =>
             crate::json::to_writer_dyn(out, &NoteCommentRef { kind: "note", origin, label, subject, comment: comment.trim(), title: title.as_deref(), subtitle: subtitle.as_deref(), icon: icon.as_deref(), href: href.as_deref() }),
     }
 }
 
 fn write_prompt_body(prompt: &Prompt, out: &mut Vec<u8>) -> serde_json::Result<()> {
     // Destructure exhaustively so adding a field to `Prompt` updates this serializer.
-    let Prompt { id, text, files, delivery, agents, skills, display_text, attachments, command: _, comments, agent, model } = prompt;
+    let Prompt { id, text, files, delivery, agents, skills, display_text, attachments, command: _, comments, agent, model, rune_plan_review: _ } = prompt;
     let text = text.as_str();
     write_field(out, b"{\"text\":", text)?;
     if !files.is_empty() { write_seq(out, b",\"files\":[", files, write_file_input)?; }

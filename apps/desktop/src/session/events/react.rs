@@ -49,6 +49,7 @@ impl App {
     pub(crate) fn react_live(&mut self, e: &StreamEvent, tx: &mut Tx) -> bool {
         let ty = e.ty.as_ref();
         let id = e.session_id.as_ref();
+        crate::session::proposed_plan::observe(self, ty, &e.data, tx);
         // Promote a pending start as soon as the server emits any event for its session ID
         // (or roll it back quietly if the server deleted it).
         let mut promoted = false;

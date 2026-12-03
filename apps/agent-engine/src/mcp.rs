@@ -101,7 +101,7 @@ async fn wait(store: &Store, session: &str, message: &str, secs: u64) -> Result<
             let e = &row["event"];
             match e["type"].as_str() {
                 Some("textDelta") => text.push_str(e["text"].as_str().unwrap_or_default()),
-                Some("awaitingInput") => awaiting = Some(e.clone()),
+                Some("awaitingInput" | "planGate") => awaiting = Some(e.clone()),
                 Some("inputResolved") => awaiting = None,
                 Some("done") => {
                     return Ok(
@@ -117,6 +117,9 @@ async fn wait(store: &Store, session: &str, message: &str, secs: u64) -> Result<
         if let Some(input) = awaiting {
             return Ok(json!({"status":"awaitingInput","input":input}));
         }
+        if store.waiting_on_saved_plan(session, message)? {
+            return Ok(json!({"status":"awaitingInput","input":{"type":"savedPlanReview"}}));
+        }
         if Instant::now() >= deadline {
             return Ok(json!({"status":"timedOut"}));
         }
@@ -127,6 +130,19 @@ async fn wait(store: &Store, session: &str, message: &str, secs: u64) -> Result<
 pub async fn call(db: &Path, origin: &str, name: &str, args: &Value, plan: bool) -> Result<Value> {
     let mut store = Store::open(db)?;
     match name {
+        "review_plan" => {
+            let call = store.request_review(origin, field(args, "path")?)?;
+            let result = async {
+                loop {
+                    if let Some(answer) = store.review_answer(&call)? {
+                        return Ok(serde_json::from_str(&answer)?);
+                    }
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+            }.await;
+            store.forget_review(&call)?;
+            result
+        }
         "create_chat" => create(&mut store, origin, args, plan).await,
         "create_chats" => {
             let chats = args["chats"].as_array().context("missing chats")?;

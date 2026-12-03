@@ -95,8 +95,9 @@ pub(super) fn panel_tabs_stamp(app: &App) -> u64 {
         DefaultHasher::new(),
         app.active_session_id(),
     );
+    (slots.cell_id(&super::plan_review::REVIEWS), slots.version(&super::plan_review::REVIEWS)).hash(&mut h);
     let (panel_sid, plugins) = (
-        active_sid.map(|id| app.panel_root(id)),
+        app.panel_session_id(),
         Tracked::untracked(&app.plugins),
     );
     let side_ver = (slots.cell_id(&SIDE), slots.version(&SIDE));

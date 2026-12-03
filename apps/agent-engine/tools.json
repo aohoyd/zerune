@@ -129,5 +129,21 @@
       "type": "object"
     },
     "name": "wait_for_turn"
+  },
+  {
+    "name": "review_plan",
+    "description": "Open a saved Markdown plan in the current Rune session and wait for approval or line comments.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Path to the plan file in this session workspace"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    }
   }
 ]

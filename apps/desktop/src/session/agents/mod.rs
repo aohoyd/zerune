@@ -1,3 +1,4 @@
+mod attachments;
 mod capabilities;
 pub(crate) use capabilities::{
     accepted_access, access_harness, opening as access_opening, supported_access, supports_plan,
@@ -5,6 +6,8 @@ pub(crate) use capabilities::{
 mod catalog;
 pub(crate) mod invocations;
 mod connection;
+pub(crate) mod saved_review;
+mod plan;
 pub(crate) mod delegation;
 mod history;
 mod routing;
@@ -65,6 +68,8 @@ enum Link {
 #[derive(Default)]
 struct State {
     link: Link,
+    saved_reviews: saved_review::SavedReviews,
+    proposals: plan::Proposals,
     usage_session: Option<(String, &'static str)>,
     invocations: invocations::Catalog,
     drafts: HashMap<String, Harness>,
@@ -72,7 +77,7 @@ struct State {
     replays: HashMap<String, history::Replay>,
     catch_up: history::CatchUp,
     cursor: i64,
-    submitting: HashMap<String, String>,
+    submitting: HashMap<String, attachments::Draft>,
     capabilities: capabilities::Catalog,
     catalogs: HashMap<&'static str, std::sync::Arc<Value>>,
     options: HashMap<String, Value>,
@@ -144,6 +149,10 @@ fn picker_scope(s: &App) -> Option<(Harness, &str, bool)> {
 pub(crate) use options::{forget_draft_pick, mode, model, opening, pick, restore_draft_pick, rows, variants};
 
 fn command(s: &mut App, cmd: Value) -> Result<(), String> {
+    command_with_payload(s, cmd, None)
+}
+
+fn command_with_payload(s: &mut App, cmd: Value, payload: Option<attachments::Payload>) -> Result<(), String> {
     if !local(s) {
         return Err("Local agents require a writable local desktop session.".into());
     }
@@ -156,7 +165,7 @@ fn command(s: &mut App, cmd: Value) -> Result<(), String> {
         unreachable!()
     };
     c.commands
-        .send(cmd)
+        .send((cmd, payload))
         .map_err(|_| "Agent engine disconnected".into())
 }
 
@@ -169,6 +178,23 @@ pub fn stop(s: &mut App, id: &str) -> bool {
 }
 
 pub fn submit(s: &mut App, _tx: &mut Tx) -> bool {
+    if !picker_scope(s).is_some_and(|(h, _, _)| h != Harness::OpenCode)
+        && s.composer.pills().any(|(_, id)| id.starts_with("invoke:"))
+    {
+        crate::status_toast::fail(s, "Send failed", "Remove the native command or skill, or switch back to its harness.");
+        return true;
+    }
+    submit_input(s, None)
+}
+
+pub(crate) fn send_comment(s: &mut App, key: u64) -> Option<String> {
+    let scope = s.active_session_id()?.to_owned();
+    if s.kernel.slots.get(&STATE).submitting.contains_key(&scope) { return None; }
+    submit_input(s, Some(key));
+    s.kernel.slots.get(&STATE).submitting.get(&scope).map(|p| p.message.clone())
+}
+
+fn submit_input(s: &mut App, only: Option<u64>) -> bool {
     if !local(s) {
         return false;
     }
@@ -193,26 +219,17 @@ pub fn submit(s: &mut App, _tx: &mut Tx) -> bool {
         Route::Session { id, .. } if managed(id) => (id.clone(), None),
         _ => return false,
     };
-    let text = s.composer.text.to_string();
-    if text.trim().is_empty() {
+    if only.is_none() && !s.composer_ext.attach.uploads.is_empty() {
+        crate::status_toast::say(s, opencode_i18n::t!("rune.send.uploading.title"), opencode_i18n::t!("rune.send.uploading.description"));
         return true;
     }
-    if s.composer_ext.attach.any()
-        || !s.composer_ext.attach.uploads.is_empty()
-        || !s.composer_ext.attach.context.is_empty()
-        || s.kernel.slots.get(&crate::quote::QUOTE).any()
-    {
-        crate::status_toast::fail(
-            s,
-            "Attachment unavailable",
-            "This harness currently takes text prompts.",
-        );
-        return true;
-    }
+    let mut draft = attachments::Draft::capture(s, only);
+    if draft.entry.text.trim().is_empty() && !draft.has_extras() { return true; }
     if s.busy(&session) {
         return true;
     }
     let message = opencode_kit::client::message_id();
+    draft.message = message.clone();
     let worktree = harness.is_some() && s.draft_creates();
     let dir = if worktree {
         s.draft_project()
@@ -251,9 +268,9 @@ pub fn submit(s: &mut App, _tx: &mut Tx) -> bool {
         .cloned()
         .unwrap_or(Value::Null);
     let mut request = json!({"op":"send","id":{"submit":scope,"message":message,"session":session},
-        "session":session,"message":message,"text":text,"model":options["model"],"reasoning":options["reasoning"],
+        "session":session,"message":message,"text":draft.entry.text,"model":options["model"],"reasoning":options["reasoning"],
         "access":crate::pickers::access::selected(s),"plan":mode(s) == Some("plan")});
-    match invocations::encoded(s) {
+    match only.map_or_else(|| invocations::encoded(s), |_| Ok(None)) {
         Ok(Some(encoded)) => request["encoded"] = json!(encoded),
         Ok(None) => {}
         Err(error) => {
@@ -268,14 +285,15 @@ pub fn submit(s: &mut App, _tx: &mut Tx) -> bool {
         request["worktree"] = json!(worktree);
         request["base"] = json!(base);
     }
-    if let Err(e) = command(s, request) {
+    let payload = attachments::Payload::new(s, draft.clone());
+    if let Err(e) = command_with_payload(s, request, Some(payload)) {
         crate::status_toast::fail(s, "Send failed", e);
     } else {
         s.kernel
             .slots
             .get_mut(&STATE)
             .submitting
-            .insert(scope, text);
+            .insert(scope, draft);
     }
     true
 }
@@ -313,6 +331,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             s.kernel.slots.get_mut(&STATE).catch_up.step(history::JournalEvent::Connected(ends));
             continue;
         }
+        if saved_review::receive(s, &update, tx) || plan::receive(s, &update, tx) { continue; }
         if invocations::received(s, &update, tx) { continue; }
         if let Some(id)=update["id"]["delete"].as_str(){
             let error=update["error"].as_str().map(|message|opencode_kit::wire_error::WireError::new("DELETE",id,
@@ -330,14 +349,21 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             continue;
         }
         if let Some(scope) = update["id"]["submit"].as_str() {
-            let text = s.kernel.slots.get_mut(&STATE).submitting.remove(scope);
+            let Some(message) = update["id"]["message"].as_str() else { continue };
+            if s.kernel.slots.get(&STATE).submitting.get(scope).is_none_or(|draft| draft.message != message) { continue; }
+            let draft = s.kernel.slots.get_mut(&STATE).submitting.remove(scope);
+            let accepted = update["error"].is_null();
+            use opencode_runtime::SendResult;
+            crate::quote::send_result(s, message, if accepted { SendResult::Accepted } else { SendResult::Failed });
             if let Some(error) = update["error"].as_str() {
-                crate::status_toast::fail(s, "Send failed", error);
-            } else if matches!(&*s.route,Route::Draft(id)|Route::Session{id,..} if id==scope) {
-                if text.as_deref() == Some(s.composer.text.as_str()) {
-                    s.composer.clear();
-                    s.suggest(crate::suggestions::machine::Event::Close, tx);
+                if let Some(draft) = draft && let Some(session) = update["id"]["session"].as_str() {
+                    draft.failed(session);
                 }
+                crate::status_toast::fail(s, "Send failed", error);
+            } else if let Some(draft) = draft {
+                draft.accepted(s, scope);
+                if !matches!(&*s.route,Route::Draft(id)|Route::Session{id,..} if id==scope) { continue; }
+                s.suggest(crate::suggestions::machine::Event::Close, tx);
                 if let Route::Draft(_) = &*s.route
                     && let Some(id) = update["result"]["session"].as_str()
                 {
@@ -352,7 +378,9 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         }
         if update["disconnected"] == true {
             s.kernel.slots.get_mut(&STATE).invocations.disconnect();
-            s.kernel.slots.get_mut(&STATE).submitting.clear();
+            for draft in std::mem::take(&mut s.kernel.slots.get_mut(&STATE).submitting).into_values() {
+                crate::quote::send_result(s, &draft.message, opencode_runtime::SendResult::Failed);
+            }
             s.kernel.slots.get_mut(&STATE).link = Link::ReconnectAt(now + 1.0);
             tx.wake_after(std::time::Duration::from_secs(1));
         } else if let Some(error) = update["error"].as_str() {
@@ -375,6 +403,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
 fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
     let Some(id) = update["session"].as_str() else { return };
     let event = &update["event"];
+    plan::journal(s, id, update, tx);
     let at = update["at"]
         .as_i64()
         .filter(|v| *v > 0)
@@ -434,7 +463,7 @@ pub fn children(s: &App, p: &Pal, parent: &str) -> Vec<El> {
         .filter(|i| managed(&i.id) && i.parent.as_deref() == Some(parent))
         .map(|child| {
             let id = child.id.clone();
-            let status = if s.pending.iter().any(|p| p.session() == id) {
+            let status = if crate::surfaces::plan_review::pending(s, &id) || s.pending.iter().any(|p| p.session() == id) {
                 "Needs input"
             } else if s.running.contains(&id) {
                 "Running"

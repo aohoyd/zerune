@@ -34,7 +34,7 @@ use editor::{HostRef, editor_v1_with, editor_v2_with};
 use editor::{editor_v1, editor_v2};
 
 /// `line-comment-v2-textarea` and `-text`: 13 at 440 on `--line-height-compact`.
-const V2_TEXT: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
+pub const V2_TEXT: TextStyle = TextStyle::new(13.0, 440.0).lh(16.0).tracking(-0.04);
 
 /// `line-comment-text` (v1): `--font-size-base` on `--line-height-x-large`.
 const V1_TEXT: TextStyle = TextStyle::new(14.0, 440.0).lh(25.2);
@@ -199,10 +199,15 @@ fn on_grip_drag(host: &mut dyn LineCommentsHost, spot: &Spot, height: f32, d: &D
 }
 
 fn card_v2_shell(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineComment) -> El {
-    let tools = col().key("tools").h(25.33).child(menu_button(host, p, spot, c, false));
-    with_prefixed_key("line-comment-", &c.id, |k| row().key(k))
+    comment_bubble(p, format!("line-comment-{}", c.id), &c.comment, menu_button(host, p, spot, c, false))
+}
+
+pub fn comment_bubble(p: &Pal, key: String, comment: &str, menu: El) -> El {
+    let tools = col().key("tools").h(25.33).child(menu);
+    row()
+        .key(key)
         .role("button")
-        .label(c.comment.clone())
+        .label(comment.to_owned())
         .w_full()
         .max_w(400.0)
         .padding(12.0)
@@ -220,7 +225,7 @@ fn card_v2_shell(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineComm
                 .shrink()
                 .min_w(0.0)
                 .gap(8.0)
-                .child(text(c.comment.clone()).key("text").font(V2_TEXT).color(p.text).w_full().wrap_anywhere()),
+                .child(text(comment.to_owned()).key("text").font(V2_TEXT).color(p.text).w_full().wrap_anywhere()),
         )
         .child(tools)
 }
@@ -258,7 +263,7 @@ fn menu_button(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineCommen
         // `ReviewCommentMenu` switched from `dot-grid` to `outline-dots` (`packages/session-ui/src/components/session-review.tsx:145`, `opencode#67967`).
         el().key(anchor.clone()).size(24.0, 24.0).radius(6.0).center().child(icon(&rune_theme_opencode::icons::OUTLINE_DOTS, 16.0).color(Color::WHITE))
     } else {
-        el().key(anchor.clone()).size(20.0, 20.0).padding(2.0).radius(4.0).center().child(icon(&OVERFLOW, 16.0).color(p.icon_muted))
+        overflow_button(p, &anchor)
     };
     let trigger = b
         .role("button")
@@ -267,15 +272,23 @@ fn menu_button(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineCommen
         .hover(p.hover)
         .press(p.pressed);
     // `menu-v2` at its 160 floor, its end under the trigger's.
-    let menu = Menu::new(label)
-        .min_width(160.0)
-        .align(rune::Align::End)
-        .item(Item::new("edit", opencode_i18n::t!("common.edit")))
-        .item(Item::new("delete", opencode_i18n::t!("common.delete")));
+    let menu = comment_menu();
     let on_pick: CommentMenuPick = Rc::new(move |host, picked, tx| {
         on_menu_pick(host, &spot, &id, range, &saved, picked, tx);
     });
     host.wrap_comment_menu_button(trigger, anchor, menu, on_pick)
+}
+
+pub fn overflow_button(p: &Pal, anchor: &str) -> El {
+    el().key(anchor.to_owned()).size(20.0, 20.0).padding(2.0).radius(4.0).center().child(icon(&OVERFLOW, 16.0).color(p.icon_muted))
+}
+
+pub fn comment_menu() -> Menu {
+    Menu::new(opencode_i18n::t!("common.moreOptions"))
+        .min_width(160.0)
+        .align(rune::Align::End)
+        .item(Item::new("edit", opencode_i18n::t!("common.edit")))
+        .item(Item::new("delete", opencode_i18n::t!("common.delete")))
 }
 
 /// `--surface-raised-stronger-non-alpha` and `--border-weak-base`, the inline boxes' face and
@@ -362,4 +375,21 @@ pub(super) fn grip_with<H: 'static>(cast: HostCast<H>, p: &Pal, spot: &Spot, hei
 
 fn hex(s: &str) -> Color {
     rune::color::hex(s).unwrap_or(Color::BLACK)
+}
+
+/// Default inline review editor, shared with plan annotations.
+pub fn editor_frame<H: 'static>(p: &Pal, key: String, field: El, actions: El) -> El {
+    col()
+        .key(key)
+        .w_full()
+        .max_w(400.0)
+        .padding(12.0)
+        .gap(12.0)
+        .radius(6.0)
+        .fill(p.layer1)
+        .elevate(p.raised)
+        .preserve_focus_on_press(true)
+        .on_press(|_: &mut H| {})
+        .child(field)
+        .child(row().key("footer").w_full().gap(4.0).center_y().child(el().grow(1.0)).child(actions))
 }

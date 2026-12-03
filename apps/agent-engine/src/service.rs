@@ -13,6 +13,28 @@ use zeron_proto::{AgentEvent, UserInputAnswer};
 use crate::driver::{self, Run, Signal, Update};
 use crate::store::Store;
 
+#[derive(Default, Deserialize)]
+struct PromptExtras {
+    #[serde(default)]
+    context: String,
+    #[serde(default)]
+    images: Vec<String>,
+    metadata: Option<Value>,
+}
+
+impl PromptExtras {
+    fn check_command(&self, harness: &str, text: &str) -> Result<()> {
+        if harness == "codex" && !self.context.is_empty() {
+            let decoded = zeron_proto::invocation::invocation_prompt(text);
+            ensure!(
+                !matches!(zeron_proto::invocation::leading_command(&decoded), Some(("compact" | "review", _))),
+                "Codex commands cannot include attachments; send them in a separate prompt"
+            );
+        }
+        Ok(())
+    }
+}
+
 #[derive(Deserialize)]
 struct Envelope {
     id: Value,
@@ -32,6 +54,8 @@ enum Command {
         base: Option<String>,
         message: String,
         text: String,
+        #[serde(default)]
+        extras: PromptExtras,
         encoded: Option<String>,
         model: Option<String>,
         reasoning: Option<zeron_proto::ReasoningLevel>,
@@ -48,6 +72,9 @@ enum Command {
         base: Option<String>,
     },
     List,
+    DecidePlan { session: String, proposal: String, feedback: Option<String> },
+    CancelReview { session: String, revision: String },
+    DecideReview { session: String, revision: String, feedback: Option<String> },
     Delete {
         session: String,
     },
@@ -74,6 +101,8 @@ enum Command {
         session: String,
         message: String,
         text: String,
+        #[serde(default)]
+        extras: PromptExtras,
         encoded: Option<String>,
         model: Option<String>,
         reasoning: Option<zeron_proto::ReasoningLevel>,
@@ -95,13 +124,14 @@ enum Turn {
     Awaiting {
         request: String,
         reply: oneshot::Sender<Vec<UserInputAnswer>>,
+        plan: bool,
     },
     Stopping,
     Settled(std::time::Instant),
 }
 
 enum Event {
-    Ask(oneshot::Sender<Vec<UserInputAnswer>>),
+    Ask(oneshot::Sender<Vec<UserInputAnswer>>, bool),
     Answer(String, Vec<UserInputAnswer>),
     Stop,
     Done,
@@ -117,11 +147,11 @@ enum Effect {
 
 fn step(state: &mut Turn, event: Event) -> Result<Effect> {
     match event {
-        Event::Ask(reply) if matches!(state, Turn::Running) => {
+        Event::Ask(reply, plan) if matches!(state, Turn::Running) => {
             let request = uuid::Uuid::new_v4().to_string();
             *state = Turn::Awaiting {
                 request: request.clone(),
-                reply,
+                reply, plan,
             };
             Ok(Effect::Request(request))
         }
@@ -153,6 +183,7 @@ fn step(state: &mut Turn, event: Event) -> Result<Effect> {
 
 struct Live {
     generation: String,
+    proposal: crate::plan_wire::Capture,
     control: TurnControl,
     stop_in_place: bool,
     request: zeron_proto::RunRequest,
@@ -242,6 +273,16 @@ impl Manager {
     }
     fn command(&mut self, command: Command) -> Result<Value> {
         match command {
+            Command::DecidePlan { session, proposal, feedback } => {
+                let opts = self.store.plan_options(&session, &proposal)?;
+                let plan = feedback.is_some();
+                self.command(Command::Send { session, message: uuid::Uuid::new_v4().to_string(),
+                    text: feedback.unwrap_or_else(|| "Implement the plan.".into()), extras: Default::default(), encoded: None,
+                    model: opts["model"].as_str().map(str::to_owned), reasoning: serde_json::from_value(opts["reasoning"].clone())?,
+                    access: serde_json::from_value(opts["access"].clone())?, plan: Some(plan) })
+            }
+            Command::CancelReview { session, revision } => self.store.cancel_review(&session, &revision),
+            Command::DecideReview { session, revision, feedback } => self.store.decide_review(&session, &revision, feedback),
             Command::Start {
                 session,
                 harness,
@@ -250,6 +291,7 @@ impl Manager {
                 base,
                 message,
                 text,
+                extras,
                 encoded,
                 model,
                 reasoning,
@@ -257,9 +299,10 @@ impl Manager {
                 plan,
             } => {
                 ensure!(
-                    !message.is_empty() && !text.trim().is_empty(),
+                    !message.is_empty() && (!text.trim().is_empty() || !extras.context.is_empty()),
                     "empty message"
                 );
+                extras.check_command(&harness, encoded.as_deref().unwrap_or(&text))?;
                 let created = match self.store.session(&session) {
                     Ok((existing, dir, _)) => {
                         ensure!(existing == harness, "session harness mismatch");
@@ -278,6 +321,7 @@ impl Manager {
                     session,
                     message,
                     text,
+                    extras,
                     encoded,
                     model,
                     reasoning,
@@ -351,6 +395,13 @@ impl Manager {
                     if let Some(run) = self.live.remove(&id) {
                         run.cancel.cancel();
                     }
+                    if let Some(data) = self.path.parent() {
+                        use sha2::{Digest, Sha256};
+                        let dir = data.join("attachments").join(format!("{:x}", Sha256::digest(id.as_bytes())));
+                        if let Err(error) = std::fs::remove_dir_all(dir) && error.kind() != std::io::ErrorKind::NotFound {
+                            eprintln!("Rune could not remove staged attachments: {error}");
+                        }
+                    }
                 }
                 Ok(Value::Null)
             }
@@ -378,6 +429,7 @@ impl Manager {
                 session,
                 message,
                 text,
+                extras,
                 encoded,
                 model,
                 reasoning,
@@ -385,7 +437,7 @@ impl Manager {
                 access,
             } => {
                 ensure!(
-                    !message.is_empty() && !text.trim().is_empty(),
+                    !message.is_empty() && (!text.trim().is_empty() || !extras.context.is_empty()),
                     "prompt and message ID are required"
                 );
                 if self.store.sent(&session, &message)? {
@@ -415,7 +467,14 @@ impl Manager {
                     }
                     None => text.clone(),
                 };
+                let prompt = if extras.context.is_empty() {
+                    prompt
+                } else {
+                    extras.check_command(&id, &prompt)?;
+                    [prompt, extras.context].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
+                };
                 let mut request = driver::request(prompt, cwd, model, resume)?;
+                request.attachments = extras.images;
                 request.reasoning = reasoning;
                 request.plan = plan.unwrap_or(false);
                 ensure!(
@@ -427,6 +486,10 @@ impl Manager {
                     harness.access_modes().contains(&request.access),
                     "unsupported approval mode"
                 );
+                let image_token = (id == "codex").then(|| crate::codex_images::prepare(&mut request, &self.path, &session)).flatten();
+                let harness = crate::plan_wire::adapt(&id, harness, &mut request)?;
+                if let Some(token) = self.live.get(&session).and_then(|live| live.request.env.get(crate::plan_wire::GATE))
+                    && let Some(next) = request.env.get_mut(crate::plan_wire::GATE) { next.clone_from(token); }
                 let options = json!({"model":request.model,"reasoning":reasoning,"access":request.access,"plan":request.plan});
                 request.mcp = Some(zeron_proto::McpServer {
                     name: "rune".into(),
@@ -444,6 +507,7 @@ impl Manager {
                     .get(&session)
                     .filter(|live| {
                         live.request.plan == request.plan
+                            && live.request.env == request.env
                             && !live.steering.is_closed()
                             && !live.cancel.is_cancelled()
                     })
@@ -472,7 +536,8 @@ impl Manager {
                 self.store.append(
                     &session,
                     &message,
-                    &json!({"type":"user","text":text,"options":options}),
+                    &json!({"type":"user","text":text,"options":options,"metadata":extras.metadata,
+                        "imageToken":image_token,"imageInputs":request.attachments}),
                     None,
                 )?;
                 if let Some(reconfigure) = reuse
@@ -481,12 +546,13 @@ impl Manager {
                     let steer = SteerMessage {
                         prompt: request.prompt.clone(),
                         message_id: Some(message.clone()),
-                        attachments: vec![],
+                        attachments: request.attachments.clone(),
                         config: reconfigure.then(|| Box::new(request.clone())),
                     };
                     if live.steering.try_send(steer).is_ok() {
                         live.request = request;
                         live.message = message;
+                        live.proposal = crate::plan_wire::Capture::new(&id, live.request.plan);
                         step(&mut live.state, Event::Begin)?;
                         return Ok(json!({"accepted":true}));
                     }
@@ -501,6 +567,7 @@ impl Manager {
                     session.clone(),
                     Live {
                         generation: message.clone(),
+                        proposal: crate::plan_wire::Capture::new(&id, request.plan),
                         control: control.clone(),
                         request: request.clone(),
                         stop_in_place: harness.stops_turn_in_place(),
@@ -541,8 +608,10 @@ impl Manager {
                 answers,
             } => {
                 let live = self.live.get_mut(&session).context("turn has ended")?;
+                let approved_plan = matches!(live.state, Turn::Awaiting { plan: true, .. }) &&
+                    matches!(answers.as_slice(), [answer] if answer.labels.as_slice() == ["Approve"]);
                 if let Effect::Answer(reply, answers) =
-                    step(&mut live.state, Event::Answer(request, answers))?
+                    step(&mut live.state, Event::Answer(request.clone(), answers))?
                 {
                     reply
                         .send(answers)
@@ -551,7 +620,7 @@ impl Manager {
                 self.store.append(
                     &session,
                     &live.message,
-                    &json!({"type":"inputResolved"}),
+                    &json!({"type":"inputResolved","request":request,"approvedPlan":approved_plan}),
                     None,
                 )?;
                 Ok(Value::Null)
@@ -573,7 +642,10 @@ impl Manager {
         }
         let message = live.message.clone();
         let (body, native) = match update {
-            Update::Event(event) => {
+            Update::Event(mut event) => {
+                if let Some(plan) = live.proposal.step(&mut event) {
+                    self.store.append(&session, &message, &json!({"type":"planProposed","plan":plan}), None)?;
+                }
                 if matches!(event, AgentEvent::Done { .. }) {
                     step(&mut live.state, Event::Done)?;
                 }
@@ -581,11 +653,16 @@ impl Manager {
             }
 
             Update::Input(questions, reply) => {
-                let Effect::Request(request) = step(&mut live.state, Event::Ask(reply))? else {
+                let plan = questions.first().filter(|q| questions.len() == 1
+                    && live.request.env.get(crate::plan_wire::GATE) == Some(&q.header));
+                let Effect::Request(request) = step(&mut live.state, Event::Ask(reply, plan.is_some()))? else {
                     return Ok(());
                 };
                 (
-                    json!({"type":"awaitingInput","request":request,"questions":questions}),
+                    match plan {
+                        Some(q) => json!({"type":"planGate","request":request,"questionId":q.id,"plan":q.question}),
+                        None => json!({"type":"awaitingInput","request":request,"questions":questions}),
+                    },
                     None,
                 )
             }

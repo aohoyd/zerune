@@ -1,0 +1,276 @@
+use std::rc::Rc;
+
+use crate::line_comments::view as comments;
+use opencode_code_view::notes;
+use opencode_i18n::t;
+use opencode_ui::palette::{Pal, kit};
+use opencode_ui::widgets::{BODY, button};
+use rune::{El, Key, TextEdit, Tx, col, el, row, text};
+use rune_kit::{ButtonVariant, ControlSize};
+
+use super::{Action, Event, Phase, REVIEWS, Review, Session, dispatch, key};
+use crate::App;
+
+pub(super) const FIELD: &str = "plan-review-comment-input";
+
+#[derive(Clone)]
+struct Target {
+    owner: Rc<Session>,
+    proposal: Rc<str>,
+}
+
+impl Target {
+    fn act(&self, app: &mut App, action: Action, tx: &mut Tx) {
+        dispatch(app, &self.owner, &self.proposal, Event::Act(action), tx);
+    }
+
+    fn button(
+        &self,
+        p: &Pal,
+        label: &str,
+        action: Action,
+        variant: ButtonVariant,
+        disabled: bool,
+    ) -> El {
+        let target = self.clone();
+        button(label, variant)
+            .control_size(ControlSize::Small)
+            .disabled(disabled)
+            .on_press_tx(move |app: &mut App, tx: &mut Tx| target.act(app, action, tx))
+            .build(kit(p))
+    }
+
+    fn field<'a>(&self, app: &'a mut App, line: usize) -> &'a mut TextEdit {
+        let reviews = app.kernel.slots.get_mut(&REVIEWS);
+        if let Some(review) = reviews.sessions.get_mut(&*self.owner)
+            && review.id == self.proposal.as_ref()
+            && let Phase::Editing {
+                line: editing,
+                field,
+            } = &mut review.phase
+            && *editing == line
+        {
+            return field;
+        }
+        &mut reviews.spare
+    }
+}
+
+fn editor(app: &App, p: &Pal, target: &Target, field: &TextEdit, line: usize, editing: bool) -> El {
+    let edit_target = target.clone();
+    let key_target = target.clone();
+    let input = opencode_ui::style::field(field, comments::V2_TEXT)
+        .key(FIELD)
+        .label_static(t!("ui.lineComment.add"))
+        .w_full()
+        .h(64.0)
+        .color(p.text)
+        .caret(p.text, p.selection)
+        .selection_style(p.field_selection)
+        .placeholder(t!("ui.lineComment.contextPlaceholder"), p.faint)
+        .spellcheck(app.settings.spellcheck)
+        .on_edit(move |app: &mut App| edit_target.field(app, line))
+        .on_input_key(move |app: &mut App, ev: &rune::KeyEvent, tx: &mut Tx| {
+            if key_target.field(app, line).is_composing() {
+                return false;
+            }
+            let action = match ev.key {
+                Key::Escape => Action::Cancel,
+                Key::Enter if !ev.mods.shift && !ev.mods.alt => Action::Save,
+                _ => return false,
+            };
+            key_target.act(app, action, tx);
+            true
+        });
+    let label = if editing {
+        t!("common.save")
+    } else {
+        t!("ui.lineComment.submit")
+    };
+    let actions = row()
+        .gap(8.0)
+        .center_y()
+        .child(target.button(
+            p,
+            t!("ui.lineComment.cancel"),
+            Action::Cancel,
+            ButtonVariant::Ghost,
+            false,
+        ))
+        .child(target.button(
+            p,
+            label,
+            Action::Save,
+            ButtonVariant::Contrast,
+            field.text.trim().is_empty(),
+        ));
+    comments::editor_frame::<App>(p, "plan-comment-editor".into(), input, actions)
+}
+
+fn bubble(p: &Pal, target: &Target, line: usize, body: &str, editable: bool) -> El {
+    let anchor = format!("plan-comment-menu-{}-{line}", target.proposal);
+    let mut trigger = comments::overflow_button(p, &anchor)
+        .role("button")
+        .label_static(t!("common.moreOptions"))
+        .hover(p.hover)
+        .press(p.pressed);
+    if editable {
+        let target = target.clone();
+        trigger =
+            opencode_ui::popup::menu_button(trigger, anchor.clone(), move |s: &mut App, tx| {
+                let target = target.clone();
+                opencode_ui::popup::open(
+                    s,
+                    comments::comment_menu(),
+                    anchor.clone(),
+                    tx,
+                    move |s: &mut App, picked, tx| match picked {
+                        Some("edit") => target.act(s, Action::Edit(line), tx),
+                        Some("delete") => target.act(s, Action::Remove(line), tx),
+                        _ => {}
+                    },
+                );
+            });
+    }
+    let card = comments::comment_bubble(p, format!("plan-comment-{line}"), body, trigger);
+    if !editable {
+        return card;
+    }
+    let target = target.clone();
+    card.on_press_tx(move |s: &mut App, tx| target.act(s, Action::Edit(line), tx))
+}
+
+fn line_row(app: &App, p: &Pal, target: &Target, review: &Review, line: usize, source: &str) -> El {
+    const GUTTER: f32 = 40.0;
+    let editable = matches!(review.phase, Phase::Reading | Phase::Failed(_));
+    let label = t!("ui.lineComment.add");
+    let mut number = text((line + 1).to_string())
+        .font(BODY.mono())
+        .color(p.faint)
+        .w(GUTTER);
+    if editable {
+        let target = target.clone();
+        number = number
+            .role("button")
+            .label(format!("{label} · {}", line + 1))
+            .on_press_tx(move |app: &mut App, tx| target.act(app, Action::Edit(line), tx));
+    }
+    let mut row = row()
+        .w_full()
+        .min_h(24.0)
+        .py(3.0)
+        .items_start()
+        .child(number)
+        .child(
+            text(source.to_owned())
+                .font(BODY.mono())
+                .color(p.text)
+                .wrap()
+                .min_w(0.0)
+                .grow(1.0)
+                .pl(32.0),
+        );
+    if editable {
+        let target = target.clone();
+        row = row.hover_group().child(notes::plus_button(
+            p,
+            GUTTER,
+            label,
+            move |app: &mut App, tx| target.act(app, Action::Edit(line), tx),
+        ));
+    }
+    let mut item = col().key(format!("line-{line}")).w_full().child(row);
+    let note = review.notes.get(&line);
+    let annotation = match &review.phase {
+        Phase::Editing {
+            line: editing,
+            field,
+        } if *editing == line => Some(editor(app, p, target, field, line, note.is_some())),
+        _ => note.map(|body| bubble(p, target, line, body, editable)),
+    };
+    if let Some(annotation) = annotation {
+        item = item.child(notes::annotation_row(p, GUTTER, vec![annotation]));
+    }
+    item
+}
+
+pub(crate) fn render(app: &App, p: &Pal, session: &str) -> El {
+    let owner = key(app, session);
+    let Some(review) = app.kernel.slots.get(&REVIEWS).sessions.get(&owner) else {
+        return el();
+    };
+    let target = Target {
+        owner: Rc::new(owner),
+        proposal: Rc::from(review.id.as_str()),
+    };
+    // FileViewer mounts measured bands of source lines. An editor or wrapped
+    // comment changes its band's measured height without shifting line anchors.
+    let rows = target.clone();
+    let pal = *p;
+    let band_lines = opencode_code_view::BAND_LINES as usize;
+    let count = review.lines.len() as usize;
+    let content = col()
+        .key("source-bands")
+        .w_full()
+        .padding(8.0)
+        .growth(rune::GrowthSpec::default())
+        .virtual_rows(
+            count.div_ceil(band_lines),
+            26.0 * band_lines as f32,
+            |_: &App, band| format!("band-{band}").into(),
+            move |app: &App, band| {
+                let Some(review) = app
+                    .kernel
+                    .slots
+                    .get(&REVIEWS)
+                    .sessions
+                    .get(&*rows.owner)
+                    .filter(|r| r.id == rows.proposal.as_ref())
+                else {
+                    return el();
+                };
+                let first = band * band_lines;
+                col()
+                    .w_full()
+                    .children((first..(first + band_lines).min(count)).filter_map(|line| {
+                        let source = review.lines.line(line as u32 + 1)?;
+                        Some(line_row(app, &pal, &rows, review, line, source))
+                    }))
+            },
+        )
+        .virtual_rows_version(&review.id);
+    let scroll =
+        opencode_ui::scroller::scroller(format!("plan-review-lines-{session}-{}", review.id))
+            .stable_gutter()
+            .build::<App>(p, col().w_full().min_h(0.0).grow(1.0), content);
+    let mut panel = col().w_full().h_full().min_h(0.0).child(scroll);
+    if let Phase::Failed(message) = &review.phase {
+        panel = panel.child(
+            text(message.clone())
+                .font(BODY)
+                .color(p.text)
+                .wrap()
+                .px(12.0),
+        );
+    }
+    let (label, variant) = if review.notes.is_empty() {
+        ("Approve", ButtonVariant::Contrast)
+    } else {
+        ("Reject", ButtonVariant::Danger)
+    };
+    panel.child(
+        row()
+            .w_full()
+            .padding(8.0)
+            .gap(8.0)
+            .center_y()
+            .child(el().grow(1.0))
+            .child(target.button(
+                p,
+                label,
+                Action::Submit,
+                variant,
+                matches!(review.phase, Phase::Editing { .. } | Phase::Sending),
+            )),
+    )
+}

@@ -42,10 +42,3 @@ for artifact in [sidecar, app]:
 subprocess.run([installer, "--name", "Zerune", "--id", bundle_id, "--exe", "zerune",
                 "--bundle", app, *flags, "--", *launch_args], check=True)
 PYBUILD
-install -m755 "$agent" "$app/Contents/MacOS/opencode-agent-engine"
-identity=${MAC_APP_SIGN:--}
-codesign --force --sign "$identity" "$app/Contents/MacOS/opencode-agent-engine"
-codesign --force --sign "$identity" "$app"
-# shellcheck disable=SC2086
-"$installer" --name "Zerune" --id "$bundle_id" --exe zerune \
-  --bundle "$app" ${MAC_APP_FLAGS:-} -- "$@"
