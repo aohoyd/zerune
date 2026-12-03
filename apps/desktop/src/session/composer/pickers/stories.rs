@@ -42,8 +42,9 @@ fn search(s: &mut App, query: &str) {
 fn open(s: &mut App, _: &mut Play<App>) {
     s.finish_stream();
     s.settings.show_agent = true;
+    s.composer_ext.pickers.load_agents(&serde_json::json!([{ "id": "build" }, { "id": "plan" }, { "id": "review" }]));
     if s.fixture_run.variant == 1 {
-        for (kind, key) in [(Kind::Agent, "plan"), (Kind::Model, "openai:gpt-5"), (Kind::Effort, "low")] {
+        for (kind, key) in [(Kind::Agent, opencode_pickers::plan::KEY), (Kind::Model, "openai:gpt-5"), (Kind::Effort, "low")] {
             s.open_picker(kind);
             s.choose_picker(key);
         }

@@ -13,6 +13,10 @@ use rune_knobs::Knobs;
 
 use super::hover::ModelHover;
 use super::{ADD_PROJECT_KEY, Effort, Item, Kind, ModelAction, PickerItems, Pickers, Selection, hover, menu};
+use super::model_order::{newest_first, provider_rank};
+use crate::composer::ComposerHost;
+use crate::palette::Pal;
+use crate::popover::{self as pop, cycle};
 
 pub(super) use models::cmp_provider_rank;
 
@@ -254,6 +258,7 @@ pub trait PickerHost: Sized + 'static {
     fn picker_mode_label(&self) -> String { capitalize(&self.selection().agent) }
     fn picker_mode_rows(&self) -> Option<Vec<Item>> { None }
     fn picker_mode_checked(&self, key: &str) -> bool { key == self.selection().agent }
+    fn picker_item_enabled(&self, _kind: Kind, _key: &str) -> bool { true }
     fn picker_mode_choose(&mut self, _key: &str) -> bool { false }
     fn picker_model_override(&self) -> Option<ModelRef> { None }
     fn picker_choose_model(&mut self, _key: &str, _effort: Option<&str>) -> bool { false }
@@ -500,7 +505,7 @@ pub trait PickerHost: Sized + 'static {
 
     #[inline]
     fn picker_active(&self) -> Option<String> {
-        picker_active_ops(self)
+        picker_active_ops(self).filter(|key| self.pickers().open().is_some_and(|kind| self.picker_item_enabled(kind, key)))
     }
 
     #[inline]
@@ -643,7 +648,7 @@ pub trait PickerHost: Sized + 'static {
     fn choose_picker_tx(&mut self, key: &str, tx: &mut Tx) {
         let Some(kind) = self.pickers().open() else { return };
         // Never accept a stale, filtered-out item or a non-option (including empty results).
-        if !self.picker_items().iter().any(|i| i.key == key) { return; }
+        if !self.picker_item_enabled(kind, key) || !self.picker_items().iter().any(|i| i.key == key) { return; }
         if kind == Kind::Project {
             if key != ADD_PROJECT_KEY { self.close_picker_with(menu::CloseReason::Picked, tx); }
             self.picker_choose_project(key, tx);

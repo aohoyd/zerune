@@ -6,7 +6,6 @@ use crate::Route;
 use opencode_kernel::Slot;
 use opencode_kit::access::{Access, has_legacy_rules};
 use serde_json::Value;
-#[cfg(not(target_arch = "wasm32"))]
 use session_view::pickers::Item;
 use session_view::pickers::{PickerHost, plan};
 use std::collections::HashMap;
@@ -77,10 +76,16 @@ pub(super) fn label(s: &App) -> String {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-pub(super) fn rows(s: &App) -> Option<Vec<Item>> {
-    harness(s)?;
-    let modes = crate::session::agents::supported_access(s);
+pub(super) fn rows(s: &App) -> Vec<Item> {
+    let agents = &s.pickers().agents;
+    let native = harness(s).is_some();
+    let modes = Access::ALL.to_vec();
+    #[cfg(not(target_arch = "wasm32"))]
+    let modes = if native {
+        crate::session::agents::supported_access(s)
+    } else {
+        modes
+    };
     let mut rows: Vec<_> = modes
         .into_iter()
         .map(|m| Item {
@@ -96,14 +101,48 @@ pub(super) fn rows(s: &App) -> Option<Vec<Item>> {
             ..Item::new(format!("access/{}", m.id()), mode_label(m))
         })
         .collect();
-    if crate::session::agents::supports_plan(s) {
-        rows.push(plan::item());
+    if !native && agents.iter().any(|a| a != "build" && a != plan::AGENT) {
+        rows.extend(
+            agents
+                .iter()
+                .filter(|a| *a != plan::AGENT)
+                .map(|agent| Item {
+                    group: "agent".into(),
+                    heading: opencode_i18n::t!("rune.composer.access.agent").into(),
+                    ..Item::new(
+                        format!("agent/{agent}"),
+                        opencode_kit::model::capitalize(agent),
+                    )
+                }),
+        );
     }
-    Some(rows)
+    #[cfg(not(target_arch = "wasm32"))]
+    if native && !crate::session::agents::supports_plan(s) {
+        return rows;
+    }
+    rows.push(plan::item());
+    rows
+}
+
+pub(super) fn enabled(s: &App, key: &str) -> bool {
+    if harness(s).is_some() {
+        return true;
+    }
+    if key.starts_with("access/") {
+        return false;
+    }
+    if key != plan::KEY {
+        return true;
+    }
+    let next = if s.selection().agent == plan::AGENT {
+        "build"
+    } else {
+        plan::AGENT
+    };
+    s.pickers().agents.iter().any(|agent| agent == next)
 }
 
 pub(super) fn choose(s: &mut App, key: &str) -> bool {
-    let Some(h) = harness(s) else { return false };
     if key == plan::KEY {
         let agent = if s.selection().agent == plan::AGENT {
             "build"
@@ -112,6 +151,10 @@ pub(super) fn choose(s: &mut App, key: &str) -> bool {
         };
         return s.apply_selection_for(super::Kind::Agent, agent);
     }
+    if let Some(agent) = key.strip_prefix("agent/") {
+        return s.apply_selection_for(super::Kind::Agent, agent);
+    }
+    let Some(h) = harness(s) else { return false };
     let Some(mode) = key.strip_prefix("access/").and_then(Access::parse) else {
         return false;
     };

@@ -223,6 +223,7 @@
   "rune.command.terminal.killLine": "Delete line",
   "rune.command.window.reopenClosed": "Reopen closed window",
   "rune.composer.access.access": "Access",
+  "rune.composer.access.agent": "Agent",
   "rune.composer.access.auto": "Auto",
   "rune.composer.access.autoHint": "Let the agent review actions",
   "rune.composer.access.edits": "Auto-accept edits",
