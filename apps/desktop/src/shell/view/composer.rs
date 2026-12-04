@@ -519,14 +519,17 @@ impl ComposerHost for App {
             let _paused = attach_queue_untracked().then(rune::tracked::Paused::new);
             chips.extend(crate::add_selection::chips(self, p));
         }
+        chips.extend(crate::surfaces::plan_review::cards(self, p));
         chips
     }
+    fn composer_send_ready(&self) -> Option<bool> { crate::surfaces::plan_review::send_ready(self) }
     fn composer_has_extra_payload(&self) -> bool {
         !self.composer_ext.attach.context.is_empty() || self.kernel.slots.get(&crate::quote::QUOTE).any()
     }
     /// Desktop's (`composer/model.ts:113-120`): a shell example, a follow-up while the session
     /// works or has prompts queued, else the question.
     fn composer_placeholder(&self) -> String {
+        if let Some(hint) = crate::surfaces::plan_review::hint(self) { return hint.into(); }
         let queued = matches!(rune::Tracked::untracked(&self.route), Route::Session { id, .. } if self.inbox_for(id).is_some_and(|i| i.queued().next().is_some()));
         if self.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() {
             t!("prompt.placeholder.shell", example = "git status")
@@ -537,6 +540,7 @@ impl ComposerHost for App {
         }
     }
     fn composer_ghost_text(&self) -> Option<(&str, &str)> {
+        if crate::surfaces::plan_review::hint(self).is_some() { return None }
         crate::plugin_host::services::composer_state::active_ghost_text(self)
     }
     fn composer_shell_mode(&self) -> bool {
@@ -676,8 +680,11 @@ impl ComposerHost for App {
 impl App {
     fn composer_on_key_inner(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
         crate::tab_hints::key_down(self, ev, tx);
-        // editor.tsx:343: even above suggestions, Return writes a line, never sends a prompt.
-        if ev.key == Key::Enter && self.composer_docked_actions() && !self.composer.is_composing() {
+        // Touch Return normally inserts a newline above suggestions (editor.tsx:343).
+        // Plan review gives overlays the first chance at Return, then sends on plain Return.
+        let review_enter = ev.key == Key::Enter && self.composer_docked_actions()
+            && !self.composer.is_composing() && self.composer_send_ready().is_some();
+        if ev.key == Key::Enter && self.composer_docked_actions() && !self.composer.is_composing() && !review_enter {
             if ev.mods.cmd || ev.mods.ctrl {
                 if !tx.key_repeat() { self.send(tx); }
             } else {
@@ -742,6 +749,10 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         if crate::type_to_compose::is_paste_key(ev) {
             crate::type_to_compose::request_paste_focused(self, tx);
+            return true;
+        }
+        if review_enter && !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.shift {
+            if !tx.key_repeat() { session_view::composer::submit_or_stop(self, tx); }
             return true;
         }
         false

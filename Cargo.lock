@@ -1061,7 +1061,7 @@ dependencies = [
  "opencode-ui",
  "procwatch",
  "project-icon",
- "rqrr",
+ "pulldown-cmark",
  "rune",
  "rune-codecs",
  "rune-deflate",

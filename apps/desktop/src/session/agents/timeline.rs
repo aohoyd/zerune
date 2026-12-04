@@ -76,6 +76,11 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
     let Message::Assistant(a) = &mut t.messages[i] else {
         return;
     };
+    if matches!(kind, "textDelta" | "toolCall" | "done")
+        && matches!(a.parts.last(), Some(Part::Reasoning { completed: None, .. }))
+    {
+        a.parts.update_last(|part| { if let Part::Reasoning { completed, .. } = part { *completed = Some(now); } });
+    }
     match kind {
         "sessionStarted" => {
             a.agent = event["harness"].as_str().map(str::to_owned);
@@ -111,24 +116,46 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
             let Some(id) = event["id"].as_str() else { return };
             let call = &event["call"];
             let mut input = call.clone();
-            let name = match call["kind"].as_str() {
-                Some("unknown") => call["name"].as_str().unwrap_or("unknown"),
-                Some("mcp") => call["tool"].as_str().unwrap_or("mcp"),
-                _ => "",
+            let name = match call["kind"].as_str().unwrap_or("tool") {
+                "exec" => "shell",
+                "readFile" => "read",
+                "writeFile" => "write",
+                "editFile" => {
+                    if let Some(fields) = input.as_object_mut() {
+                        for (source, target) in [("old_string", "oldString"), ("new_string", "newString")] {
+                            if let Some(value) = fields.remove(source) {
+                                fields.insert(target.into(), value);
+                            }
+                        }
+                    }
+                    "edit"
+                },
+                "applyPatch" => "patch",
+                "search" => "grep",
+                "webFetch" => "webfetch",
+                "webSearch" => "websearch",
+                "unknown" => {
+                    input = call["input"].clone();
+                    call["name"].as_str().unwrap_or("unknown")
+                },
+                "mcp" => {
+                    input = call["input"].clone();
+                    call["tool"].as_str().unwrap_or("mcp")
+                },
+                other => other,
             };
             // packages/session-ui/src/timeline-next/event-row.tsx renders a subagent
             // from its description, role and child session.
             let name = if matches!(call["kind"].as_str(), Some("unknown" | "mcp"))
                 && (name == "Agent" || name.starts_with("Agent: "))
             {
-                input = call["input"].clone();
                 if !input.is_object() { input = serde_json::json!({}); }
                 if input["description"].as_str().is_none_or(str::is_empty) {
                     input["description"] = name.strip_prefix("Agent: ").map(Value::from)
                         .unwrap_or_else(|| input["prompt"].clone());
                 }
                 "subagent"
-            } else { call["kind"].as_str().unwrap_or("tool") };
+            } else { name };
             if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool {id: existing, ..} if existing == id)) {
                 a.parts.update(index, |part| {
                     if let Part::Tool {input: previous, name: previous_name, ..} = part { *previous = input; *previous_name = name.into(); }
@@ -141,13 +168,16 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
             }
         }
         "toolResult" => {
-            if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool { id, .. } if Some(id.as_str()) == event["id"].as_str())) {
+            if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool {id, ..} if Some(id.as_str()) == event["id"].as_str())) {
                 a.parts.update(index, |part| {
-                    let Part::Tool { status, metadata, name, .. } = part else { return };
-                // Once the child has spoken, its own events own the spawn's outcome.
-                if name == "subagent" && (metadata["sessionID"].is_string() || metadata["status"] == "completed") { return; }
-                *status = if event["isError"] == true { ToolStatus::Error } else { ToolStatus::Completed };
-                *metadata = event.clone();
+                    let Part::Tool {status, metadata, name, ..} = part else { return };
+                    // Once the child has spoken, its own events own the spawn's outcome.
+                    if name == "subagent" && (metadata["sessionID"].is_string() || metadata["status"] == "completed") { return; }
+                    *status = if event["isError"] == true { ToolStatus::Error } else { ToolStatus::Completed };
+                    *metadata = event.clone();
+                    if let Some(code) = event["exitCode"].as_i64() {
+                        metadata["exit"] = code.into();
+                    }
                 });
             }
         }

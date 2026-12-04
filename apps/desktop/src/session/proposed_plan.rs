@@ -23,6 +23,7 @@ struct Sessions {
 }
 
 struct Sent {
+    server: ServerKey,
     proposal: String,
     agent: String,
     held: Option<Arc<Selection>>,
@@ -212,11 +213,8 @@ pub(super) fn observe(app: &mut App, ty: &str, data: &Value, tx: &mut Tx) {
 /// A saved-plan command owns its turn's review. Its eventual text presents the next
 /// planning choices, so it must not open another review on execution completion.
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn saved_review(app: &mut App, session: &str) {
-    let key = (
-        crate::servers::runtime::active(app).clone(),
-        session.to_owned(),
-    );
+pub(crate) fn saved_review(app: &mut App, server: &ServerKey, session: &str) {
+    let key = (server.clone(), session.to_owned());
     if let Some(state) = app.kernel.slots.try_get_mut(&TURNS) {
         state.turns.remove(&key);
     }
@@ -238,7 +236,7 @@ fn submit(
     };
     let session_model = app
         .session(session)
-        .map(|s| &s.model)
+        .and_then(|s| s.model.as_deref())
         .filter(|m| !m.id.is_empty());
     let model = session_model
         .or_else(|| (!step_model.id.is_empty()).then_some(step_model))
@@ -254,6 +252,7 @@ fn submit(
         ..Default::default()
     };
     let write = app.send_write(session, prompt);
+    let server = crate::servers::runtime::active(app).clone();
     let state = app.kernel.slots.get_or_default(&TURNS);
     state.next_receipt = state.next_receipt.wrapping_add(1);
     let attempt = state.next_receipt;
@@ -274,6 +273,7 @@ fn submit(
         app.kernel.slots.get_mut(&TURNS).receipts.insert(
             attempt,
             Sent {
+                server,
                 proposal: id.into(),
                 agent: agent.into(),
                 held,
@@ -312,8 +312,8 @@ pub(super) fn settled(
             crate::pickers::saved::save(app, session);
         }
         if let Some(info) = app.sessions.iter_mut().find(|info| info.id == session) {
-            info.agent = sent.agent;
+            info.agent = opencode_kit::model::intern_agent_opt(&sent.agent);
         }
     }
-    plan_review::complete(app, session, &sent.proposal, result, tx);
+    plan_review::complete_on(app, sent.server, session, &sent.proposal, result, tx);
 }

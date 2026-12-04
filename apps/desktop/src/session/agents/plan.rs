@@ -1,6 +1,7 @@
 //! Route a local proposal back to the exact turn or live Claude permission request.
 use std::collections::HashMap;
 
+use opencode_kit::servers::ServerKey;
 use rune::Tx;
 use serde_json::{Value, json};
 
@@ -43,7 +44,7 @@ impl Proposal {
             }
         };
         if let Err(error) = command(app, request) {
-            plan_review::complete(app, session, id, Err(error), tx);
+            plan_review::complete_on(app, ServerKey::sidecar(), session, id, Err(error), tx);
         }
     }
 }
@@ -59,8 +60,9 @@ pub(super) fn receive(app: &mut App, row: &Value, tx: &mut Tx) -> bool {
             .map(|(session, p)| (session.clone(), p.id().to_owned()))
             .collect();
         for (session, id) in sessions {
-            plan_review::complete(
+            plan_review::complete_on(
                 app,
+                ServerKey::sidecar(),
                 &session,
                 &id,
                 Err("Agent engine disconnected.".into()),
@@ -73,8 +75,9 @@ pub(super) fn receive(app: &mut App, row: &Value, tx: &mut Tx) -> bool {
         return false;
     };
     let session = row["id"]["session"].as_str().unwrap_or_default();
-    plan_review::complete(
+    plan_review::complete_on(
         app,
+        ServerKey::sidecar(),
         session,
         id,
         row["error"].as_str().map_or(Ok(()), |err| Err(err.into())),
@@ -113,7 +116,7 @@ pub(super) fn journal(app: &mut App, session: &str, row: &Value, tx: &mut Tx) {
                         _ => true,
                     });
             if expired && let Some(old) = state.proposals.remove(session) {
-                plan_review::dismiss(app, session, old.id(), tx);
+                plan_review::dismiss_on(app, ServerKey::sidecar(), session, old.id(), tx);
             }
             if event["approvedPlan"] == true {
                 app.kernel
@@ -151,8 +154,9 @@ pub(super) fn journal(app: &mut App, session: &str, row: &Value, tx: &mut Tx) {
         .get_mut(&STATE)
         .proposals
         .insert(session.into(), proposal.clone());
-    plan_review::present(
+    plan_review::present_on(
         app,
+        ServerKey::sidecar(),
         session,
         &id,
         markdown,

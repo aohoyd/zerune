@@ -167,6 +167,7 @@ impl<'a> Call<'a> {
     // Interrupted calls keep their own row (opencode#68000).
     fn shows_error_card(&self) -> bool {
         *self.status == ToolStatus::Error
+            && !matches!(self.name, "shell" | "bash")
             && (self.name != "execute" || self.is_script_error())
             && !self.is_stopped()
     }

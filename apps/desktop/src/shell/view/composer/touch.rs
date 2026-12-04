@@ -73,7 +73,7 @@ pub(in crate::shell::view) fn bar(s: &App, p: &Pal) -> Option<El> {
     let editing = s.composer_editing();
     let (action, alternate) = if stopping(s) && !editing { (Delivery::Stop, None) }
         else if !shell && editing { (Delivery::Queue, sendable.then_some(Delivery::Steer)) }
-        else if !shell && sendable && s.composer_busy() {
+        else if !shell && sendable && s.composer_send_ready().is_none() && s.composer_busy() {
             if s.settings.follow_up == crate::settings::FollowUp::Queue { (Delivery::Queue, Some(Delivery::Steer)) }
             else { (Delivery::Steer, Some(Delivery::Queue)) }
         } else { (Delivery::Send, None) };

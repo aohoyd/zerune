@@ -56,6 +56,8 @@ These packages come from Anomaly’s upstream `dev` channel.
 
 The desktop app also supports [local Codex and Claude Code sessions](apps/agent-engine/README.md).
 
+In **Settings → Appearance → Theme**, **Cendre**, **Cendre Medium**, and **Cendre Soft** each keep their dark palette in both appearance modes.
+
 ### Review pull and merge requests
 
 On desktop, open **Pull requests**, choose a local project, and select a request to see its diff on the board. In a session, the **Open PR or MR** command opens a request URL or the current branch’s request in the **Review** panel. Choose **Review in chat** to start a draft pinned to the displayed base and head revisions. Sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.

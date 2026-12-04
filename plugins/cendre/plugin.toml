@@ -1,0 +1,6 @@
+#:schema ../plugin.schema.json
+id = "cendre"
+name = "Cendre"
+version = "1.0.0"
+contract = "1.5"
+description = "Cendre color theme in three background depths"

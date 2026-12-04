@@ -118,6 +118,7 @@ mod ops {
     pub(super) trait ComposerOps: 'static {
         fn composer_edit(&self) -> &TextEdit;
         fn composer_edit_mut(&mut self) -> &mut TextEdit;
+        fn composer_send_ready(&self) -> Option<bool>;
         fn composer_busy(&self) -> bool;
         fn composer_stop(&mut self, tx: &mut Tx);
         fn composer_attachments(&self) -> &[Attachment];
@@ -149,6 +150,7 @@ mod ops {
         fn composer_edit_mut(&mut self) -> &mut TextEdit {
             <S as ComposerHost>::composer_edit_mut(self)
         }
+        fn composer_send_ready(&self) -> Option<bool> { ComposerHost::composer_send_ready(self) }
         fn composer_busy(&self) -> bool { <S as ComposerHost>::composer_busy(self) }
         fn composer_stop(&mut self, tx: &mut Tx) { <S as ComposerHost>::composer_stop(self, tx); }
         fn composer_attachments(&self) -> &[Attachment] {
@@ -471,6 +473,7 @@ impl ComposerState {
 /// attachment chips, image paste, `+` attach button, and Send / Stop with ~20 lines of glue,
 /// while letting OpenCode (Rune) plug in its pickers, slash/mention menus, queue face, and dictation.
 pub trait ComposerHost: TimelineHost {
+    fn composer_send_ready(&self) -> Option<bool> { None }
     fn composer_edit(&self) -> &TextEdit;
     fn composer_edit_mut(&mut self) -> &mut TextEdit;
 
@@ -600,6 +603,7 @@ pub fn ready<S: ComposerHost>(s: &S) -> bool { ready_inner(s) }
 
 #[inline(never)]
 fn ready_inner(s: &dyn ops::ComposerOps) -> bool {
+    if let Some(ready) = s.composer_send_ready() { return ready; }
     let has_extra = !s.composer_attachments().is_empty()
         || !s.composer_path_attachments().is_empty()
         || s.composer_has_extra_payload();
@@ -612,7 +616,18 @@ pub fn stopping<S: ComposerHost>(s: &S) -> bool { stopping_inner(s) }
 
 #[inline(never)]
 fn stopping_inner(s: &dyn ops::ComposerOps) -> bool {
-    s.composer_busy() && !ready_inner(s) && !s.composer_dictating()
+    s.composer_send_ready().is_none() && s.composer_busy() && !ready_inner(s) && !s.composer_dictating()
+}
+
+pub fn submit_or_stop<S: ComposerHost>(s: &mut S, tx: &mut Tx) {
+    if s.composer_send_ready() == Some(false) { return; }
+    // A queued prompt open for an edit goes back to the queue, even blank (`model.ts:550-556`).
+    if !stopping(s) || s.composer_editing() {
+        return s.composer_send(tx);
+    }
+    if !tx.key_repeat() {
+        s.composer_stop(tx);
+    }
 }
 
 /// Match packages/app/src/composer/editor/editor.tsx's 400 ms double-click

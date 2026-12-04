@@ -1,0 +1,110 @@
+const plugin = require("@opencode/plugin");
+
+// cendretheme.com, lua/cendre/palette.lua. Only the grounds vary by depth.
+const depths = [
+    {
+        id: "hard",
+        name: "Cendre",
+        deep: "#0f0c0a",
+        base: "#171311",
+        layer1: "#201b19",
+        layer2: "#2a2422",
+        layer3: "#362f2c",
+        hover: "#463e3a",
+        edge: "#5a504c",
+    },
+    {
+        id: "medium",
+        name: "Cendre Medium",
+        deep: "#141110",
+        base: "#1d1917",
+        layer1: "#26211f",
+        layer2: "#312a28",
+        layer3: "#3d3633",
+        hover: "#4e4541",
+        edge: "#625753",
+    },
+    {
+        id: "soft",
+        name: "Cendre Soft",
+        deep: "#1a1716",
+        base: "#231f1d",
+        layer1: "#2d2725",
+        layer2: "#37312e",
+        layer3: "#443c39",
+        hover: "#554c48",
+        edge: "#695e5a",
+    },
+];
+
+module.exports = plugin.defineWindow((ctx) => {
+    for (const d of depths) {
+        // Desktop theme tokens follow packages/ui/src/theme/{resolve,v2/resolve}.ts.
+        const variant = {
+            palette: {
+                neutral: d.base,
+                ink: "#e6d5c2",
+                primary: "#ea9875",
+                success: "#43b16a",
+                warning: "#f4a21c",
+                error: "#d25780",
+                info: "#58bdff",
+                diffAdd: "#99af6b",
+                diffDelete: "#d1766e",
+            },
+            overrides: {
+                "background-stronger": d.deep,
+                "surface-raised-stronger-non-alpha": d.layer2,
+                "surface-raised-base-hover": d.hover,
+                "icon-base": "#e6d5c2",
+                "icon-weak-base": "#a09384",
+                "icon-warning-base": "#f4a21c",
+                "syntax-comment": "#73665b",
+                "syntax-string": "#99af6b",
+                "syntax-keyword": "#d1766e",
+                "syntax-primitive": "#99af6b",
+                "syntax-property": "#ea9875",
+                "syntax-type": "#4e89a2",
+                "syntax-constant": "#99af6b",
+                "syntax-regexp": "#99af6b",
+                "syntax-operator": "#a09384",
+                "syntax-punctuation": "#a09384",
+                "syntax-variable": "#e6d5c2",
+                "syntax-info": "#58bdff",
+            },
+            v2Overrides: {
+                "background-bg-deep": d.deep,
+                "background-bg-layer-01": d.layer1,
+                "background-bg-layer-02": d.layer2,
+                "background-bg-layer-03": d.layer3,
+                "background-bg-layer-04": d.hover,
+                "background-bg-button-neutral": d.layer2,
+                "background-bg-code-path": d.layer2,
+                "background-bg-icon-button-contrast": "#e6d5c2",
+                "background-bg-inverse": "#e6d5c2",
+                "background-bg-contrast": "#e6d5c2",
+                "text-text-inverse": d.deep,
+                "icon-icon-inverse": d.deep,
+                "text-text-contrast": d.deep,
+                "icon-icon-contrast": d.deep,
+                "text-text-code-path": "#ea9875",
+                "text-text-code-accent": "#fcba81",
+                "text-text-accent-hover": "#fcba81",
+                "icon-icon-accent-hover": "#fcba81",
+                "border-border-base": d.layer3,
+                "border-border-muted": d.layer2,
+                "border-border-strong": d.edge,
+                "border-border-inverse": "#a09384",
+                "overlay-simple-overlay-hover": "#e6d5c210",
+                "overlay-simple-overlay-pressed": "#e6d5c221",
+                "overlay-simple-overlay-scrim": "#0f0c0a99",
+                "state-bg-info": "#58bdff24",
+                "state-bg-warning": "#f4a21c24",
+                "state-bg-success": "#43b16a24",
+                "state-bg-danger": "#d2578024",
+            },
+        };
+        // All three Cendre depths are dark. Keep the chosen depth in either appearance mode.
+        ctx.AddTheme({ id: d.id, name: d.name, light: variant, dark: variant });
+    }
+});

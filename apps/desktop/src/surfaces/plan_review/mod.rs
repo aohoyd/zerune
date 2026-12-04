@@ -2,6 +2,9 @@
 //! official `packages/app/src/runtime/plugin/panels.tsx`. Proposal responses follow
 //! Zeron's `apps/zgx/ui/screens/chat/ext_plan_review.luau`: an action or receipt
 //! belongs to one immutable proposal.
+mod composer;
+mod markdown;
+pub(crate) use composer::{cards, hint, send_ready, submit_composer};
 mod view;
 
 use std::collections::{BTreeMap, HashMap};
@@ -31,6 +34,8 @@ type Session = (ServerKey, String);
 #[derive(Default)]
 pub(crate) struct Reviews {
     sessions: HashMap<Session, Review>,
+    // A provider can dismiss the panel before acknowledging its submission.
+    submitted: HashMap<(Session, String), crate::prompt_history::Entry>,
     // Rune's editor lens also receives a final blur after its node unmounts.
     spare: TextEdit,
 }
@@ -38,6 +43,7 @@ pub(crate) struct Reviews {
 struct Review {
     id: String,
     lines: SourceLines,
+    formatted: Vec<markdown::Line>,
     notes: BTreeMap<usize, String>,
     phase: Phase,
     submit: Rc<Submit>,
@@ -56,18 +62,18 @@ enum Action {
     Remove(usize),
     Save,
     Cancel,
-    Submit,
 }
 
 enum Event {
     Act(Action),
+    Submit(crate::prompt_history::Entry),
     Delivered(Result<(), String>),
     Dismiss,
 }
 
 enum Effect {
     FocusEditor,
-    Deliver(Decision),
+    Deliver(Decision, crate::prompt_history::Entry),
     Close,
 }
 
@@ -92,24 +98,26 @@ impl Review {
                 self.phase = Phase::Reading;
             }
             (Phase::Editing { .. }, Event::Act(Action::Cancel)) => self.phase = Phase::Reading,
-            (Phase::Reading | Phase::Failed(_), Event::Act(Action::Submit)) => {
-                let decision = if self.notes.is_empty() {
+            (Phase::Reading | Phase::Failed(_), Event::Submit(draft)) => {
+                let mut feedback = draft.text.trim().to_owned();
+                for (line, body) in &self.notes {
+                    if !feedback.is_empty() {
+                        feedback.push_str("\n\n");
+                    }
+                    feedback.push_str(&format!(
+                        "Line {}\n> {}\n{}",
+                        line + 1,
+                        self.lines.line(*line as u32 + 1).unwrap_or_default(),
+                        body
+                    ));
+                }
+                let decision = if feedback.is_empty() {
                     Decision::Approve
                 } else {
-                    let mut feedback =
-                        String::from("Please revise the plan to address these comments:");
-                    for (line, body) in &self.notes {
-                        feedback.push_str(&format!(
-                            "\n\nLine {}\n> {}\n{}",
-                            line + 1,
-                            self.lines.line(*line as u32 + 1).unwrap_or_default(),
-                            body
-                        ));
-                    }
                     Decision::Reject(feedback)
                 };
                 self.phase = Phase::Sending;
-                return Some(Effect::Deliver(decision));
+                return Some(Effect::Deliver(decision, draft));
             }
             (_, Event::Dismiss) | (Phase::Sending, Event::Delivered(Ok(()))) => {
                 return Some(Effect::Close);
@@ -122,16 +130,19 @@ impl Review {
 }
 
 fn key(app: &App, session: &str) -> Session {
-    #[cfg(not(target_arch = "wasm32"))]
-    if crate::session::agents::managed(session) {
-        // The local-agent journal is shared across Rune's server tabs. A
-        // receipt can arrive while a different OpenCode server is selected.
-        return (ServerKey::sidecar(), session.to_owned());
-    }
-    (
-        crate::servers::runtime::active(app).clone(),
-        session.to_owned(),
-    )
+    let server = app.route.server().unwrap_or_else(|| crate::servers::runtime::active(app));
+    (server.clone(), session.to_owned())
+}
+
+fn shown(app: &App, owner: &Session) -> bool {
+    matches!(&*app.route, crate::Route::Session { id, server } if id == &owner.1 && server == &owner.0)
+}
+
+// Panel state and parked drafts use bare session IDs. Only update a parked entry
+// when no other server's tab can own it.
+fn can_update_parked(app: &App, owner: &Session) -> bool {
+    app.active_session_id() != Some(owner.1.as_str())
+        && !app.tabs.iter().any(|tab| tab.id == owner.1 && tab.server != owner.0)
 }
 
 pub(crate) fn present(
@@ -141,7 +152,27 @@ pub(crate) fn present(
     markdown: &str,
     submit: impl Fn(&mut App, &str, &str, Decision, &mut Tx) + 'static,
 ) {
-    let owner = key(app, session);
+    present_on(
+        app,
+        crate::servers::runtime::active(app).clone(),
+        session,
+        proposal,
+        markdown,
+        submit,
+    );
+}
+
+pub(crate) fn present_on(
+    app: &mut App,
+    server: ServerKey,
+    session: &str,
+    proposal: &str,
+    markdown: &str,
+    submit: impl Fn(&mut App, &str, &str, Decision, &mut Tx) + 'static,
+) {
+    let owner = (server, session.to_owned());
+    let visible = shown(app, &owner);
+    let parked = can_update_parked(app, &owner);
     let reviews = &mut app.kernel.slots.get_mut(&REVIEWS).sessions;
     if reviews.get(&owner).is_some_and(|r| r.id == proposal) {
         return;
@@ -151,6 +182,7 @@ pub(crate) fn present(
         Review {
             id: proposal.to_owned(),
             lines: SourceLines::new(markdown),
+            formatted: markdown::parse(markdown),
             notes: BTreeMap::new(),
             phase: Phase::Reading,
             submit: Rc::new(submit),
@@ -159,10 +191,10 @@ pub(crate) fn present(
     let open = |app: &mut App| {
         app.open_side_tab_for_session(session, TAB, Some(SessionPane::Side), false, false)
     };
-    if app.active_session_id() == Some(session) {
+    if visible {
         app.composer.focused = false;
         open(app);
-    } else {
+    } else if parked {
         app.keeping_keyboard(open);
     }
 }
@@ -174,12 +206,50 @@ pub(crate) fn complete(
     result: Result<(), String>,
     tx: &mut Tx,
 ) {
-    let owner = key(app, session);
+    complete_on(app, crate::servers::runtime::active(app).clone(), session, proposal, result, tx);
+}
+
+pub(crate) fn complete_on(
+    app: &mut App,
+    server: ServerKey,
+    session: &str,
+    proposal: &str,
+    result: Result<(), String>,
+    tx: &mut Tx,
+) {
+    let owner = (server, session.to_owned());
+    let submitted = app
+        .kernel
+        .slots
+        .get_mut(&REVIEWS)
+        .submitted
+        .remove(&(owner.clone(), proposal.to_owned()));
+    if result.is_ok()
+        && let Some(draft) = submitted
+    {
+        composer::clear_delivered(app, &owner, &draft);
+    }
     dispatch(app, &owner, proposal, Event::Delivered(result), tx);
 }
 
 pub(crate) fn dismiss(app: &mut App, session: &str, proposal: &str, tx: &mut Tx) {
-    dispatch(app, &key(app, session), proposal, Event::Dismiss, tx);
+    dismiss_on(app, crate::servers::runtime::active(app).clone(), session, proposal, tx);
+}
+
+pub(crate) fn dismiss_on(
+    app: &mut App,
+    server: ServerKey,
+    session: &str,
+    proposal: &str,
+    tx: &mut Tx,
+) {
+    dispatch(
+        app,
+        &(server, session.to_owned()),
+        proposal,
+        Event::Dismiss,
+        tx,
+    );
 }
 
 pub(crate) fn pending(app: &App, session: &str) -> bool {
@@ -216,23 +286,29 @@ fn dispatch(app: &mut App, owner: &Session, proposal: &str, event: Event, tx: &m
     tx.instant();
     match effect {
         Some(Effect::FocusEditor) => tx.focus(view::FIELD, true),
-        Some(Effect::Deliver(decision)) => {
+        Some(Effect::Deliver(decision, draft)) => {
             let submit = review.submit.clone();
+            app.kernel
+                .slots
+                .get_mut(&REVIEWS)
+                .submitted
+                .insert((owner.clone(), proposal.to_owned()), draft);
             submit(app, &owner.1, proposal, decision, tx);
         }
         Some(Effect::Close) => {
             app.kernel.slots.get_mut(&REVIEWS).sessions.remove(owner);
-            if app.active_session_id() == Some(owner.1.as_str()) {
+            if shown(app, owner) {
                 app.close_side_tab(TAB, tx);
                 if app.narrow_view() == TAB {
                     app.select_narrow_view(&owner.1, "session", tx);
                 }
-            } else if let Some(side) = app
-                .kernel
-                .slots
-                .get_mut(&crate::panels::SIDE)
-                .sessions
-                .get_mut(&owner.1)
+            } else if can_update_parked(app, owner)
+                && let Some(side) = app
+                    .kernel
+                    .slots
+                    .get_mut(&crate::panels::SIDE)
+                    .sessions
+                    .get_mut(&owner.1)
             {
                 side.tab_state = crate::panels::tabs::close_session_tab(&side.tab_state, TAB);
             }

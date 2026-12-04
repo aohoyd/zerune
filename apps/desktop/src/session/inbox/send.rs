@@ -75,8 +75,6 @@ impl App {
     /// Sends the composer's prompt with explicit [`SubmitMode`] (`Default`, `Alternate`, or
     /// `QueueFirst`).
     pub fn submit_mode(&mut self, mode: SubmitMode, tx: &mut Tx) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if crate::session::agents::submit(self, tx) { return; }
         let alternate = mode == SubmitMode::Alternate;
         if !self.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() && attachments::stage_incompatible_audio(self) {
             crate::status_toast::say(self, opencode_i18n::t!("rune.send.uploading.title"), opencode_i18n::t!("rune.send.uploading.description"));
@@ -156,6 +154,9 @@ impl App {
                 return;
             }
         }
+        if mode == SubmitMode::Default && crate::surfaces::plan_review::submit_composer(self, tx) { return; }
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::submit(self, tx) { return; }
         // With no draft to send, Mod+Enter in a normal-mode composer promotes and steers the next
         // queued prompt immediately (`composer/model.ts:562-568`, `#63111`). Plain Enter, Alt+Enter,
         // parked sessions, and shell mode leave the queue alone.

@@ -271,6 +271,7 @@ fn outcome(c: &Call) -> Option<(String, bool)> {
     sum.exit()
         .filter(|e| *e != 0)
         .map(|e| (opencode_i18n::t!("ui.timeline.shell.exit", code = e), true))
+        .or_else(|| (*c.status == opencode_kit::model::ToolStatus::Error).then(|| (opencode_i18n::t!("ui.toolErrorCard.failed").to_owned(), true)))
 }
 
 /// The shell a shell call's console reads its output from, and whether it reads it again each
@@ -332,7 +333,8 @@ pub(in crate::tools) fn console_shell(p: &Pal, mut stack: El, fold: ConsoleFold,
     // `bash-scroll`: one region at most `MAX_H` tall scrolling command and output together, with
     // no scroll bar (`message-part.css:727-730,815-824`, `tool-renderer.tsx:1988`, `opencode#65785`):
     // click-focusable for keyboard scrolling (`tab_index(-1)`), not a Tab stop, and draws no ring.
-    let mut viewport = col().key("scroll").w_full().max_h(MAX_H).shrink().min_h(0.0);
+    let max_height = if matches!(fold, ConsoleFold::Command(_)) { MAX_H * 2.0 } else { MAX_H };
+    let mut viewport = col().key("scroll").w_full().max_h(max_height).shrink().min_h(0.0);
     if fade {
         viewport = viewport.scroll_edge_fade(24.0);
     }
@@ -362,7 +364,7 @@ pub(in crate::tools) fn console_shell(p: &Pal, mut stack: El, fold: ConsoleFold,
         )
     };
     shell
-        .max_h(MAX_H + 2.0 * ring)
+        .max_h(max_height + 2.0 * ring)
         .radius(RADIUS)
         .border(RING, p.border)
         .border_layout()

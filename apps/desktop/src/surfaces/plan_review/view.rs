@@ -4,10 +4,12 @@ use crate::line_comments::view as comments;
 use opencode_code_view::notes;
 use opencode_i18n::t;
 use opencode_ui::palette::{Pal, kit};
+use opencode_ui::style::{CODE, MD, MD_H};
 use opencode_ui::widgets::{BODY, button};
-use rune::{El, Key, TextEdit, Tx, col, el, row, text};
+use rune::{El, Key, Span, TextEdit, Tx, col, el, rich, row, text};
 use rune_kit::{ButtonVariant, ControlSize};
 
+use super::markdown::{Kind, Line};
 use super::{Action, Event, Phase, REVIEWS, Review, Session, dispatch, key};
 use crate::App;
 
@@ -36,8 +38,8 @@ impl Target {
         button(label, variant)
             .control_size(ControlSize::Small)
             .disabled(disabled)
-            .on_press_tx(move |app: &mut App, tx: &mut Tx| target.act(app, action, tx))
-            .build(kit(p))
+            .on_press(move |app: &mut App, tx: &mut Tx| target.act(app, action, tx))
+            .build(&kit(p))
     }
 
     fn field<'a>(&self, app: &'a mut App, line: usize) -> &'a mut TextEdit {
@@ -137,7 +139,64 @@ fn bubble(p: &Pal, target: &Target, line: usize, body: &str, editable: bool) -> 
         return card;
     }
     let target = target.clone();
-    card.on_press_tx(move |s: &mut App, tx| target.act(s, Action::Edit(line), tx))
+    card.on_press(move |s: &mut App, tx: &mut rune::Tx| target.act(s, Action::Edit(line), tx))
+}
+
+// Typography and outside list markers follow packages/session-ui/src/components/markdown.css.
+// Keeping the marker separate also keeps wrapped text aligned under the first word.
+fn markdown_line(p: &Pal, line: &Line, source: &str) -> El {
+    let literal = |font, color| text(source.to_owned()).font(font).color(color).wrap();
+    match line.kind {
+        Kind::Code => return literal(CODE, p.muted).fill(p.code_bg),
+        Kind::HeadingUnderline => return literal(CODE, p.faint),
+        Kind::Fence => return literal(CODE, p.faint).fill(p.code_bg),
+        Kind::Source => return literal(CODE, p.text),
+        _ => {}
+    }
+    let (font, ink) = match line.kind {
+        Kind::Heading(level) => (
+            MD_H[level.min(4) - 1],
+            if level >= 4 { p.muted } else { p.text },
+        ),
+        _ => (MD, p.text),
+    };
+    let mut spans = Vec::with_capacity(line.runs.len());
+    for run in &line.runs {
+        let mut span = Span::new(run.range.start, run.range.end);
+        if run.style.code {
+            span = span.mono().weight(530.0).bg(p.inline_code_bg, 4.0);
+        }
+        if run.style.bold {
+            span = span.weight(670.0).color(p.text);
+        }
+        if run.style.italic {
+            span = span.italic();
+        }
+        spans.push(span);
+    }
+    if line.text.is_empty() && line.marker.is_none() {
+        return literal(font, ink);
+    }
+    let content = rich(line.text.clone(), spans)
+        .font(font)
+        .color(ink)
+        .wrap()
+        .min_w(0.0)
+        .grow(1.0);
+    if line.list_depth == 0 {
+        return content;
+    }
+    row()
+        .items_start()
+        .pl(16.0 * line.list_depth.saturating_sub(1) as f32)
+        .child(
+            text(line.marker.clone().unwrap_or_default())
+                .font(MD)
+                .color(p.text)
+                .min_w(24.0),
+        )
+        .gap(8.0)
+        .child(content)
 }
 
 fn line_row(app: &App, p: &Pal, target: &Target, review: &Review, line: usize, source: &str) -> El {
@@ -153,7 +212,7 @@ fn line_row(app: &App, p: &Pal, target: &Target, review: &Review, line: usize, s
         number = number
             .role("button")
             .label(format!("{label} · {}", line + 1))
-            .on_press_tx(move |app: &mut App, tx| target.act(app, Action::Edit(line), tx));
+            .on_press(move |app: &mut App, tx: &mut rune::Tx| target.act(app, Action::Edit(line), tx));
     }
     let mut row = row()
         .w_full()
@@ -161,15 +220,11 @@ fn line_row(app: &App, p: &Pal, target: &Target, review: &Review, line: usize, s
         .py(3.0)
         .items_start()
         .child(number)
-        .child(
-            text(source.to_owned())
-                .font(BODY.mono())
-                .color(p.text)
-                .wrap()
-                .min_w(0.0)
-                .grow(1.0)
-                .pl(32.0),
-        );
+        .child(col().min_w(0.0).grow(1.0).pl(32.0).child(markdown_line(
+            p,
+            &review.formatted[line],
+            source,
+        )));
     if editable {
         let target = target.clone();
         row = row.hover_group().child(notes::plus_button(
@@ -253,24 +308,5 @@ pub(crate) fn render(app: &App, p: &Pal, session: &str) -> El {
                 .px(12.0),
         );
     }
-    let (label, variant) = if review.notes.is_empty() {
-        ("Approve", ButtonVariant::Contrast)
-    } else {
-        ("Reject", ButtonVariant::Danger)
-    };
-    panel.child(
-        row()
-            .w_full()
-            .padding(8.0)
-            .gap(8.0)
-            .center_y()
-            .child(el().grow(1.0))
-            .child(target.button(
-                p,
-                label,
-                Action::Submit,
-                variant,
-                matches!(review.phase, Phase::Editing { .. } | Phase::Sending),
-            )),
-    )
+    panel
 }
