@@ -53,7 +53,7 @@ impl GuardOrigin {
                     .map(|i| i.directory.as_str().to_owned())
                     .filter(|d| !d.is_empty())
                     .map(|d| (id.clone(), d)),
-                Route::Draft(_) | Route::Home | Route::Automations => None,
+                Route::Draft(_) | Route::Home | Route::Automations | Route::PullRequests { .. } => None,
             };
             let draft_dir = matches!(&route, Route::Draft(_)).then(|| s.draft_dir().to_owned());
             (route, session_dir, draft_dir)

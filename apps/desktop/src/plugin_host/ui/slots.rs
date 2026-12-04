@@ -257,7 +257,7 @@ pub(super) fn active_context(app: &App) -> (&str, Option<Cow<'_, str>>) {
                 )
             }
         },
-        Route::Home | Route::Automations => {
+        Route::Home | Route::Automations | Route::PullRequests { .. } => {
             let server = crate::servers::runtime::active(app).as_str();
             let dir = app.home_selected().map(|p| Cow::Borrowed(p.directory.as_str()));
             (server, dir)
@@ -301,6 +301,10 @@ pub fn slot_with_orders(
     };
     render_ordered_pairs(app, p, found, |id| format!("slot:{name}:{id}:{session}"), ph, props, |_, _, built| built)
 }
+
+/// Project inventory comes from the server captured when the page opened.
+mod request_page;
+pub use request_page::pull_requests_page;
 
 /// Plugins' `home.main` slot content on the Home view.
 pub fn home_main_slots(app: &App, p: &Pal) -> Vec<El> {

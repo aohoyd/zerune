@@ -228,7 +228,7 @@ impl AutomationsHost for App {
                         && crate::servers::runtime::same_peer_key(&t.server, active_server)
                 })
                 .map(|t| t.directory.clone()),
-            Route::Session { .. } | Route::Home | Route::Automations => None,
+            Route::Session { .. } | Route::Home | Route::Automations | Route::PullRequests { .. } => None,
         }
     }
 

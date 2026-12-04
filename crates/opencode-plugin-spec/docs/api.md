@@ -1095,6 +1095,7 @@ A fixed place in the app's shell that a slot fills.
 | `"session.panel.end"` | The actions after the side panel's tabs. |
 | `"session.panel.new"` | The top of the side panel's New tab view, above its launchers. |
 | `"session.panel.new.list"` | Below the launchers of the side panel's New tab view, before Recently closed. |
+| `"pull-requests.main"` | Body of the Pull requests page for the active server. Since 1.16. |
 | `"home.main"` | Rendered in the Home view above the session list. Receives `{ server?, directory? }`. Since 1.14. |
 | `"new-session.composer.after"` | Rendered directly below the new-session (draft) composer. Receives `{ server?, directory? }`. Since 1.14. |
 | `"session.message.footer"` | Rendered beneath each assistant turn in the session timeline. Receives `{ sessionId, messageId, model?, provider?, inputTokens, outputTokens, reasoningTokens, cacheReadTokens, cacheWriteTokens, cost, steps, completed }`. Since 1.14. |
@@ -3326,7 +3327,7 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 | Field | Type | Description |
 |---|---|---|
 | `tree` | `FileTreeModel` | The tree, from `Workspace.OpenTree`. |
-| `allowed` | `string[] \| undefined` | Shows only these workspace paths and the folders above them, all known at once: a change list rather than the folder's listing. |
+| `allowed` | `string[] \| undefined` | For a workspace tree, filters the checkout to these paths and their parent folders. For a custom diff tree, supplies the complete file inventory, including paths outside the current preview document. |
 | `kinds` | `Record<string, ChangeKind> \| undefined` | A change letter at the end of these paths' rows: `A`, `D` or `M`. |
 | `filter` | `string \| undefined` | Lists only the files whose path holds this text, flat, with their counts, instead of the tree. The first is highlighted. |
 | `selectedPath` | `string \| undefined` | The selected row. |
@@ -4953,22 +4954,33 @@ A button beside a code block's Copy button. Desktop's plugin API calls it `CodeB
 | `order` | `number \| undefined` | Ascending order, before Copy. |
 | `run` | `(props: CodeBlockProps) => void` | Runs on a click. |
 
+### BoardProject
+
+A project on the selected server.
+
+| Field | Type | Description |
+|---|---|---|
+| `name` | `string` | Display name. |
+| `directory` | `string` | Checkout directory. |
+
 ### SlotProps
 
 What a slot's render receives.
 
 | Field | Type | Description |
 |---|---|---|
+| `projects` | `BoardProject[] \| undefined` | Project inventory on the Pull requests page. Since 1.16. |
+| `height` | `number \| undefined` | Available page height. Since 1.16. |
 | `sessionId` | `string \| undefined` | Session slots: the session. |
-| `directory` | `string \| undefined` | Session slots: its workspace folder. |
+| `directory` | `string \| undefined` | The session's workspace folder, or the initial project directory for the Pull requests page. |
 | `active` | `boolean \| undefined` | `session.header`: the timeline is on screen. |
 | `compact` | `boolean \| undefined` | `session.header`: the title needs the room, so draw the compact form. |
 | `shown` | `boolean \| undefined` | `session.location.menu`: the menu is open. |
 | `pane` | `string \| undefined` | New tab slots: the pane (`side`, `split`, or `bottom`). |
-| `width` | `number \| undefined` | New tab, `window.bottom`, and `window.right` slots: the available width in points. |
+| `width` | `number \| undefined` | New tab, Pull requests, `window.bottom`, and `window.right` slots: the available width in points. |
 | `height` | `number \| undefined` | `window.bottom` and `window.right` slots: the available height in points. Since 1.17. |
-| `focusToken` | `number \| undefined` | New tab slots: incremented when the user explicitly asked for this New tab, so its first field takes focus once. |
-| `server` | `string \| undefined` | Home, draft, sidebar, and overlay slots: the active server key. Since 1.14. |
+| `focusToken` | `number \| undefined` | New tab slots: incremented when the user explicitly asked for this New tab, so its first field takes focus once. On the Pull requests page it identifies the current visit. |
+| `server` | `string \| undefined` | Home, draft, sidebar, and overlay slots: the active server key. The Pull requests page receives the server key captured when it opened. Since 1.14. |
 | `messageId` | `string \| undefined` | `session.message.footer` and `session.message.menu`: the message id. Since 1.14. |
 | `model` | `string \| undefined` | `session.message.footer`: the model id that produced the turn. Since 1.14. |
 | `provider` | `string \| undefined` | `session.message.footer`: the provider id that produced the turn. Since 1.14. |

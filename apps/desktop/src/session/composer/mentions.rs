@@ -194,7 +194,7 @@ pub(crate) fn composer_dir(app: &App) -> Option<&str> {
             Some(_) => None,
             None => Some(app.draft_dir()),
         },
-        Route::Home | Route::Automations => (!live || crate::servers::runtime::is_local_sidecar(server)).then(|| app.draft_dir()),
+        Route::Home | Route::Automations | Route::PullRequests { .. } => (!live || crate::servers::runtime::is_local_sidecar(server)).then(|| app.draft_dir()),
     }
 }
 
@@ -247,7 +247,7 @@ fn composer_visible(s: &App, tracked: bool) -> bool {
             && match &*s.route {
                 Route::Session { .. } => conversation_visible(s),
                 Route::Draft(_) => true,
-                Route::Home | Route::Automations => false,
+                Route::Home | Route::Automations | Route::PullRequests { .. } => false,
             }
     };
     if tracked { check() } else { let _paused = rune::tracked::Paused::new(); check() }

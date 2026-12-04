@@ -65,6 +65,7 @@ pub enum Route {
     Home,
     /// Automations screen (`/automations`, opencode#66393).
     Automations,
+    PullRequests { server: ServerKey, directory: String },
     /// Session `id` on `server`. The window works against `server` while it shows it
     /// (`servers::runtime`'s checkout).
     Session { server: ServerKey, id: String },
@@ -92,7 +93,32 @@ impl Route {
     pub fn server(&self) -> Option<&ServerKey> {
         match self {
             Route::Session { server, .. } => Some(server),
-            Route::Home | Route::Automations | Route::Draft(_) => None,
+            Route::Home | Route::Automations | Route::PullRequests { .. } | Route::Draft(_) => None,
         }
     }
+}
+
+/// Matches the Automations return-tab behavior (packages/app/src/shell/tabs/tabs.tsx).
+pub(crate) fn toggle_pull_requests(s: &mut crate::App, tx: &mut rune::Tx) {
+    s.close_settings();
+    if matches!(*s.route, Route::PullRequests { .. }) {
+        if let Some(uid) = s.gestures.home_return_tab.take()
+            && s.tabs.iter().any(|tab| tab.uid() == uid) {
+            s.select_tab(&uid, tx);
+        } else {
+            s.go_home(tx);
+        }
+        return;
+    }
+    if let Some(uid) = s.current_tab() {
+        *s.gestures.home_return_tab = Some(uid);
+    }
+    let directory = if matches!(*s.route, Route::Home | Route::Automations) {
+        s.home_selected().map(|p| p.directory.clone()).unwrap_or_else(|| s.default_dir.to_string())
+    } else {
+        s.composer_directory()
+    };
+    let directory = s.project_at(&directory).map(|p| p.directory.clone()).unwrap_or(directory);
+    *s.route = Route::PullRequests { server: crate::servers::runtime::active(s).clone(), directory };
+    tx.instant();
 }

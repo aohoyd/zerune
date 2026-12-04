@@ -104,7 +104,7 @@ pub(crate) fn poll(s: &mut App, tx: &mut rune::Tx) -> bool {
             };
             (!d.is_empty()).then(|| Some(d.to_owned()))
         }
-        Route::Home | Route::Automations => None,
+        Route::Home | Route::Automations | Route::PullRequests { .. } => None,
     };
     let event = match raw_dir {
         Some(raw_dir) => Event::Ensure { server, raw_dir },

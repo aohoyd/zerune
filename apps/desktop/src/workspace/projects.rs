@@ -10,7 +10,7 @@
 //! `#[rune::split("switcher")]` via [`super::search::split`].
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use opencode_feature_projects::folder_name;
+pub use opencode_feature_projects::{folder_name, synthetic_project_id};
 pub use opencode_feature_projects::{
     ProjectSeed, ProjectsHost, ProjectsState, SavedProjects, clean_dir, cmp_projects_at, home,
     on_server, open_project_dir, preserve_project_activity, registration_finished,
@@ -176,7 +176,7 @@ impl ProjectsHost for App {
 
     fn current_route(&self) -> KitRoute {
         match &*self.route {
-            Route::Home | Route::Automations => KitRoute::Home,
+            Route::Home | Route::Automations | Route::PullRequests { .. } => KitRoute::Home,
             Route::Draft(id) => KitRoute::Draft(id.clone()),
             Route::Session { server, id } => KitRoute::Session { server: server.clone(), session_id: id.clone() },
         }

@@ -239,7 +239,8 @@ mod imp {
                     Route::Home => "home",
                     Route::Draft(_) => "draft",
                     Route::Session { .. } => "session",
-                    Route::Automations => "automations",
+            Route::PullRequests { .. } => "pull-requests",
+            Route::Automations => "automations",
                 }
             };
             let window_kind = match self.window.kind {

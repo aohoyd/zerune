@@ -199,7 +199,7 @@ pub(crate) fn active_mcp_directory(s: &App) -> String {
             .map(|t| t.directory.clone())
             .unwrap_or_default(),
         crate::Route::Session { .. } => String::new(),
-        crate::Route::Home | crate::Route::Automations => {
+        crate::Route::Home | crate::Route::Automations | crate::Route::PullRequests { .. } => {
             if !s.live() || crate::servers::runtime::is_local_sidecar(active) {
                 s.draft_dir().to_owned()
             } else {

@@ -74,6 +74,7 @@ pub(super) fn column(s: &App, p: &Pal, selected: Option<&model::Project>, wide: 
 /// `HomeUtilityNav`: Automations, Settings and Help. Under the projects (`lg:flex-col lg:pr-3`, full-width
 /// rows `gap-1`), or along Home's foot, one at each end.
 pub(super) fn utility(p: &Pal, stacked: bool) -> El {
+    let requests = nav_row(p, "home-pull-requests", &ic::REVIEW, t!("rune.pullRequests.title")).on_press(crate::route::toggle_pull_requests);
     let automations = nav_row(p, "home-automations", &crate::automations::CLOCK, t!("automations.title"))
         .on_press(|s: &mut App, tx: &mut Tx| crate::automations::open(s, tx));
     let settings = nav_row(p, "home-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings")).on_press(|s: &mut App, tx: &mut Tx| {
@@ -91,11 +92,12 @@ pub(super) fn utility(p: &Pal, stacked: bool) -> El {
             .pr(12.0)
             .gap(4.0)
             .child(automations.w_full())
+            .child(requests.w_full())
             .child(settings.w_full())
             .child(help.w_full());
     }
     // `[&>button]:w-auto`: each as wide as its icon and label.
-    row().w_full().gap(4.0).justify_between().child(automations).child(settings).child(help)
+    row().w_full().gap(4.0).justify_between().child(automations).child(requests).child(settings).child(help)
 }
 
 /// `HomeProjectNavButton`: 28 tall, `px-1.5 gap-2`, the normal (16 pt) icon in icon-muted, the

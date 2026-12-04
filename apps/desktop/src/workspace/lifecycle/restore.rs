@@ -220,7 +220,7 @@ pub(crate) fn draft_key_ref(route: &Route) -> Option<&str> {
 
 fn to_restore_route(route: &Route) -> RestoreRoute {
     match route {
-        Route::Home | Route::Automations => RestoreRoute::Home,
+        Route::Home | Route::Automations | Route::PullRequests { .. } => RestoreRoute::Home,
         Route::Draft(id) => RestoreRoute::Draft(id.clone()),
         Route::Session { server, id } => RestoreRoute::Session { server: server.clone(), id: id.clone() },
     }

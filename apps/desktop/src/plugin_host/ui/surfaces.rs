@@ -363,7 +363,7 @@ fn take<S: Clone>(list: &[Contrib<S>], f: &str) -> Vec<(&'static str, S, Option<
 // ---- Slots, titlebar, composer -----------------------------------------------------------------
 
 pub use super::slots::{
-    draft_composer_after_slots, has_running_slot, has_slot, home_main_slots,
+    draft_composer_after_slots, has_running_slot, has_slot, home_main_slots, pull_requests_page,
     message_footer_slots, message_footer_version, message_menu_slots, pill_views,
     sidebar_footer_slots, sidebar_header_slots, sidebar_items, sidebar_section_slots,
     slot_with_orders, titlebar_items, window_overlay_slots,

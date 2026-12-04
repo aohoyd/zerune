@@ -477,10 +477,34 @@ fn actions(p: &Pal, home: bool, automations_open: bool, search_label: &'static s
             s.open_session_search(tx)
         });
     // No active count on the Automations sidebar item (`packages/app/src/shell/titlebar/titlebar.tsx:535`, `opencode#67187`).
-    let automations = action_row(p, "vertical-tabs-automations", &crate::automations::CLOCK, t!("automations.title"), vec![], automations_open)
-        .matched(super::titlebar::NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
-        .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx));
-    vec![new, home, search, automations]
+    let automations = || {
+        action_row(p, "vertical-tabs-automations", &crate::automations::CLOCK, t!("automations.title"), vec![], automations_open)
+            .matched(super::titlebar::NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
+            .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx))
+    };
+    let requests = || action_row(p, "vertical-tabs-pull-requests", &ic::REVIEW, t!("rune.pullRequests.title"), vec![],
+        matches!(*s.route, Route::PullRequests { .. }) && !s.settings_open()).on_press_tx(crate::route::toggle_pull_requests);
+    let mut out = Vec::with_capacity(5);
+    if nav_proto {
+        out.push(new());
+        out.push(home_row());
+        out.push(automations());
+        out.push(requests());
+        out.push(settings());
+    } else if proj_nav {
+        out.push(new());
+        out.push(search());
+        out.push(automations());
+        out.push(requests());
+        out.push(settings());
+    } else {
+        out.push(home_row());
+        out.push(search());
+        out.push(automations());
+        out.push(requests());
+        out.push(new());
+    }
+    out
 }
 
 /// The sidebar's list: shares `App::nav_surface` with `App::nav_order` so rendered order and

@@ -2,7 +2,7 @@
 id = "review"
 name = "Review"
 version = "1.0.0"
-contract = "1.1"
+contract = "1.16"
 description = "A session's changes: the Review tab with its change tree and the diff of one file, the narrow Changes view, and the changes other plugins read"
 
 [[stores]]
@@ -13,4 +13,8 @@ name = "panel"
 
 [[stores]]
 name = "session"
+scope = "session"
+
+[[stores]]
+name = "request-source"
 scope = "session"

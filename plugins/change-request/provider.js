@@ -1,0 +1,163 @@
+const env = { GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0", NO_COLOR: "1" };
+async function run(process, cwd, program, args, branchLookup) {
+    const out = await process.RunAsync({ program, args, cwd, timeout: 45, env });
+    if (out.ok) return out.stdout;
+    if (branchLookup && /no (pull requests found|merge request)/i.test(out.stderr))
+        throw new Error("No request found for this branch. Paste a request URL.");
+    throw new Error(
+        program + ": " + (out.timedOut ? "Timed out" : out.error || out.stderr || "Command failed").slice(0, 1200),
+    );
+}
+function repository(host, path) {
+    if (
+        !/^[\w.-]+(:\d+)?$/.test(host) ||
+        !/^[\w.-]+\/[\w./-]+$/.test(path) ||
+        path.split("/").some((part) => !part || part === "." || part === "..")
+    )
+        throw new Error("Unsupported repository address.");
+    return { host: host.toLowerCase(), path };
+}
+function address(url) {
+    const gh = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)\/?$/.exec(url);
+    if (gh) return [repository("github.com", gh[1]), gh[2]];
+    const gl = /^https:\/\/([^/]+)\/(.+)\/-\/merge_requests\/(\d+)\/?$/.exec(url);
+    if (gl) return [repository(gl[1], gl[2]), gl[3]];
+    throw new Error("Enter a GitHub pull request or GitLab merge request URL.");
+}
+async function remote(process, cwd, name) {
+    const url = (await run(process, cwd, "git", ["remote", "get-url", "--", name])).trim();
+    const m = /^(https?|ssh):\/\/([^/]+)\/(.+)$/.exec(url);
+    const scp = /^[^@]+@([^:]+):(.+)$/.exec(url);
+    if (!m && !scp) throw new Error("Unsupported repository address.");
+    let host = m ? m[2].replace(/^.*@/, "") : scp[1];
+    if (m && m[1] === "ssh") host = host.replace(/:\d+$/, "");
+    const repo = repository(host, (m ? m[3] : scp[2]).replace(/\/$/, "").replace(/\.git$/, ""));
+    if (repo.host !== "github.com" && repo.host !== "gitlab.com")
+        await run(process, cwd, "glab", ["auth", "status", "--hostname", repo.host]);
+    return repo;
+}
+async function current(process, cwd) {
+    const branch = (await run(process, cwd, "git", ["branch", "--show-current"])).trim();
+    if (!branch) throw new Error("No current branch. Paste a request URL.");
+    const name = (
+        await run(process, cwd, "git", ["for-each-ref", "--format=%(upstream:remotename)", "refs/heads/" + branch])
+    ).trim();
+    return [await remote(process, cwd, name || "origin"), branch];
+}
+async function metadata(process, cwd, repo, selector, branchLookup) {
+    const gh = repo.host === "github.com";
+    const args = gh
+        ? [
+              "pr",
+              "view",
+              "--json",
+              "url,title,author,headRepository,headRepositoryOwner,headRefName,headRefOid,baseRefName,baseRefOid",
+          ]
+        : ["mr", "view", "--output", "json"];
+    if (!branchLookup || !gh) args.push("-R", (gh ? "" : "https://") + repo.host + "/" + repo.path, "--", selector);
+    const r = JSON.parse(await run(process, cwd, gh ? "gh" : "glab", args, branchLookup));
+    const url = gh ? r.url : r.web_url;
+    const [target] = address(url);
+    if (target.host !== repo.host) throw new Error("Provider returned a request on another host.");
+    const head = gh ? r.headRefOid : r.diff_refs?.head_sha;
+    const base = gh ? r.baseRefOid : r.diff_refs?.base_sha;
+    if (!head || !base || !/^[\da-f]+$/i.test(head) || !/^[\da-f]+$/i.test(base))
+        throw new Error("The provider did not return review revisions. Refresh after the diff is prepared.");
+    return {
+        url,
+        title: r.title,
+        author: gh ? r.author?.login : r.author?.username,
+        source: gh
+            ? (r.headRepositoryOwner?.login || "?") + "/" + (r.headRepository?.name || "?")
+            : String(r.source_project_id),
+        target: target.path,
+        head,
+        base,
+        headBranch: gh ? r.headRefName : r.source_branch,
+        baseBranch: gh ? r.baseRefName : r.target_branch,
+        inventory: [],
+        unavailableFiles: 0,
+        patches: Object.create(null),
+    };
+}
+function field(path) {
+    if (!path.startsWith('"')) return path.split("\t")[0];
+    const quoted = /^"((?:\\.|[^"\\])*)"/.exec(path);
+    if (!quoted) throw new Error("Unterminated quoted Git path.");
+    const escapes = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\" };
+    return quoted[1].replace(/(?:\\[0-7]{3})+|\\./g, (value) => {
+        if (/^\\[0-7]/.test(value))
+            return decodeURIComponent(
+                value.replace(/\\([0-7]{3})/g, (_, n) => "%" + parseInt(n, 8).toString(16).padStart(2, "0")),
+            );
+        if (!(value[1] in escapes)) throw new Error("Invalid quoted Git path.");
+        return escapes[value[1]];
+    });
+}
+function coordinates(patch) {
+    const header = patch.split(/^@@ |^GIT binary patch/m)[0];
+    const from = /^(?:rename|copy) from (.+)$/m.exec(header);
+    const to = /^(?:rename|copy) to (.+)$/m.exec(header);
+    const old = /^--- (.+)$/m.exec(header),
+        dest = /^\+\+\+ (.+)$/m.exec(header);
+    let oldPath = from ? field(from[1]) : old && field(old[1]).replace(/^a\//, "");
+    let newPath = to ? field(to[1]) : dest && field(dest[1]).replace(/^b\//, "");
+    if (newPath === "/dev/null") newPath = null;
+    if (oldPath === "/dev/null") oldPath = null;
+    let path = newPath || oldPath;
+    if (!path) {
+        const pair = /^diff --git (.+)$/m.exec(header)?.[1] || "";
+        const quoted = /^"(?:\\.|[^"\\])*" (.+)$/.exec(pair);
+        const same = /^a\/(.+) b\/\1$/.exec(pair);
+        path = quoted ? field(quoted[1]).replace(/^b\//, "") : same?.[1];
+    }
+    if (!path) throw new Error("Could not read the file path in the Git diff.");
+    return { path, oldPath: oldPath || path, newPath: newPath || path };
+}
+async function load(process, cwd, url) {
+    const [repo, selector] = url ? address(url) : await current(process, cwd);
+    const r = await metadata(process, cwd, repo, selector, !url);
+    const [target, id] = address(r.url);
+    const gh = target.host === "github.com";
+    const raw = await run(
+        process,
+        cwd,
+        gh ? "gh" : "glab",
+        gh
+            ? ["pr", "diff", r.url, "--color=never"]
+            : ["mr", "diff", id, "--raw", "-R", "https://" + target.host + "/" + target.path],
+    );
+    const after = await metadata(process, cwd, target, id, false);
+    if (after.head !== r.head || after.base !== r.base)
+        throw new Error("The request changed while loading. Open it again to review the latest revision.");
+    if (raw && !raw.startsWith("diff --git ")) throw new Error("Provider returned an unrecognized patch.");
+    for (const patch of raw ? raw.split(/(?=^diff --git )/m) : []) {
+        let path;
+        try {
+            path = coordinates(patch).path;
+        } catch (err) {
+            if (!(err instanceof URIError)) throw err;
+            // A Git path may contain bytes the forge's JSON review coordinates cannot represent.
+            r.unavailableFiles++;
+            continue;
+        }
+        const start = patch.indexOf("\n@@ ");
+        const lines = start < 0 ? [] : patch.slice(start).split("\n");
+        const status = patch.includes("\nnew file mode ")
+            ? "added"
+            : patch.includes("\ndeleted file mode ")
+              ? "deleted"
+              : patch.includes("\nrename to ")
+                ? "renamed"
+                : "modified";
+        r.inventory.push({
+            path,
+            status,
+            added: lines.filter((l) => l.startsWith("+")).length,
+            removed: lines.filter((l) => l.startsWith("-")).length,
+        });
+        r.patches[path] = patch;
+    }
+    return r;
+}
+module.exports = { run, remote, address, load };

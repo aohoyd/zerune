@@ -156,6 +156,7 @@ panel.setSource = function (env, sid, mode) {
 
 // Shows `path` in session `sid`'s preview, and remembers it (`focusFile`).
 panel.focus = function (env, sid, path) {
+    if (env.request) { env.request.focus(path); return; }
     const entry = { file: path };
     const existing = env.source.Get(sid);
     if (existing && existing.mode != null) {
@@ -178,11 +179,13 @@ function sourceLabel(env, mode) {
 // 13 / 16 at 530 in select-v2's text-text-base and its 16 pt chevron, which lists the sources
 // this folder has; with one source, just its name (`ps-2 pe-1`).
 panel.title = function (env, view, sid, key) {
+    if (env.request) return env.request.title(view, key);
+    const choice = env.requestChoice?.(sid);
     const doc = panel.doc(env, sid);
     const sources = doc.Sources();
     // No source to name yet (`ReviewTitle`, `parts.tsx`: nothing until `canReview` and an option):
     // the session isn't listed, so its saved source can't be read.
-    if (sources.length === 0) {
+    if (sources.length === 0 && !choice) {
         return ui.row({ key: `${key}-held`, h: 24 }, []);
     }
     const current = doc.Source();
@@ -196,8 +199,8 @@ panel.title = function (env, view, sid, key) {
         shrink: true,
         minW: 0,
     });
-    if (sources.length <= 1) {
-        return ui.row({ key: `${key}-static`, h: 24, pl: 8, pr: 4, align: "center", shrink: true, minW: 0 }, [label]);
+    if (sources.length <= 1 && !choice) {
+        return ui.row({ key: `${key}-static`, h: 24, pl: 8, pr: 4, align: "center" }, [label]);
     }
     const chevron = ui.icon("select-chevron", { size: 16, color: "icon-weak", shrink: false });
     return ui.row(
@@ -223,7 +226,9 @@ panel.title = function (env, view, sid, key) {
                 for (const mode of sources) {
                     items.push({ id: mode, title: sourceLabel(env, mode), checked: mode === current });
                 }
+                if (choice) items.push({id:"request", title:choice.label});
                 const picked = await env.Menu.OpenAsync({ anchorKey: key, items, minWidth: 164 });
+                if (picked === "request" && choice) { choice.select(); return; }
                 if (picked != null && picked !== current) {
                     panel.setSource(env, sid, picked);
                 }
@@ -419,7 +424,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact) {
     if (totals.added + totals.removed > 0) {
         headerEnd.push(counts(totals.added, totals.removed));
     }
-    if (totals.files === 0) {
+    if (totals.files === 0 && !env.request) {
         headerEnd.push(ui.openInButton({ key: "review-open-in", path: "" }));
     }
     const headerItems = [titleNode];
@@ -484,6 +489,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact) {
             }
             const treeProps = {
                 tree: doc.Tree(),
+                allowed: env.request?.paths,
                 filter: query,
                 kinds: marks,
                 pt: 4,
@@ -593,8 +599,8 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
                 )
             );
             const segments = [];
-            if (active) {
-                segments.push(ui.openInButton({ key: "review-open-in", path: active, shrink: false }));
+            if (active && !env.request) {
+                segments.push(ui.openInButton({ key: "review-open-in", path: active }));
             }
             segments.push(
                 ui.segmented({
@@ -745,11 +751,13 @@ panel.wide = function (env, view, props) {
         main.push(failed(env, view, doc, doc.Error() || ""));
     } else if (status === "no-vcs") {
         main.push(noGit(env));
+    } else if (env.request?.message) {
+        main.push(ui.text(env.request.message,{pad:16,wrap:true,color:"text-weak"}));
     } else if (!hasRows) {
         main.push(emptyChanges(env));
     } else {
         const diffProps = {
-            diff: doc,
+            diff: env.request?.preview ?? doc,
             mode: env.style.Get().diffStyle,
             expand: env.expand.Get().expandMode === "expand",
             grow: 1,

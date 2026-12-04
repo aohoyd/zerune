@@ -208,7 +208,7 @@ impl App {
         if !removed_uids.is_empty() || on_removed {
             self.sync_history();
             self.nav.forget(|p| match &p.route {
-                crate::Route::Session { server, .. } => server == key,
+                crate::Route::Session { server, .. } | crate::Route::PullRequests { server, .. } => server == key,
                 crate::Route::Draft(id) => removed_drafts.iter().any(|d| d == id),
                 crate::Route::Home | crate::Route::Automations => false,
             });

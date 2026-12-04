@@ -52,6 +52,7 @@ module.exports = plugin.defineWindow((ctx) => {
         env.routedId = s != null ? s.id : null;
     });
 
+    const requests = require("./ext_requests").attach(ctx, panel, env);
     env.Diff.SetMode(env.style.Get().diffStyle);
 
     // Enter in the filter shows the first file that matches (`applyFileListKeyDown`).
@@ -84,7 +85,7 @@ module.exports = plugin.defineWindow((ctx) => {
         }
     }
 
-    ctx.AddPanel({
+    const reviewHandle = ctx.AddPanel({
         id: TAB,
         title: I18n.T("tab.title"),
         icon: "review",
@@ -101,13 +102,18 @@ module.exports = plugin.defineWindow((ctx) => {
         // Closed, it lists as "Review" rather than its count.
         closed: { title: I18n.T("tab.title"), icon: "review" },
         mobile: { title: I18n.T("mobile.title", { count: 0 }), order: 10, kind: "tab" },
+        onClose(props) { requests.release(props.sessionId); },
         render(view, props) {
+            const request = requests.render(view, props);
+            if (request) return request;
             if (props.placement === "mobile") {
                 return getPanel().mobile(env, view, props);
             }
             return getPanel().wide(env, view, props);
         },
     });
+
+    requests.bind(reviewHandle);
 
     ctx.AddCommand({
         id: "open",
@@ -172,6 +178,7 @@ module.exports = plugin.defineWindow((ctx) => {
                 throw new Error(`Invalid diff view '${args.view}'`);
             }
             const p = getPanel();
+            requests.selectLocal(sid);
             if (mode) {
                 p.setSource(env, sid, VIEWS[mode]);
             }

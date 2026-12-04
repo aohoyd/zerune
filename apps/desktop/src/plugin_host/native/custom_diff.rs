@@ -2,6 +2,7 @@
 //! rendered natively inside `ui.diffView` using `opencode_code_view::DiffViewer` and reaped on
 //! plugin reload or stop.
 
+
 use std::cell::RefCell;
 
 use opencode_kernel::Slot;
@@ -32,6 +33,7 @@ pub struct CustomDiffEntry {
     pub id: u64,
     pub diffs: DiffDocState,
     pub active_path: Option<String>,
+    pub collapsed: std::collections::HashSet<String>,
     pub stamp: u64,
     pub approx_bytes: usize,
     pub applied_props: Option<AppliedProps>,

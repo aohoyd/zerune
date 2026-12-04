@@ -128,7 +128,7 @@ fn prompt_target_stamp(s: &App) -> Option<u64> {
         crate::Route::Draft(id) => {
             (2u8, checkout.as_str(), id.as_str()).hash(&mut h);
         }
-        crate::Route::Home | crate::Route::Automations => return None,
+        crate::Route::Home | crate::Route::Automations | crate::Route::PullRequests { .. } => return None,
     }
     Some(h.finish())
 }

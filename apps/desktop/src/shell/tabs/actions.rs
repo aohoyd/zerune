@@ -752,7 +752,7 @@ impl App {
                 let root = crate::session_state::tab_root_of(self, server, id);
                 self.tabs.iter().find(|t| t.id.as_str() == &*root && !t.is_draft() && t.server == *server).map(Tab::uid_str)
             }
-            Route::Home | Route::Automations => None,
+            Route::Home | Route::Automations | Route::PullRequests { .. } => None,
         }
     }
 

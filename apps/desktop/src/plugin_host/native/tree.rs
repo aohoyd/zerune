@@ -26,6 +26,8 @@ use crate::palette::Pal;
 use crate::review::chrome;
 use crate::view::UI_SMALL;
 
+mod request_inventory;
+
 const ROW_H: f32 = chrome::ROW_H;
 const LIST_ROW_H: f32 = 28.0;
 const MONO_COUNT: rune::TextStyle = rune::TextStyle::new(11.0, 450.0).mono().lh(15.0).features("'tnum' 1");
@@ -420,6 +422,9 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
                 .and_then(|n| (n >= 1).then_some(n as u64))
                 .unwrap_or(0);
             cx::read(Dep::CustomDiff(cid));
+            if let Some(Data::List(paths)) = a.data("allowed") {
+                return Ok(request_inventory::view(app, &pal, a, cid, &owner, paths, &filter, selected, kinds));
+            }
             let paths = super::custom_diff::file_paths(app, &owner, cid);
             let shown = if filter.is_empty() {
                 paths

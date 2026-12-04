@@ -302,6 +302,7 @@ pub fn register_shell_commands(b: &mut KernelBuilder<App>) {
             .bind_id(Bind::Home.id())
             .hidden(),
     );
+    b.add_command(CommandEntry::<App>::from_key("pull-requests.open", opencode_i18n::key!("rune.pullRequests.title"), order::PULL_REQUESTS, crate::route::toggle_pull_requests).section("view"));
     // `titlebar.tsx:148-160`.
     b.add_command(
         CommandEntry::<App>::from_key("back", opencode_i18n::key!("common.goBack"), order::BACK, |s, tx| {

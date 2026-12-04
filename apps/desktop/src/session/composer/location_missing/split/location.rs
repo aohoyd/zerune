@@ -152,7 +152,7 @@ pub(crate) fn mount(s: &mut App) -> Option<Mounted> {
             .iter()
             .find(|t| t.is_draft() && t.id == *id)
             .map(|t| (sync::Kind::Draft, t.server.clone(), id.clone())),
-        Route::Home | Route::Automations => None,
+        Route::Home | Route::Automations | Route::PullRequests { .. } => None,
     };
     let active = s.checkout.active_untracked();
     let keep_old = st.card.as_ref().is_some_and(|(old, card)| {

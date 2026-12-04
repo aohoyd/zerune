@@ -151,7 +151,9 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
     let route = rune::Tracked::untracked(&s.route);
     let home_open = *route == Route::Home && *s.gestures.home_open && !settings_open;
     let auto_open = *route == Route::Automations && !settings_open;
+    let requests_open = matches!(route, Route::PullRequests { .. }) && !settings_open;
     let nav_ver = (
+        requests_open,
         (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
         opencode_i18n::locale().id(),
         crate::keymap::overrides::version(),
@@ -168,6 +170,8 @@ pub(super) fn titlebar(s: &App, p: &Pal, cx: &mut Cx<App>) -> Option<El> {
             .child(home_button(p, home_open))
             .child(search_button(p, s.search_label()))
             .child(automations_button(p, auto_open))
+            .child(nav_button(p, "pull-requests", t!("rune.pullRequests.title"), &ic::REVIEW, requests_open)
+                .help(t!("rune.pullRequests.title")).on_press(crate::route::toggle_pull_requests))
     });
     let pinned_bar = super::sidebar::pinned_area::horizontal(s, p);
     let (visible_indices, sections) = crate::shell::navigation::tabs::horizontal_strip_indices(s);

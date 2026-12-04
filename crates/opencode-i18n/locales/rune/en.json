@@ -453,6 +453,7 @@
   "rune.queue.restoreFailed": "Couldn't put it back in the queue",
   "rune.rename.auto": "Auto",
   "rune.queue.restoredToComposer": "The session finished, so it's back in the composer",
+  "rune.pullRequests.title": "Pull requests",
   "rune.review.noGit": "Not a Git repository",
   "rune.review.readFailed": "Couldn't read the changes",
   "rune.review.scope": "Change review scope",

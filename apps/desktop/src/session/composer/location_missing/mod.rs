@@ -266,7 +266,7 @@ fn folder(s: &App) -> Option<(sync::Kind, &str, &ServerKey, &str)> {
             (!directory.is_empty() && !opencode_kit::path::is_scratch(directory))
                 .then_some((sync::Kind::Draft, id.as_str(), &tab.server, directory))
         }
-        Route::Home | Route::Automations => None,
+        Route::Home | Route::Automations | Route::PullRequests { .. } => None,
     }
 }
 
@@ -336,7 +336,7 @@ fn off_page_server(s: &App) -> bool {
     match &*s.route {
         Route::Session { server, .. } => !same_peer_key(server, active),
         Route::Draft(id) => s.tabs.iter().find(|t| t.is_draft() && t.id == *id).is_some_and(|t| !same_peer_key(&t.server, active)),
-        Route::Home | Route::Automations => false,
+        Route::Home | Route::Automations | Route::PullRequests { .. } => false,
     }
 }
 

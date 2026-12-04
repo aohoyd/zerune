@@ -176,6 +176,8 @@ string_enum! {
         SessionPanelNew = "session.panel.new",
         /// Below the launchers of the side panel's New tab view, before Recently closed.
         SessionPanelNewList = "session.panel.new.list",
+        /// Body of the Pull requests page for the active server.
+        PullRequestsMain = "pull-requests.main",
         /// Rendered in the Home view above the session list. Receives `{ server?, directory? }`.
         HomeMain = "home.main",
         /// Rendered directly below the new-session (draft) composer. Receives `{ server?, directory? }`.

@@ -144,7 +144,7 @@ fn current_mounted(s: &App) -> Option<MountedRef<'_>> {
                 .map_or_else(|| s.checkout.active_untracked(), |t| &t.server);
             (server, id.as_str(), 2 | u8::from(cfg!(target_arch = "wasm32") && narrow))
         }
-        Route::Home | Route::Automations => return None,
+        Route::Home | Route::Automations | Route::PullRequests { .. } => return None,
     };
     let debug = if *Tracked::untracked(&s.diag.debug) { 4 } else { 0 };
     Some(MountedRef { server, id, kind: base | debug })

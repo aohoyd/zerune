@@ -506,7 +506,7 @@ pub(crate) mod lazy {
         let _paused = rune::tracked::Paused::new();
         let go_shown = match &*s.route {
             crate::Route::Session { id, .. } => crate::go_limit::shown_for(s, id),
-            crate::Route::Draft(_) | crate::Route::Home | crate::Route::Automations => false,
+            crate::Route::Draft(_) | crate::Route::Home | crate::Route::Automations | crate::Route::PullRequests { .. } => false,
         };
         let free_shown = s.kernel.slots.try_untracked(&crate::free_limit::FREE_LIMIT).is_some()
             && crate::free_limit::shown(s);

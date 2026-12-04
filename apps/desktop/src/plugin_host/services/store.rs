@@ -525,14 +525,22 @@ fn session_scope(app: &crate::App, session: &str) -> (String, bool) {
     if session.is_empty() {
         return (String::new(), true);
     }
-    let tab = app.tabs.iter().find(|t| t.id == session && !t.is_draft());
-    let server =
-        tab.map_or_else(|| crate::servers::runtime::active(app).clone(), |t| t.server.clone());
-    let directory = app
-        .session(session)
-        .filter(|_| server == *crate::servers::runtime::active(app))
-        .map(|s| s.directory.clone())
-        .or_else(|| tab.map(|t| t.directory.clone()))
+    let active = crate::servers::runtime::active(app);
+    let listed = app.session(session);
+    let owner = match &*app.route {
+        crate::Route::Session { id, server } if id == session => Some(server),
+        _ => listed.map(|_| active),
+    };
+    let mut tabs = app.tabs.iter().filter(|t| t.id == session && !t.is_draft());
+    let tab = match owner {
+        Some(server) => tabs.find(|t| t.server == *server),
+        None => tabs.min_by_key(|t| t.server != *active),
+    };
+    let server = owner.or_else(|| tab.map(|t| &t.server)).unwrap_or(active);
+    let directory = listed
+        .filter(|_| server == active)
+        .map(|s| s.directory.as_str())
+        .or_else(|| tab.map(|t| t.directory.as_str()))
         .unwrap_or_default();
     (
         session_state_key(
@@ -623,6 +631,9 @@ fn is_contract_vm_live(vm_id: u64) -> bool {
     cx::with_app(|app| is_contract_vm_live_in(Some(app), vm_id))
         .unwrap_or_else(|| is_contract_vm_live_in(None, vm_id))
 }
+mod request_contract;
+pub use request_contract::withdraw_window;
+pub use request_contract::withdraw_window_vm;
 
 fn invoke_contract_in_vm(vm_id: u64, f: &JsFn, args: &[Data]) -> Result<Data, String> {
     let in_window = cx::with_app(|app| {
@@ -658,7 +669,7 @@ fn contracts(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     opencode_plugin_runtime::contracts::build(
         ctx,
         obj,
-        vmx.half.id.clone(),
+        request_contract::owner_for(vmx)?,
         vmx.half.kind,
         scope,
         move || v_vm.vm.get(),
@@ -695,7 +706,8 @@ fn contracts(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
             v_prov.half.require_builtin_tier("Contracts.Provide")?;
         }
         let target = base_provide.val(ctx);
-        call_fn_val(ctx, target, args.this(), &[arg_val(args, 0), arg_val(args, 1)])
+        let key = ctx.new_str(&request_contract::key(id)?);
+        call_fn_val(ctx, target, args.this(), &[key, arg_val(args, 1)])
     });
 
     let base_use = pin_base(ctx, obj, contracts_binding::KEY_USE, "Contracts.Use missing")?;
@@ -712,7 +724,8 @@ fn contracts(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
             v_use.half.require_builtin_tier("Contracts.Use")?;
         }
         let target = base_use.val(ctx);
-        call_fn_val(ctx, target, args.this(), &[arg_val(args, 0)])
+        let key = ctx.new_str(&request_contract::key(id)?);
+        call_fn_val(ctx, target, args.this(), &[key])
     });
 
     let base_summary = pin_base(ctx, obj, contracts_binding::KEY_SUMMARY, "Contracts.Summary missing")?;

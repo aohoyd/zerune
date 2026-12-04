@@ -1,28 +1,23 @@
 //! Window state (`App`), launch-mode helpers, fixture/live bootstrapping, keyboard shortcuts, and
 //! idle memory eviction (`App::rest`).
 
-use std::collections::{HashMap, HashSet};
-use std::sync::mpsc::{Receiver, Sender};
+use std::{collections::{HashMap, HashSet}, sync::mpsc::{Receiver, Sender}};
 
 use opencode_kernel::Slot;
 use opencode_kit::client::{DEFAULT_SERVER, Request, Server, Write};
 use opencode_kit::model::{Inbox, Message, Pending, Project, SessionInfo, Transcript};
 use opencode_kit::servers::ServerKey;
 use rune::{KeyEvent, TextEdit, Tracked, Tx, Waker};
-use serde_json::Value;
 
-use crate::pickers::PickerHost as _;
 use crate::shell::app_state::{
     AppearanceState, ComposerExt, DiagState, FixtureRun, PlatformServices, QueueState,
     ShellGestures, TimelineFx, WorkspacePanes,
 };
-use crate::tabs::Tab;
 use crate::{
-    Route, appearance, context_window, demo, dirs, events,
-    history, inbox_model, jobs, knobs, launch, layout_state, model_prefs, plugin_host, popup,
-    projects, recent_page, restore, send_failed, servers, session_catalog, session_pages,
-    session_status, settings, shortcuts, start_location, status_toast, stop, switcher, tabs,
-    telemetry, turn_diffs, view, wall_ms, windows,
+    Route, pickers::PickerHost as _, tabs::Tab, appearance, context_window, demo, dirs, events, history, inbox_model, jobs, knobs, launch,
+    layout_state, model_prefs, plugin_host, popup, projects, recent_page, restore, send_failed, servers,
+    session_catalog, session_pages, session_status, settings, shortcuts, start_location, status_toast,
+    stop, switcher, tabs, telemetry, turn_diffs, view, wall_ms, windows,
 };
 
 // A static, not a const: a const's bytes are copied into every codegen unit that names it.
@@ -347,10 +342,12 @@ impl App {
     pub(crate) fn new_window(window: windows::Window) -> App {
         rune::marks::mark("state.load");
         let mut app = telemetry::startup("launch.load", || Self::load(window));
+        if app.persists() {
+            knobs::restore(&mut app);
+        }
         app.finish_bootstrap(true);
         app
     }
-
     #[cfg(any(not(target_arch = "wasm32"), feature = "web-preview"))]
     pub(crate) fn load_fixture(&mut self, src: &str) {
         #[cfg(bundle_assets)]
@@ -368,11 +365,8 @@ impl App {
         *self.now_ms = *self.fixture_run.base_ms;
         *self.projects = opencode_kit::model::parse_projects(&v["projects"]);
         *self.sessions = opencode_kit::model::parse_sessions(&v["sessions"]);
-        if let Some(map) = v["messages"].as_object() {
-            for (id, list) in map {
-                let msgs = opencode_kit::model::parse_messages(&serde_json::json!({ "data": list }));
-                self.transcripts.insert(id.clone(), Transcript { session: id.clone(), messages: msgs });
-            }
+        for (id, messages) in transcripts {
+            self.transcripts.insert(id.clone(), Transcript::new(id, messages));
         }
         fn str_list(arr: &serde_json::Value) -> impl Iterator<Item = String> + '_ {
             arr.as_array().into_iter().flatten().filter_map(|x| x.as_str().map(str::to_owned))
@@ -486,7 +480,7 @@ impl App {
                 let on_sidecar = match &*self.route {
                     Route::Session { server, .. } => server.is_sidecar(),
                     Route::Draft(id) => self.tabs.iter().any(|t| t.is_draft() && t.id == *id && t.server.is_sidecar()),
-                    Route::Home | Route::Automations => false,
+                    Route::Home | Route::Automations | Route::PullRequests { .. } => false,
                 };
                 if on_sidecar {
                     *self.route = Route::Home;
@@ -691,13 +685,14 @@ impl App {
             _ => false,
         }
     }
-
     /// Whether session `id` itself is busy: running on the server, waiting on steered
     /// prompts or pending compaction in its inbox, starting a fresh session, or — before
     /// `/api/session/active` has synced on a cold open/reconnect (or in fixture mode) — holding
     /// an unsettled turn in its transcript.
     pub fn session_busy(&self, id: &str) -> bool {
         if self.stops.pending(id) { return false; }
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::owns(self, id) { return self.running.contains(id); }
         if self.running.contains(id) || self.inbox_busy(id) || self.queue.starts.has(id) { return true; }
         if self.stops.confirmed(id) { return false; }
         if self.active_unsynced() {
@@ -705,14 +700,12 @@ impl App {
         }
         self.prompt_in_flight(id)
     }
-
     /// Keep optimistic busy for a freshly submitted prompt before `session.execution.started`
     /// arrives, while never treating an idle server session's uncompleted assistant turn as busy.
     fn prompt_in_flight(&self, id: &str) -> bool {
         matches!(self.last_settled_for(id), Some(Message::User { id, .. })
             if matches!(self.unsent.state(id), Some(send_failed::State::Sending | send_failed::State::Accepted)))
     }
-
     /// Whether `id` is about to run though the server hasn't said so yet: a new session still
     /// being created, or a prompt sent that hasn't started. Lists count it as running from Send
     /// instead of showing it idle until `session.execution.started` lands.
@@ -778,7 +771,7 @@ impl App {
             match &*self.route {
                 Route::Session { id, .. } => self.session(id).map(|s| start_location::Here::Page(self.session_draft_dir(s))),
                 Route::Draft(_) => Some(start_location::Here::Page(self.draft_dir().to_owned())),
-                Route::Home | Route::Automations => None,
+                Route::Home | Route::Automations | Route::PullRequests { .. } => None,
             }
         };
         let here = here.filter(|h| !opencode_kit::path::is_scratch(h.as_str()));
@@ -786,7 +779,11 @@ impl App {
             return self.start_scratch(start_location::Scratch::New, tx);
         }
         let dir = start_location::resolve_for_new_session(self, here, home);
-        if home && dir.is_none() { return; }
+        if home && dir.is_none() {
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::session::agents::choose_folder(self, tx);
+            return;
+        }
         self.close_settings();
         self.close_picker(false);
         self.close_project_switcher(false);

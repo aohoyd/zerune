@@ -44,6 +44,11 @@ pub(crate) fn current_route_info(app: &crate::App) -> spec::RouteInfo {
             directory: app.home_selected().map(|p| p.directory.clone()),
             settings_page: None,
         },
+        crate::Route::PullRequests { .. } => spec::RouteInfo {
+            kind: "pull-requests".to_owned(),
+            server: Some(crate::servers::runtime::active(app).as_str().to_owned()),
+            session_id: None, directory: None, settings_page: None,
+        },
         crate::Route::Automations => spec::RouteInfo {
             kind: "automations".to_owned(),
             server: Some(crate::servers::runtime::active(app).as_str().to_owned()),

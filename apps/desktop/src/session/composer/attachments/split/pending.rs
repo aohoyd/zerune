@@ -324,7 +324,7 @@ pub(super) fn composer_visible(s: &App, tracked: bool) -> bool {
                         && s.displayed_session(id) == Some(id.as_str())
                 }
                 Route::Draft(_) => true,
-                Route::Home | Route::Automations => false,
+                Route::Home | Route::Automations | Route::PullRequests { .. } => false,
             }
     };
     if tracked { check() } else { let _paused = rune::tracked::Paused::new(); check() }

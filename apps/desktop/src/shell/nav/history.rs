@@ -65,6 +65,7 @@ impl History {
                     }
                 }
                 Route::Draft(id) => total = total.saturating_add(id.capacity()),
+                Route::PullRequests { directory, .. } => total = total.saturating_add(directory.capacity()),
                 Route::Home | Route::Automations => {}
             }
         }
