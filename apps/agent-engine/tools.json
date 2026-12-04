@@ -145,5 +145,69 @@
         "path"
       ]
     }
+  },
+  {
+    "name": "add_review_comment",
+    "description": "Leave a local finding in the review snapshot supplied with this prompt.",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "review",
+        "severity",
+        "body",
+        "placement"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "review": {
+          "type": "string"
+        },
+        "severity": {
+          "type": "string",
+          "enum": [
+            "info",
+            "warning",
+            "critical"
+          ]
+        },
+        "body": {
+          "type": "string"
+        },
+        "placement": {
+          "type": "object",
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "type": "string",
+              "enum": [
+                "general",
+                "inline"
+              ]
+            },
+            "path": {
+              "type": "string"
+            },
+            "side": {
+              "type": "string",
+              "enum": [
+                "old",
+                "new"
+              ]
+            },
+            "startLine": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "endLine": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    }
   }
 ]

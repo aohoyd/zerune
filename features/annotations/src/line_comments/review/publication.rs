@@ -1,0 +1,67 @@
+//! An interruption after submission requires a remote lookup before another write.
+use super::Store;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Publication {
+    #[default]
+    Local,
+    Preview {
+        body: String,
+    },
+    Submitting {
+        body: String,
+        inline: bool,
+    },
+    Uncertain {
+        body: String,
+        inline: bool,
+    },
+    Posted {
+        url: String,
+    },
+}
+
+#[derive(Clone)]
+pub enum Event {
+    Preview(String),
+    Submit { body: String, inline: bool },
+    Uncertain,
+    Confirm(String),
+}
+
+impl Publication {
+    pub fn next(&self, event: Event) -> Option<Self> {
+        match (self, event) {
+            (
+                Self::Local
+                | Self::Preview { .. }
+                | Self::Submitting { .. }
+                | Self::Uncertain { .. },
+                Event::Preview(body),
+            ) if !body.trim().is_empty() => Some(Self::Preview { body }),
+            (Self::Preview { .. }, Event::Submit { body, inline }) if !body.trim().is_empty() => {
+                Some(Self::Submitting { body, inline })
+            }
+            (Self::Submitting { body, inline }, Event::Uncertain) => Some(Self::Uncertain {
+                body: body.clone(),
+                inline: *inline,
+            }),
+            (
+                Self::Local
+                | Self::Preview { .. }
+                | Self::Submitting { .. }
+                | Self::Uncertain { .. },
+                Event::Confirm(url),
+            ) => Some(Self::Posted { url }),
+            _ => None,
+        }
+    }
+}
+
+impl Store {
+    pub fn publish(&mut self, id: &str, event: Event) {
+        self.change(id.to_owned(), super::sync::Edit::Publish(event));
+    }
+}

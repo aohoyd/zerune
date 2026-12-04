@@ -1,0 +1,368 @@
+//! PR/MR comments are owned by the session and checked against its selected diff snapshot.
+use opencode_plugin_runtime::js::{Completer, DirectArgs, HostCtx, JsError, JsResult, Val, async_method, arg_str, arg_opt_str, arg_opt_decode, arg_decode, json_to_val};
+use rune::Tx;
+use serde_json::json;
+use std::rc::Rc;
+
+use super::super::{method, with_app};
+use crate::line_comments::{
+    LINE_COMMENTS,
+    review::{
+        self,
+        context::Context,
+    },
+};
+use crate::plugin_host::{
+    cx::{self, Dep, Request},
+    vm::Vmx,
+};
+use crate::{App, Route};
+
+mod publication;
+mod binding;
+
+pub enum Change {
+    Publish { id: String, event: review::publication::Event },
+    Select {
+        key: String,
+        context: Option<Context>,
+    },
+    Insert(review::Comment),
+    InsertAndConfirm(review::Comment, Completer),
+    Action {
+        id: String,
+        action: Action,
+    },
+}
+
+pub enum Action {
+    Pin,
+    Unpin,
+    Edit(String),
+    Remove,
+    Send,
+}
+
+fn server(app: &App) -> String {
+    crate::servers::runtime::active(app)
+        .scope()
+        .as_str()
+        .to_owned()
+}
+
+fn key(app: &App, sid: &str) -> String {
+    binding::key(&server(app), sid)
+}
+
+pub fn select(app: &mut App, sid: &str, context: Context) {
+    binding::set(&key(app, sid), Some(context));
+}
+
+pub fn forget_draft(server: &str, draft: &str) {
+    binding::set(&binding::key(server, draft), None);
+}
+
+pub fn promote(app: &mut App, from: &str, to: &str) {
+    binding::move_to(key(app, from), key(app, to));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn has_binding(app: &App, sid: &str) -> bool {
+    binding::exists(&key(app, sid))
+}
+
+pub(crate) fn waiting_selection(app: &App) -> Option<std::sync::Weak<()>> {
+    if !app.persists() || crate::line_comments::saved::loaded(app.kernel.slots.get(&LINE_COMMENTS)) {
+        return None;
+    }
+    let sid = match &*app.route {
+        Route::Session { id, .. } | Route::Draft(id) => id,
+        _ => return None,
+    };
+    let key = key(app, sid);
+    binding::pending(&key).then(|| binding::wait_for(key))
+}
+
+pub fn prompt(app: &App) -> Option<String> {
+    let sid = match &*app.route {
+        Route::Session { id, .. } | Route::Draft(id) => id,
+        _ => return None,
+    };
+    let ctx = binding::get(&key(app, sid))?;
+    Some(format!(
+        "Review snapshot: {}\nFor review findings, call add_review_comment with this review reference. Use info for observations, warning for concrete issues, and critical for severe issues. Use general placement for cross-file findings.",
+        ctx.reference()
+    ))
+}
+
+pub fn apply(app: &mut App, change: Change, tx: &mut Tx) {
+    match change {
+        Change::Publish { id, event } => app.kernel.slots.get_mut(&LINE_COMMENTS).reviews.publish(&id, event),
+        Change::Select { key, context } => binding::set(&key, context),
+        Change::Insert(c) => app
+            .kernel
+            .slots
+            .get_mut(&LINE_COMMENTS)
+            .reviews
+            .insert_record(c),
+        Change::InsertAndConfirm(c, done) => {
+            let id = c.id.clone();
+            app.kernel.slots.get_mut(&LINE_COMMENTS).reviews.insert_record(c);
+            let key = id.clone();
+            confirm_saved(app, &key, Box::new(move |result| match result {
+                Ok(()) => done.complete(id),
+                Err(error) => done.reject(format!("Could not save review comment: {error}")),
+            }));
+        }
+        Change::Action { id, action } => {
+            let store = &mut app.kernel.slots.get_mut(&LINE_COMMENTS).reviews;
+            match action {
+                Action::Pin => {
+                    store.step(&id, review::Event::Pin);
+                }
+                Action::Unpin => {
+                    store.step(&id, review::Event::Unpin);
+                }
+                Action::Edit(body) => {
+                    store.edit(&id, body);
+                }
+                Action::Remove => {
+                    store.remove(&id);
+                }
+                Action::Send => {
+                    if !app.send_review_comment(&id, tx) {
+                        crate::status_toast::fail(
+                            app,
+                            opencode_i18n::t!("rune.review.sendFailed"),
+                            opencode_i18n::t!("rune.review.sendRetry"),
+                        );
+                    }
+                }
+            }
+        }
+    }
+    tx.instant();
+}
+
+#[derive(serde::Deserialize)]
+#[serde(
+    tag = "kind",
+    rename_all = "lowercase",
+    rename_all_fields = "camelCase",
+    deny_unknown_fields
+)]
+pub(crate) enum InputPlacement {
+    General,
+    Inline {
+        path: String,
+        other_path: Option<String>,
+        side: review::Side,
+        start_line: u32,
+        end_line: Option<u32>,
+    },
+}
+
+pub(crate) fn make_comment(
+    app: &App,
+    id: String,
+    sid: &str,
+    reference: &str,
+    body: String,
+    author: review::Author,
+    placement: InputPlacement,
+) -> Result<review::Comment, &'static str> {
+    if body.trim().is_empty() {
+        return Err("Review comment body is empty");
+    }
+    let ctx = binding::get(&key(app, sid))
+        .filter(|c| c.reference() == reference)
+        .ok_or("Review snapshot is stale. Open the request and start a fresh review.")?;
+    let placement = match placement {
+        InputPlacement::General => review::Placement::General,
+        InputPlacement::Inline {
+            path,
+            other_path,
+            side,
+            start_line,
+            end_line,
+        } => ctx
+            .anchor(&path, other_path.as_deref(), side, start_line, end_line.unwrap_or(start_line))
+            .ok_or("Path and line range must identify a single file and hunk on the selected diff side")?,
+    };
+    Ok(review::Comment {
+        id,
+        created_at: *app.now_ms,
+        body,
+        author,
+        placement,
+        visibility: review::Visibility::Visible,
+        publication: review::Publication::Local,
+        snapshot: ctx.snapshot(server(app), sid.into()),
+    })
+}
+
+/// FIFO storage operations put the insert on disk before either harness receives its ID.
+pub(crate) fn confirm_saved(app: &mut App, id: &str, done: opencode_storage::Done) {
+    use crate::line_comments::saved::{NAMESPACE, REVIEW_PREFIX};
+    crate::line_comments::poll_saved(app);
+    let key = format!("{REVIEW_PREFIX}{id}");
+    crate::storage::with_storage(move |storage| storage.state().confirm_present(NAMESPACE, &key, done));
+}
+
+fn read_comment(ctx: &HostCtx<'_>, args: DirectArgs<'_>) -> JsResult<review::Comment> {
+    let sid = arg_str(ctx, args, 0)?;
+    let reference = arg_str(ctx, args, 1)?;
+    let body = arg_str(ctx, args, 2)?;
+    let input = arg_decode(ctx, args, 3, "ReviewPlacementInput")?;
+    let level = arg_opt_str(ctx, args, 4)?;
+    let invalid = JsError::runtime;
+    #[cfg(not(target_arch = "wasm32"))]
+    let tool = crate::plugin_host::commands::current_tool_scope(ctx).0;
+    #[cfg(target_arch = "wasm32")]
+    let tool: Option<Option<String>> = None;
+    with_app("Comments:ReviewAdd", |app| {
+        let author = match tool {
+            Some(Some(caller)) if caller == sid => {
+                let severity = match level.as_deref() {
+                    Some("info") => review::Severity::Info,
+                    Some("warning") => review::Severity::Warning,
+                    Some("critical") => review::Severity::Critical,
+                    _ => return Err(invalid("Expected info, warning or critical")),
+                };
+                let label = app
+                    .session(&sid)
+                    .map(|s| s.agent.as_str())
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or("Agent")
+                    .to_owned();
+                review::Author::Agent { severity, label }
+            }
+            None if app.active_session_id() == Some(&sid) && level.is_none() => {
+                review::Author::User
+            }
+            _ => return Err(invalid("Review belongs to another session")),
+        };
+        let id = opencode_kit::browser_rpc::uuid_v4();
+        make_comment(app, id, &sid, &reference, body, author, input).map_err(invalid)
+    })
+}
+
+pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
+    publication::build(ctx, vmx, obj);
+    let plugin = vmx.half.id.clone();
+    method(
+        ctx,
+        obj,
+        "ReviewSelect",
+        move |ctx, args| {
+            let sid = arg_str(ctx, args, 0)?;
+            let context = arg_opt_decode(ctx, args, 1, "ReviewSnapshotSpec")?;
+            with_app("Comments:ReviewSelect", |app| {
+                if app.active_session_id() != Some(&sid) {
+                    return Ok(Val::UNDEFINED);
+                }
+                cx::ask(
+                    &plugin,
+                    Request::ReviewChange(Box::new(Change::Select {
+                        key: key(app, &sid),
+                        context,
+                    })),
+                );
+                Ok(Val::UNDEFINED)
+            })
+        },
+    );
+    method(ctx, obj, "ReviewContext", |ctx, args| {
+        let sid = arg_str(ctx, args, 0)?;
+        with_app("Comments:ReviewContext", |app| {
+            cx::read(Dep::Comments(sid.clone()));
+            let Some(c) = binding::get(&key(app, &sid))
+            else {
+                return Ok(Val::NULL);
+            };
+            Ok(json_to_val(
+                ctx,
+                &json!({"url":c.url,"head":c.head,"base":c.base,"reference":c.reference()}),
+            ))
+        })
+    });
+    method(ctx, obj, "ReviewList", |ctx, args| {
+        let sid = arg_str(ctx, args, 0)?;
+        let url = arg_str(ctx, args, 1)?;
+        with_app("Comments:ReviewList", |app| {
+            cx::read(Dep::Comments(sid.clone()));
+            let owner = review::ReviewKey {
+                server: server(app),
+                session: sid,
+                url,
+            };
+            Ok(json_to_val(
+                ctx,
+                &json!(
+                    app.kernel
+                        .slots
+                        .get(&LINE_COMMENTS)
+                        .reviews
+                        .for_review(&owner)
+                ),
+            ))
+        })
+    });
+    let plugin = vmx.half.id.clone();
+    method(ctx, obj, "ReviewAdd", move |ctx, args| {
+        let c = read_comment(ctx, args)?;
+        let id = ctx.new_str(&c.id);
+        cx::ask(&plugin, Request::ReviewChange(Box::new(Change::Insert(c))));
+        Ok(id)
+    });
+    let plugin = vmx.half.id.clone();
+    async_method(ctx, obj, "ReviewAddAsync", move |ctx, args, done| {
+        with_app("Comments.ReviewAddAsync", |app| {
+            if !app.persists() || !crate::line_comments::saved::loaded(app.kernel.slots.get(&LINE_COMMENTS)) {
+                return Err(JsError::runtime("Review storage is not ready"));
+            }
+            Ok(())
+        })?;
+        let c = read_comment(ctx, args)?;
+        cx::ask(&plugin, Request::ReviewChange(Box::new(Change::InsertAndConfirm(c, done))));
+        Ok(())
+    })?;
+    let plugin = vmx.half.id.clone();
+    method(
+        ctx,
+        obj,
+        "ReviewAction",
+        move |ctx, args| {
+            let id = arg_str(ctx, args, 0)?;
+            let action = arg_str(ctx, args, 1)?;
+            let text = arg_opt_str(ctx, args, 2)?;
+            with_app("Comments:ReviewAction", |app| {
+                let Some(c) = app.kernel.slots.get(&LINE_COMMENTS).reviews.get(&id) else {
+                    return Ok(Val::bool(false));
+                };
+                if app.active_session_id() != Some(&c.snapshot.review.session)
+                    || server(app) != c.snapshot.review.server
+                {
+                    return Ok(Val::bool(false));
+                }
+                let action = match action.as_str() {
+                    "pin" => Action::Pin,
+                    "unpin" => Action::Unpin,
+                    "remove" => Action::Remove,
+                    "send" => Action::Send,
+                    "edit" => match text.filter(|t| !t.trim().is_empty()) {
+                        Some(t) => Action::Edit(t),
+                        None => return Ok(Val::bool(false)),
+                    },
+                    _ => return Ok(Val::bool(false)),
+                };
+                cx::ask(
+                    &plugin,
+                    Request::ReviewChange(Box::new(Change::Action { id, action })),
+                );
+                Ok(Val::bool(true))
+            })
+        },
+    );
+    Ok(())
+}

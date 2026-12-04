@@ -481,6 +481,7 @@ impl Backend {
 /// A command with no database behind it: callbacks still run, so a caller waiting on one never hangs.
 fn answer_offline(cmd: Cmd) {
     match cmd {
+        Cmd::ConfirmState { done, .. } => done(Err(crate::StorageError("Storage is in memory".into()))),
         Cmd::PluginRecord { done: Some(done), .. } => done(Ok(())),
         Cmd::Outbox { op, done } => crate::outbox::offline(op, done),
         Cmd::LoadState { done: Some(done), .. } | Cmd::LoadDocs { done: Some(done), .. } | Cmd::LoadOutbox { done: Some(done) } => done(),

@@ -44,10 +44,11 @@ impl Seed {
     /// `tabs` (with their drafts) moving out of `s` into the new window, `route` showing, in
     /// `s`'s session data.
     pub fn from(s: &App, tabs: Vec<Tab>, route: Route) -> Seed {
+        let keys: Vec<String> = tabs.iter().map(|t| t.key().composer_key()).collect();
         Seed {
-            drafts: tabs.iter().filter_map(|t| Some((t.id.clone(), s.draft_text(&t.id)?))).collect(),
-            parked: tabs.iter().filter_map(|t| Some((t.id.clone(), s.draft_parked(&t.id)?))).collect(),
-            shell: tabs.iter().filter(|t| s.draft_mode(&t.id) == Mode::Shell).map(|t| t.id.clone()).collect(),
+            drafts: keys.iter().filter_map(|k| Some((k.clone(), s.draft_text(k)?))).collect(),
+            parked: keys.iter().filter_map(|k| Some((k.clone(), s.draft_parked(k)?))).collect(),
+            shell: keys.into_iter().filter(|k| s.draft_mode(k) == Mode::Shell).collect(),
             tabs,
             route,
             default_dir: (*s.default_dir).clone(),

@@ -10,7 +10,7 @@ use opencode_kit::model::{Attachment, CommentOrigin, FileComment, PromptComment}
 use opencode_runtime::ContextFile;
 use serde_json::{Value, json};
 
-use crate::{App, Route, Source};
+use crate::{App, Source};
 
 #[derive(Clone, Default)]
 pub(super) struct Draft {
@@ -73,7 +73,17 @@ impl Draft {
     }
 
     pub fn accepted(self, s: &mut App, scope: &str) {
-        let active = matches!(&*s.route, Route::Draft(id) | Route::Session {id, ..} if id == scope);
+        let server = crate::servers::runtime::active(s).scope();
+        crate::line_comments::accept_review_comments(
+            &mut s.kernel.slots.get_mut(&crate::line_comments::LINE_COMMENTS),
+            server.as_str(), scope, &self.comments,
+        );
+        let key = if super::managed(scope) {
+            opencode_kit::servers::TabKey::session(opencode_kit::servers::ServerKey::sidecar(), scope).composer_key()
+        } else {
+            scope.to_owned()
+        };
+        let active = s.composer_holds(&key);
         if active {
             if !self.entry.text.is_empty()
                 && crate::prompt_history::Entry::of(&s.composer) == self.entry
@@ -101,8 +111,8 @@ impl Draft {
             crate::plugin_host::services::composer_state::on_composer_edit(s);
         } else {
             let r = s.kernel.slots.get(&crate::restore::RESTORE);
-            let mut parked = r.parked.get(scope).cloned().unwrap_or_default();
-            let mut text = r.drafts.get(scope).cloned().unwrap_or_default();
+            let mut parked = r.parked.get(&key).cloned().unwrap_or_default();
+            let mut text = r.drafts.get(&key).cloned().unwrap_or_default();
             if text == self.entry.text && parked.pills == self.entry.pills {
                 text.clear();
                 parked.pills.clear();
@@ -118,7 +128,7 @@ impl Draft {
                 .filter_map(|c| c.file()?.id.clone())
                 .collect();
             parked.quotes.retain(|v| !self.comments.contains(v));
-            s.park_draft(scope.to_owned(), text, parked);
+            s.park_draft(key, text, parked);
             for id in ids {
                 s.remove_line_comment(scope, &id);
             }
@@ -132,6 +142,7 @@ pub(super) struct Payload {
     server: Option<Server>,
     mentions: Vec<PathAttachment>,
     comment_sources: Vec<Option<String>>,
+    review: Option<String>,
 }
 
 impl Payload {
@@ -172,17 +183,18 @@ impl Payload {
             directory,
             server,
             mentions,
+            review: crate::plugin_host::services::comments::reviews::prompt(s),
             comment_sources,
         }
     }
 
     pub fn prepare(self, cmd: &mut Value, data: &Path) -> Result<(), String> {
-        if !self.draft.has_extras() && self.mentions.is_empty() {
+        if !self.draft.has_extras() && self.mentions.is_empty() && self.review.is_none() {
             return Ok(());
         }
         let mut paths = self.draft.paths;
         paths.extend(self.mentions);
-        let mut context = Vec::new();
+        let mut context: Vec<_> = self.review.into_iter().collect();
         let mut images = Vec::new();
         for r in &mut paths {
             r.path = opencode_kit::path::absolute(&self.directory, &r.path);

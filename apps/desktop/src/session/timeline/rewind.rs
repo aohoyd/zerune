@@ -271,7 +271,8 @@ impl App {
                 caret: stash.caret, files: stash.files, dehydrated, paths: stash.paths, context, quotes: stash.quotes,
             };
         }
-        if self.composer_holds(session) {
+        let key = opencode_kit::servers::TabKey::session(crate::servers::runtime::active(self).clone(), session).composer_key();
+        if self.composer_holds(&key) {
             let dehydrated = self.kernel.slots.get(&crate::restore::RESTORE).draft_stub_files(session);
             return SavedDraft {
                 entry: Entry::of(&self.composer),

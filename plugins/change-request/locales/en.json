@@ -1,0 +1,12 @@
+{
+  "publish.general": "General discussion",
+  "publish.old": "Old side",
+  "publish.new": "New side",
+  "publish.preview": "Publish review comment",
+  "publish.post": "Post comment",
+  "publish.stale": "Inline location has changed",
+  "publish.staleBody": "The original line is unavailable on the current diff. Post the edited comment to the general discussion?",
+  "publish.asGeneral": "Post to general discussion",
+  "publish.published": "Comment published",
+  "publish.failed": "Could not publish review comment"
+}

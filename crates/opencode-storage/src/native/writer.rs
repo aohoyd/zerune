@@ -349,6 +349,11 @@ impl Writer {
                 opencode_kit::model::release_tls_zstd_contexts();
             }
             Cmd::State { name, key, value, seq } => self.state_event(WriteBehindEvent::Set { key: (name, key), value: (value, seq) }),
+            Cmd::ConfirmState { name, key, done } => {
+                self.commit_buffered();
+                let result = self.conn.query_row("SELECT 1 FROM state WHERE name = ?1 AND key = ?2", (name, key), |_| Ok(()));
+                done(result.map_err(|e| StorageError(e.to_string())));
+            }
             Cmd::ClearState { name } => {
                 let n = name.clone();
                 self.state_event(WriteBehindEvent::Drop(Box::new(move |k: &StateKey, _: &StateValue| k.0 == n)));

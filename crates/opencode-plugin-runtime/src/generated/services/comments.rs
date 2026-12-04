@@ -26,6 +26,15 @@ use crate::js::{
 pub const SERVICE: &str = "Comments";
 pub const HALVES: &[spec::Half] = &[spec::Half::Window];
 pub const SIGNALS: &[&str] = &["Changed"];
+/// Methods opted out with `"rust": false` in `contract.json` (registered manually alongside [`register`]).
+pub const HANDWRITTEN: &[&str] = &["ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewAction"];
+pub const KEY_REVIEW_CONTEXT: Key = Key::new("ReviewContext");
+pub const KEY_REVIEW_SELECT: Key = Key::new("ReviewSelect");
+pub const KEY_REVIEW_LIST: Key = Key::new("ReviewList");
+pub const KEY_REVIEW_ADD: Key = Key::new("ReviewAdd");
+pub const KEY_REVIEW_ADD_ASYNC: Key = Key::new("ReviewAddAsync");
+pub const KEY_REVIEW_PUBLICATION: Key = Key::new("ReviewPublication");
+pub const KEY_REVIEW_ACTION: Key = Key::new("ReviewAction");
 pub const KEY_LIST: Key = Key::new("List");
 pub const KEY_ADD: Key = Key::new("Add");
 pub const KEY_UPDATE: Key = Key::new("Update");
@@ -49,7 +58,8 @@ pub trait Service: 'static {
     fn set_focused(&self, ctx: &mut HostCtx<'_>, id: Option<String>) -> JsResult<()>;
 }
 
-/// Registers all `Comments` methods on `obj` using static keys after checking `half`.
+/// Registers the contract-bound `Comments` methods on `obj` using static keys after checking `half`.
+/// Handwritten opt-outs (attach separately): "ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewAction".
 pub fn register<S: Service>(ctx: &mut HostCtx<'_>, obj: Val, half: spec::Half, svc: Rc<S>) -> JsResult<()> {
     check_service_half(SERVICE, HALVES, half)?;
     let svc_0 = Rc::clone(&svc);

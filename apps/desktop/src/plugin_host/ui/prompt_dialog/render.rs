@@ -57,37 +57,37 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
             vec![footer_row(None, ok)]
         }
         ActivePromptDialogKind::Prompt { spec, input } => {
-            let mut input_builder = TextInput::new(input)
-                .large()
-                .width(None)
-                .placeholder(spec.placeholder.clone())
-                .label(title.clone())
-                .selection_style(p.field_selection)
-                .on_edit_opt(|s: &mut App| {
-                    if !s.kernel.slots.try_untracked(&PROMPT_DIALOG).is_some_and(|d| {
-                        matches!(
-                            &d.state,
-                            PromptDialogState::Open {
-                                active: ActivePromptDialog { kind: ActivePromptDialogKind::Prompt { .. }, .. },
-                                ..
-                            }
-                        )
-                    }) {
-                        return None;
-                    }
-                    match &mut s.kernel.slots.get_mut(&PROMPT_DIALOG).state {
-                        PromptDialogState::Open {
-                            active: ActivePromptDialog { kind: ActivePromptDialogKind::Prompt { input, .. }, .. },
-                            ..
-                        } => Some(input.as_mut()),
-                        _ => None,
-                    }
-                })
-                .on_submit(|s: &mut App, tx: &mut Tx| dispatch(s, PromptDialogEvent::Accept, Some(tx)));
-            if spec.secret {
-                input_builder = input_builder.secure().dir(rune::Direction::Ltr);
-            }
-            let field = input_builder.build(k).key(PROMPT_INPUT_KEY).autofocus();
+            use super::{PromptField, prompt_editor};
+            let field = if spec.field == PromptField::Multiline {
+                // packages/ui/src/data-display/line-comment/line-comment.tsx uses a textarea
+                // for Markdown. Plain Return in Rune's paragraph editor normally emits submit.
+                let input = session_view::style::field(input, OPTION_DESC)
+                    .key(PROMPT_INPUT_KEY)
+                    .label(title.clone())
+                    .autofocus()
+                    .line_home_end(true)
+                    .color(p.text)
+                    .selection_style(p.field_selection)
+                    .placeholder(spec.placeholder.clone(), p.faint)
+                    .w_full().min_h(96.0)
+                    .on_edit_opt(prompt_editor)
+                    .on_submit(|app: &mut App, tx: &mut Tx| {
+                        if let Some(input) = prompt_editor(app) { input.insert("\n"); }
+                        tx.instant();
+                    });
+                col().w_full().h(120.0).px(10.0).py(8.0).radius(6.0)
+                    .fill(p.standard.surface).border(1.0, p.border)
+                    .scroll(rune::ScrollSpec { stick_bottom: false }).child(input)
+            } else {
+                let mut builder = TextInput::new(input)
+                    .large().width(None).placeholder(spec.placeholder.clone()).label(title.clone()).selection_style(p.field_selection)
+                    .on_edit_opt(prompt_editor)
+                    .on_submit(|s: &mut App, tx: &mut Tx| dispatch(s, PromptDialogEvent::Accept, Some(tx)));
+                if spec.field == PromptField::Secret {
+                    builder = builder.secure().dir(rune::Direction::Ltr);
+                }
+                builder.build(k).key(PROMPT_INPUT_KEY).autofocus()
+            };
             let field_wrap = col().key("plugin-prompt-field-wrap").w_full().px(16.0).pt(4.0).pb(4.0).child(field);
             let cancel = cancel_btn(spec.cancel_label.clone(), k);
             let confirm = accept_btn(spec.confirm_label.clone(), ButtonVariant::Contrast, false, false, "plugin-prompt-confirm", k);

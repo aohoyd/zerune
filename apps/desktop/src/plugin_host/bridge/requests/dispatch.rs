@@ -79,7 +79,9 @@ pub(super) fn apply(app: &mut App, plugin: &std::rc::Rc<str>, request: Request, 
                     tx.instant();
                 }
             }
-            if key == crate::files::data::OPEN_TAB_KEY {
+            if is_foreground && key == "review:changes" && root != "board" {
+                crate::plugin_host::native::diff::open_review(app, &root);
+            } else if key == crate::files::data::OPEN_TAB_KEY {
                 crate::plugin_host::native::files::on_open_picker(app, &root, quiet);
             }
         }
@@ -141,7 +143,10 @@ pub(super) fn apply(app: &mut App, plugin: &std::rc::Rc<str>, request: Request, 
                 crate::shell::perf::apply_control(app, control, tx);
             }
         }
-        Request::ClosePanel { panel, instance } => {
+        Request::ClosePanel { panel, session, instance } => {
+            if session.as_deref().is_some_and(|sid| app.panel_session_id() != Some(app.panel_root(sid))) {
+                return;
+            }
             if let Some(key) = validated_panel_key(app, plugin, &panel, instance.as_deref()) {
                 app.close_side_tab(&key, tx);
             }
@@ -314,7 +319,13 @@ pub(super) fn apply(app: &mut App, plugin: &std::rc::Rc<str>, request: Request, 
                 }
             }
         }
-        Request::NewDraft { directory, prompt } => open_draft_with_prompt(app, None, directory, prompt, tx),
+        Request::ReviewChange(change) => services::comments::reviews::apply(app, *change, tx),
+        Request::NewDraft { directory, prompt, review } => {
+            open_draft_with_prompt(app, None, directory, prompt, tx);
+            if let Some(review) = review && let crate::Route::Draft(sid) = (*app.route).clone() {
+                services::comments::reviews::select(app, &sid, *review);
+            }
+        }
         Request::OpenDraft { server, directory, prompt } => {
             let key = server.as_deref().map_or_else(
                 || crate::servers::runtime::active(app).clone(),

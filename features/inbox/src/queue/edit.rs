@@ -407,7 +407,7 @@ fn restored_draft(stash: Draft, current: Draft, keep: Option<Draft>) -> Draft {
 
 /// Carries out the queue's composer effects for `session`; the others go back to the caller.
 pub(super) fn apply_draft_effect(host: &mut dyn QueueHost, session: &str, effect: Effect) -> Option<Effect> {
-    let shown = host.composer_holds_session(session);
+    let shown = host.queue_composer_shown(session);
     match effect {
         Effect::Load(draft) if shown => {
             put_draft(host, draft, true);

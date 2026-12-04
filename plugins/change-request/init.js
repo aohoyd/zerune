@@ -2,7 +2,9 @@ const plugin = require("@opencode/plugin");
 const provider = require("./provider");
 const board = require("./board");
 module.exports = plugin.defineWindow((ctx) => {
-    const contracts = ctx.GetService("Contracts"),
+    const publishComment = require("./publish_comment").attach(ctx);
+    const comments = ctx.GetService("Comments"),
+        contracts = ctx.GetService("Contracts"),
         process = ctx.GetService("Process");
     const layout = ctx.GetService("Layout"),
         sessions = ctx.GetService("Sessions"),
@@ -16,12 +18,16 @@ module.exports = plugin.defineWindow((ctx) => {
         scope = (key) => (servers.Current() || "local") + "\0" + key;
     let closeBoard;
     function selectSource(key, selection) {
-        const record = { ...saved.Get(key) };
+        const record = { ...saved.Get(key) },
+            entry = entries.get(scope(key));
+        if (selection === "local") comments.ReviewSelect(key, null);
+        else if (entry?.state.kind === "ready") comments.ReviewSelect(key, entry.state.snapshot);
         record.selection = selection;
         saved.Set(key, record);
     }
     function publish() {
         contracts.Provide("change-request.review", {
+            publishComment,
             selectSource(key, selection) {
                 if (key === "board" || !["local", "request"].includes(selection)) return;
                 selectSource(key, selection);
@@ -29,6 +35,10 @@ module.exports = plugin.defineWindow((ctx) => {
             },
             info(key) {
                 let record = key === "board" ? null : saved.Get(key);
+                if (record && !record.url) {
+                    const bound = comments.ReviewContext(key);
+                    if (bound) record = { ...bound, title: bound.url, generation: 0, selection: "request" };
+                }
                 const entry = entries.get(scope(key)),
                     selection = record?.selection;
                 if (!entry)
@@ -50,6 +60,8 @@ module.exports = plugin.defineWindow((ctx) => {
                     url: r.url,
                     head: r.head,
                     base: r.base,
+                    reference: r.url + "@" + r.base + ".." + r.head,
+                    unavailableFiles: r.unavailableFiles,
                     title: r.title,
                     author: r.author,
                     source: r.source,
@@ -57,6 +69,9 @@ module.exports = plugin.defineWindow((ctx) => {
                     headBranch: r.headBranch,
                     baseBranch: r.baseBranch,
                 };
+            },
+            snapshot(key) {
+                return entries.get(scope(key))?.state.snapshot || null;
             },
             files(key) {
                 return entries.get(scope(key))?.state.request?.inventory || [];
@@ -75,6 +90,10 @@ module.exports = plugin.defineWindow((ctx) => {
                     return;
                 const pin = saved.Get(key);
                 if (pin.url) load(key, session.directory, pin.url, pin);
+                else {
+                    const bound = comments.ReviewContext(key);
+                    if (bound) load(key, session.directory, bound.url, { ...bound, generation: 0 });
+                }
             },
             release(key) {
                 if (key !== "board" && entries.delete(scope(key))) publish();
@@ -93,6 +112,7 @@ module.exports = plugin.defineWindow((ctx) => {
         const entry = { state: { kind: "loading", url }, directory, generation: pin ? serial : serial + 1 };
         entries.set(scoped, entry);
         if (key !== "board" && !pin) {
+            comments.ReviewSelect(key, null);
             selectSource(key, "request");
         }
         publish();
@@ -102,9 +122,11 @@ module.exports = plugin.defineWindow((ctx) => {
                 if (entries.get(scoped) !== entry) return;
                 if (pin && (r.head !== pin.head || r.base !== pin.base))
                     throw new Error("The request changed. Use Open PR or MR to review the latest revision.");
-                entry.state = { kind: "ready", request: r };
+                const snapshot = provider.snapshot(r);
+                entry.state = { kind: "ready", request: r, snapshot };
                 if (key !== "board" && scope(key) === scoped) {
                     const selection = saved.Get(key).selection || "legacy";
+                    if (selection !== "local") comments.ReviewSelect(key, snapshot);
                     saved.Set(key, {
                         url: r.url,
                         head: r.head,

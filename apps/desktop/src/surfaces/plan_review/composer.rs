@@ -22,10 +22,7 @@ pub(crate) fn send_ready(app: &App) -> Option<bool> {
     let (owner, review) = active(app)?;
     reviewing(app).then(|| {
         matches!(review.phase, Phase::Reading | Phase::Failed(_))
-            && !app
-                .kernel
-                .slots
-                .get(&crate::queue::QUEUE_OPS)
+            && !crate::queue::QueueHost::queue_ops(app)
                 .get(&owner.1)
                 .is_some_and(|q| q.undoing())
     })
@@ -89,15 +86,13 @@ pub(super) fn clear_delivered(app: &mut App, owner: &Session, draft: &Entry) {
             crate::plugin_host::services::composer_state::on_composer_edit(app);
         }
     } else {
-        if !super::can_update_parked(app, owner) {
-            return;
-        }
+        let key = opencode_kit::servers::TabKey::session(owner.0.clone(), &owner.1).composer_key();
         let restore = app.kernel.slots.get(&crate::restore::RESTORE);
-        let mut parked = restore.parked.get(&owner.1).cloned().unwrap_or_default();
-        if restore.drafts.get(&owner.1) == Some(&draft.text) && parked.pills == draft.pills {
+        let mut parked = restore.parked.get(&key).cloned().unwrap_or_default();
+        if restore.draft_text_owned(&key).as_ref() == Some(&draft.text) && parked.pills == draft.pills {
             parked.pills.clear();
             parked.caret = None;
-            app.park_draft(owner.1.clone(), String::new(), parked);
+            app.park_draft(key, String::new(), parked);
         }
     }
 }

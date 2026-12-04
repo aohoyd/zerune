@@ -27,7 +27,7 @@ pub const SERVICE: &str = "Layout";
 pub const HALVES: &[spec::Half] = &[spec::Half::Window];
 pub const SIGNALS: &[&str] = &[];
 /// Methods opted out with `"rust": false` in `contract.json` (registered manually alongside [`register`]).
-pub const HANDWRITTEN: &[&str] = &["MovePanelSidebar"];
+pub const HANDWRITTEN: &[&str] = &["NewDraft", "MovePanelSidebar"];
 pub const KEY_OPEN_PANEL: Key = Key::new("OpenPanel");
 pub const KEY_TOGGLE_PANEL: Key = Key::new("TogglePanel");
 pub const KEY_CLOSE_PANEL: Key = Key::new("ClosePanel");
@@ -78,8 +78,6 @@ pub trait Service: 'static {
     fn scroll_set(&self, ctx: &mut HostCtx<'_>, key: String, offset: f64) -> JsResult<()>;
     /// Opens Settings at one of this plugin's pages, or at the top.
     fn open_settings(&self, ctx: &mut HostCtx<'_>, page_id: Option<String>) -> JsResult<()>;
-    /// Opens a new session's draft in a folder, with a prompt typed in.
-    fn new_draft(&self, ctx: &mut HostCtx<'_>, directory: String, prompt: Option<String>) -> JsResult<()>;
     /// Opens a new session's draft in a folder on a listed server, with a prompt typed in. Does nothing while the server is not listed.
     fn open_draft(&self, ctx: &mut HostCtx<'_>, spec: spec::DraftSpec) -> JsResult<()>;
     /// Asks for a folder on a server and opens a draft there, as Add project does: the system's folder picker for this machine's server, the server's own folder browser for another. A server that is not listed yet (one the plugin just started) gets 30 seconds to be listed; a newer request replaces a waiting one.
@@ -101,7 +99,7 @@ pub trait Service: 'static {
 }
 
 /// Registers the contract-bound `Layout` methods on `obj` using static keys after checking `half`.
-/// Handwritten opt-outs (attach separately): "MovePanelSidebar".
+/// Handwritten opt-outs (attach separately): "NewDraft", "MovePanelSidebar".
 pub fn register<S: Service>(ctx: &mut HostCtx<'_>, obj: Val, half: spec::Half, svc: Rc<S>) -> JsResult<()> {
     check_service_half(SERVICE, HALVES, half)?;
     let svc_0 = Rc::clone(&svc);
@@ -171,48 +169,42 @@ pub fn register<S: Service>(ctx: &mut HostCtx<'_>, obj: Val, half: spec::Half, s
         Ok(svc_11.open_settings(ctx, p0)?.encode_val(ctx))
     });
     let svc_12 = Rc::clone(&svc);
-    method(ctx, obj, KEY_NEW_DRAFT.as_str(), move |ctx, args| {
-        let p0 = arg_str(ctx, args, 0)?;
-        let p1 = arg_opt_str(ctx, args, 1)?;
-        Ok(svc_12.new_draft(ctx, p0, p1)?.encode_val(ctx))
-    });
-    let svc_13 = Rc::clone(&svc);
     method(ctx, obj, KEY_OPEN_DRAFT.as_str(), move |ctx, args| {
         let p0 = arg_decode::<spec::DraftSpec>(ctx, args, 0, "DraftSpec")?;
-        Ok(svc_13.open_draft(ctx, p0)?.encode_val(ctx))
+        Ok(svc_12.open_draft(ctx, p0)?.encode_val(ctx))
     });
-    let svc_14 = Rc::clone(&svc);
+    let svc_13 = Rc::clone(&svc);
     method(ctx, obj, KEY_OPEN_PROJECT.as_str(), move |ctx, args| {
         let p0 = arg_str(ctx, args, 0)?;
         let p1 = arg_opt_str(ctx, args, 1)?;
-        Ok(svc_14.open_project(ctx, p0, p1)?.encode_val(ctx))
+        Ok(svc_13.open_project(ctx, p0, p1)?.encode_val(ctx))
+    });
+    let svc_14 = Rc::clone(&svc);
+    method(ctx, obj, KEY_NARROW.as_str(), move |ctx, _args| {
+        Ok(svc_14.narrow(ctx)?.encode_val(ctx))
     });
     let svc_15 = Rc::clone(&svc);
-    method(ctx, obj, KEY_NARROW.as_str(), move |ctx, _args| {
-        Ok(svc_15.narrow(ctx)?.encode_val(ctx))
+    method(ctx, obj, KEY_PANEL_SIDEBAR.as_str(), move |ctx, _args| {
+        Ok(svc_15.panel_sidebar(ctx)?.into_val(ctx))
     });
     let svc_16 = Rc::clone(&svc);
-    method(ctx, obj, KEY_PANEL_SIDEBAR.as_str(), move |ctx, _args| {
-        Ok(svc_16.panel_sidebar(ctx)?.into_val(ctx))
+    method(ctx, obj, KEY_TOGGLE_PANEL_SIDEBAR.as_str(), move |ctx, _args| {
+        Ok(svc_16.toggle_panel_sidebar(ctx)?.encode_val(ctx))
     });
     let svc_17 = Rc::clone(&svc);
-    method(ctx, obj, KEY_TOGGLE_PANEL_SIDEBAR.as_str(), move |ctx, _args| {
-        Ok(svc_17.toggle_panel_sidebar(ctx)?.encode_val(ctx))
-    });
-    let svc_18 = Rc::clone(&svc);
     method(ctx, obj, KEY_OPEN_DRAWER_VIEW.as_str(), move |ctx, args| {
         let p0 = arg_str(ctx, args, 0)?;
         let p1 = arg_opt_val(args, 1);
-        Ok(svc_18.open_drawer_view(ctx, p0, p1)?.encode_val(ctx))
+        Ok(svc_17.open_drawer_view(ctx, p0, p1)?.encode_val(ctx))
     });
-    let svc_19 = Rc::clone(&svc);
+    let svc_18 = Rc::clone(&svc);
     method(ctx, obj, KEY_REGION_OPEN.as_str(), move |ctx, args| {
         let p0 = arg_opt_str(ctx, args, 0)?;
-        Ok(svc_19.region_open(ctx, p0)?.encode_val(ctx))
+        Ok(svc_18.region_open(ctx, p0)?.encode_val(ctx))
     });
-    let svc_20 = Rc::clone(&svc);
+    let svc_19 = Rc::clone(&svc);
     method(ctx, obj, KEY_REGION_FOCUSED.as_str(), move |ctx, _args| {
-        Ok(svc_20.region_focused(ctx)?.encode_val(ctx))
+        Ok(svc_19.region_focused(ctx)?.encode_val(ctx))
     });
     method(ctx, obj, KEY_FOCUS.as_str(), move |ctx, args| {
         let p0 = arg_str(ctx, args, 0)?;

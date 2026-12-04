@@ -170,6 +170,9 @@ impl PromptComment {
 /// an element annotation or whole-page browser note with optional live ref subject kept in-process.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NoteComment {
+    /// Stable Rune review record for restoring a queued note across restarts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_comment_id: Option<String>,
     pub origin: String,
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -233,6 +236,7 @@ impl NoteComment {
         if v["type"] != "note" { return None; }
         let opt = |k: &str| v[k].as_str().map(str::to_owned);
         Some(NoteComment {
+            review_comment_id: v["reviewCommentID"].as_str().filter(|_| v["origin"] == "review").map(str::to_owned),
             origin: v["origin"].as_str()?.to_owned(), label: v["label"].as_str()?.to_owned(),
             title: opt("title"), subtitle: opt("subtitle"), icon: opt("icon"),
             subject: v["subject"].as_str()?.to_owned(),

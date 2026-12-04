@@ -19,6 +19,7 @@ mod scenes;
 pub(crate) mod split;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod story;
+mod withdrawn;
 
 pub(crate) use drafts::owns_session_draft;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
@@ -348,11 +349,64 @@ impl QueueHost for App {
             self.composer_mode(Event::Synced(if shell { Mode::Shell } else { Mode::Normal }));
         }
     }
-    fn take_composer_comments(&mut self) -> Vec<PromptComment> { self.kernel.slots.get_mut(&crate::quote::QUOTE).take() }
-    fn clear_line_comments(&mut self, session: &str) { App::clear_line_comments(self, session); }
-    fn composer_holds_session(&self, session: &str) -> bool { drafts::composer_holds_session(self, session) }
-    fn set_parked_draft(&mut self, session: &str, draft: machine::Draft) { drafts::set_parked_draft(self, session, draft); }
-    fn merge_parked_draft(&mut self, session: &str, text: String, files: Vec<Attachment>, paths: Vec<PathAttachment>) { drafts::merge_parked_draft(self, session, text, files, paths); }
+
+    fn take_composer_comments(&mut self) -> Vec<PromptComment> {
+        self.kernel.slots.get_mut(&crate::quote::QUOTE).take()
+    }
+
+    fn clear_line_comments(&mut self, session: &str) {
+        App::clear_line_comments(self, session);
+    }
+
+    fn composer_holds_session(&self, session: &str) -> bool {
+        drafts::composer_holds_session(self, session)
+    }
+
+    fn set_parked_draft(&mut self, session: &str, draft: machine::Draft) {
+        drafts::set_parked_draft(self, session, draft);
+    }
+
+    fn merge_parked_draft(&mut self, session: &str, text: String, files: Vec<Attachment>, paths: Vec<PathAttachment>) {
+        drafts::merge_parked_draft(self, session, text, files, paths);
+    }
+
+    fn queue_composer_shown(&self, session: &str) -> bool {
+        withdrawn::shown(self, session)
+    }
+
+    fn restore_review_notes(&mut self, session: &str, admission: &str) {
+        // Prefer the local journal, then recover the note from the server's admission.
+        let wire = opencode_kit::model::user_comments(admission);
+        let source = self.unsent.get(admission)
+            .filter(|s| s.session == session)
+            .and_then(|s| s.prompt.as_ref())
+            .map_or(wire.as_ref(), |p| p.comments.as_slice());
+        let notes: Vec<_> = source.iter().filter(|c| c.note().is_some_and(|n| n.origin == "review")).cloned().collect();
+        if notes.is_empty() { return; }
+        if withdrawn::shown(self, session) {
+            let quotes = self.kernel.slots.get_mut(&crate::quote::QUOTE);
+            for note in notes {
+                if !quotes.items.iter().any(|q| withdrawn::same_note(&q.comment, &note)) {
+                    quotes.push(note);
+                }
+            }
+        } else {
+            withdrawn::defer(self, session, |draft| {
+                for note in notes {
+                    if !draft.notes.iter().any(|q| withdrawn::same_note(q, &note)) { draft.notes.push(note); }
+                }
+            });
+        }
+    }
+
+    fn merge_parked_draft(&mut self, session: &str, text: String, files: Vec<Attachment>, paths: Vec<PathAttachment>) {
+        withdrawn::defer(self, session, |draft| {
+            draft.text = machine::merged_text(&draft.text, &text);
+            draft.files.extend(files);
+            draft.paths.extend(paths);
+        });
+    }
+
     fn edit_wire(&self) -> EditWire {
         let wire = self.mention_wire();
         EditWire { text: wire.text, display: wire.display, agents: wire.agents, skills: wire.skills, files: wire.files, attachment_mentions: wire.attachment_mentions }

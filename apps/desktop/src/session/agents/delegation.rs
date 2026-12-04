@@ -10,6 +10,8 @@ pub fn tools() -> Vec<McpTool> {
             .expect("built-in tool catalog");
     tools
         .into_iter()
+        // OpenCode gets this tool directly from the review plugin. Local harnesses use the journal.
+        .filter(|t| t["name"] != "add_review_comment")
         .map(|t| {
             McpTool::new(
                 t["name"].as_str().unwrap_or_default(),

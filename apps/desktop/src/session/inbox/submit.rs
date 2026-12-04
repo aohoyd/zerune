@@ -5,6 +5,7 @@
 use std::cell::Cell;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
+use std::sync::Weak;
 use opencode_kit::servers::ServerKey;
 use rune::{Tx, WakeKey};
 use rune::machine::{Attempt, Effects, Seq};
@@ -67,12 +68,12 @@ impl ComposerStamp {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default)]
 pub enum State {
     #[default]
     Idle,
     /// Enter (or ⌘⏎ / Alt+⏎) on `draft` in `route`'s composer while it opened.
-    Held { attempt: Attempt, mode: SubmitMode, draft: String, route: Route, stamp: ComposerStamp },
+    Held { attempt: Attempt, mode: SubmitMode, draft: String, route: Route, selection: Option<Weak<()>>, stamp: ComposerStamp },
     /// A draft tab can change folder or server without changing its route.
     Catalog { mode: SubmitMode, draft: String, route: Route, server: ServerKey, directory: String, deadline: f64, stamp: ComposerStamp },
 }
@@ -116,7 +117,7 @@ fn sync_wake(s: &App, tx: &mut Tx) {
 }
 
 pub enum Event<'a> {
-    Pressed { mode: SubmitMode, draft: String, route: Route, stamp: ComposerStamp },
+    Pressed { mode: SubmitMode, draft: String, route: Route, selection: Option<Weak<()>>, stamp: ComposerStamp },
     WaitingForCatalog { mode: SubmitMode, server: ServerKey, directory: String, draft: String, route: Route, deadline: f64, stamp: ComposerStamp },
     Cancel,
     /// What the window shows now, after a frame: the draft, the route, its composer stamp, and
@@ -132,8 +133,8 @@ pub enum Effect {
 impl Submit {
     pub fn step(&mut self, event: Event<'_>) -> Effects<Effect> {
         match (&self.state, event) {
-            (State::Idle, Event::Pressed { mode, draft, route, stamp }) => {
-                self.state = State::Held { attempt: self.seq.next(), mode, draft, route, stamp };
+            (State::Idle, Event::Pressed { mode, draft, route, selection, stamp }) => {
+                self.state = State::Held { attempt: self.seq.next(), mode, draft, route, selection, stamp };
                 Effects::none()
             }
             (State::Idle, Event::WaitingForCatalog { mode, draft, route, server, directory, deadline, stamp }) => {
@@ -148,7 +149,7 @@ impl Submit {
                 State::Held { mode, draft, route, stamp, .. } | State::Catalog { mode, draft, route, stamp, .. },
                 Event::Settled { draft: now, route: at, stamp: now_stamp, opening },
             ) => {
-                if draft != now || route != at || *stamp != now_stamp {
+                if draft != now || route != at || *stamp != now_stamp || matches!(&self.state, State::Held { selection: Some(sel), .. } if sel.strong_count() == 0) {
                     self.state = State::Idle;
                     return Effects::none();
                 }
@@ -186,14 +187,13 @@ impl App {
         if self.opening.is_none() {
             return false;
         }
-        let event = Event::Pressed {
-            mode,
-            draft: self.composer.text.clone(),
-            route: (*self.route).clone(),
-            stamp: ComposerStamp::of(self),
-        };
-        self.queue.submit.step(event);
+        self.hold_current_submit(mode, None);
         true
+    }
+
+    pub(crate) fn hold_current_submit(&mut self, mode: SubmitMode, selection: Option<Weak<()>>) {
+        let event = Event::Pressed { mode, draft: self.composer.text.clone(), route: (*self.route).clone(), selection, stamp: ComposerStamp::of(self) };
+        self.queue.submit.step(event);
     }
 }
 
@@ -204,7 +204,7 @@ pub(crate) fn choices_failed(s: &mut App) {
 /// Each frame: a held send goes through once the session has opened, or ends when its draft,
 /// route, or composer payload changed. True when it went.
 pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
-    if rune::Tracked::untracked(&s.queue.submit).state == State::Idle {
+    if matches!(rune::Tracked::untracked(&s.queue.submit).state, State::Idle) {
         cancel_wake(s, tx);
         return false;
     }
@@ -250,7 +250,7 @@ pub fn poll(s: &mut App, tx: &mut Tx) -> bool {
             }
         }
     }
-    let event = Event::Settled { draft: &s.composer.text, route: &s.route, stamp: current_stamp, opening: s.opening.is_some() };
+    let event = Event::Settled { draft: &s.composer.text, route: &s.route, stamp: current_stamp, opening: s.opening.is_some() || matches!(&s.queue.submit.state, State::Held { selection: Some(_), .. }) && !crate::line_comments::saved::loaded(s.kernel.slots.get(&crate::line_comments::LINE_COMMENTS)) };
     let mut sent = false;
     for effect in s.queue.submit.step(event) {
         let Effect::Submit { mode } = effect;

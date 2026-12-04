@@ -675,6 +675,7 @@
       { "name": "entered", "type": "boolean?", "doc": "A `hover` event: true as the pointer enters, false as it leaves." },
       { "name": "text", "type": "string?", "doc": "A `submit` event: the field's text." },
       { "name": "checked", "type": "boolean?", "doc": "A `change` event: the new state." },
+      { "name": "side", "type": "CommentSide?", "doc": "The side of a custom diff gutter press." },
       { "name": "path", "type": "string?", "doc": "A `select` event: the picked path." },
       { "name": "value", "type": "string?", "doc": "A `change` event of `ui.segmented`/`ui.tabs`/`ui.select`: the picked item's id." },
       { "name": "first", "type": "integer?", "doc": "A `visible-rows` event: the first visible row (0-based)." },
@@ -1418,9 +1419,12 @@
       { "name": "showLineNumbers", "type": "boolean?", "doc": "Shows the gutter. Defaults to true." },
       { "name": "revealLine", "type": "integer?", "doc": "Scrolls to this line, from 1, and highlights it." }
     ] },
+    { "name": "DiffAnnotation", "kind": "alias", "type": "{ id: string, path: string, side: CommentSide, startLine: number, endLine: number, heading: string, body: string, severity: string? }", "doc": "Text displayed beneath a range in a custom diff document." },
     { "name": "UiDiffViewProps", "kind": "record", "extends": ["UiLayoutProps"], "doc": "`ui.diffView` props. Native: hunk layout, intraline diffing, highlighting and comment anchors stay in the host.", "fields": [
       { "name": "diff", "type": "DiffDocument", "doc": "The changes, from `Diff.Open`." },
       { "name": "mode", "type": "DiffMode", "doc": "Split or unified." },
+      { "name": "annotations", "type": "{ DiffAnnotation }?", "doc": "Inline cards in a custom document, in display order." },
+      { "name": "onAnnotation", "type": "UiHandler?", "doc": "Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value." },
       { "name": "expand", "type": "boolean?", "doc": "Shows unchanged lines in full." },
       { "name": "file", "type": "string?", "doc": "Shows only this file's changes, under its header." },
       { "name": "revealLine", "type": "integer?", "doc": "Scrolls to this line of the new side, from 1, once it shows." },
@@ -2607,7 +2611,8 @@
       { "name": "placeholder", "type": "string?", "since": "1.14", "doc": "Placeholder text when the field is empty." },
       { "name": "confirmLabel", "type": "string?", "since": "1.14", "doc": "Label for the confirm button. Defaults to OK." },
       { "name": "cancelLabel", "type": "string?", "since": "1.14", "doc": "Label for the cancel button. Defaults to Cancel." },
-      { "name": "secret", "type": "boolean?", "since": "1.15", "doc": "Masks entered characters for passwords, tokens, and secrets." }
+      { "name": "secret", "type": "boolean?", "since": "1.15", "doc": "Masks entered characters for passwords, tokens, and secrets." },
+      { "name": "multiline", "type": "boolean?", "since": "1.16", "doc": "Opens a multiline editor. Enter inserts a line break and the confirm button submits. Secret prompts always use a single line." }
     ] },
     { "name": "DialogSelectOption", "kind": "record", "rust": true, "doc": "One choice in `Dialog.SelectAsync`.", "fields": [
       { "name": "value", "type": "string", "since": "1.14", "doc": "The value returned when picked." },
@@ -2806,6 +2811,11 @@
       { "name": "comment", "type": "string?", "since": "1.15", "doc": "Replacement comment text." },
       { "name": "preview", "type": "string?", "since": "1.15", "doc": "Replacement preview snippet." }
     ] },
+    {"name": "ReviewSnapshotFile", "kind": "alias", "type": "{ oldPath: string, newPath: string, hunks: { { number } } }", "doc": "Paths and unified hunk coordinates [old start, old count, new start, new count]."},
+    {"name": "ReviewSnapshotSpec", "kind": "alias", "type": "{ url: string, base: string, head: string, files: { ReviewSnapshotFile } }", "doc": "Immutable provider revisions and file positions for a review."},
+    {"name": "ReviewContextInfo", "kind": "alias", "type": "{ url: string, base: string, head: string, reference: string }", "doc": "Selected review and its tool reference."},
+    {"name": "ReviewPlacementInput", "kind": "alias", "type": "{ kind: \"general\" } | { kind: \"inline\", path: string, otherPath: string?, side: CommentSide, startLine: number, endLine: number? }", "doc": "General review note or a range on one side of the diff. Supply otherPath to distinguish copies sharing a path on the selected side."},
+    {"name": "ReviewCommentRecord", "kind": "alias", "type": "{ id: string, body: string, createdAt: number, snapshot: { review: { server: string, session: string, url: string }, base: string, head: string }, author: { kind: \"user\" } | { kind: \"agent\", label: string, severity: string }, placement: { kind: \"general\" } | { kind: \"inline\", oldPath: string, newPath: string, side: CommentSide, startLine: number, endLine: number }, visibility: \"visible\" | \"pinned\" | \"sent\" | \"pinnedSent\", publication: { [string]: any } }", "doc": "A local review-owned comment and its current panel state."},
     { "name": "DraftComment", "kind": "record", "rust": true, "doc": "An inline draft comment stored on the active session (`Comments.List`).", "fields": [
       { "name": "id", "type": "string", "since": "1.15", "doc": "Unique draft comment id." },
       { "name": "file", "type": "string", "since": "1.15", "doc": "Workspace-relative file path." },
@@ -3141,7 +3151,7 @@
       { "name": "ScrollGet", "kind": "method", "sig": "(key: string) -> number?", "since": "1.15", "doc": "Returns the in-memory per-window scroll offset stored under `key` (not persisted across app restarts), or `null | undefined` if unset." },
       { "name": "ScrollSet", "kind": "method", "sig": "(key: string, offset: number) -> ()", "since": "1.15", "doc": "Stores an in-memory per-window scroll offset `offset` (>= 0) under `key` (not persisted across app restarts)." },
       { "name": "OpenSettings", "kind": "method", "sig": "(pageId: string?) -> ()", "doc": "Opens Settings at one of this plugin's pages, or at the top." },
-      { "name": "NewDraft", "kind": "method", "sig": "(directory: string, prompt: string?) -> ()", "doc": "Opens a new session's draft in a folder, with a prompt typed in." },
+      { "name": "NewDraft", "kind": "method", "sig": "(directory: string, prompt: string?, review: ReviewSnapshotSpec?) -> ()", "doc": "Opens a new session draft with optional prompt text and a review snapshot that follows its first submission." },
       { "name": "OpenDraft", "kind": "method", "sig": "(spec: DraftSpec) -> ()", "doc": "Opens a new session's draft in a folder on a listed server, with a prompt typed in. Does nothing while the server is not listed." },
       { "name": "OpenProject", "kind": "method", "sig": "(serverKey: string, title: string?) -> ()", "doc": "Asks for a folder on a server and opens a draft there, as Add project does: the system's folder picker for this machine's server, the server's own folder browser for another. A server that is not listed yet (one the plugin just started) gets 30 seconds to be listed; a newer request replaces a waiting one." },
       { "name": "Narrow", "kind": "method", "sig": "() -> boolean", "doc": "The window is narrow-screen sized." },
@@ -3445,6 +3455,13 @@
       { "name": "ActiveMessageChanged", "kind": "signal", "payload": "string?", "doc": "Fires with the new visible anchor message id (or `null | undefined`) when the active timeline anchor changes." }
     ] },
     { "name": "Comments", "halves": ["window"], "rust": true, "since": "1.15", "doc": "Inline draft line comments unified with the host's code and diff comment store.", "members": [
+      {"name": "ReviewContext", "kind": "method", "sig": "(sessionId: string) -> ReviewContextInfo?", "doc": "Reads the selected review for a session."},
+      {"name": "ReviewSelect", "kind": "method", "sig": "(sessionId: string, review: ReviewSnapshotSpec?) -> ()", "doc": "Binds or clears the routed session review snapshot."},
+      {"name": "ReviewList", "kind": "method", "sig": "(sessionId: string, url: string) -> { ReviewCommentRecord }", "doc": "Reads local review comments for the canonical request."},
+      {"name": "ReviewAdd", "kind": "method", "sig": "(sessionId: string, reference: string, body: string, placement: ReviewPlacementInput, severity: string?) -> string", "doc": "Creates a local review comment and returns its ID. The reference must match the session’s selected base and head revisions. User actions target the active session and omit severity. Agent tool calls target their own session and require severity `info`, `warning` or `critical`."},
+      {"name": "ReviewAddAsync", "kind": "method", "sig": "(sessionId: string, reference: string, body: string, placement: ReviewPlacementInput, severity: string?) -> string", "yields": true, "since": "1.16", "doc": "Creates a review comment with the ownership and severity rules of ReviewAdd. Resolves with its ID after storage confirms the saved row. Rejects if storage is unavailable or saving fails."},
+      {"name": "ReviewPublication", "kind": "method", "sig": "(id: string, event: string, value: string?, inline: boolean?) -> { [string]: any }?", "doc": "Only the `change-request` provider may call this method. Use `claim` on the active review session to acquire the comment and its publication lock. While holding the claim, advance the publication with `preview`, `submit`, `uncertain` or `posted`. Use `release` when the action finishes or is cancelled."},
+      {"name": "ReviewAction", "kind": "method", "sig": "(id: string, action: string, body: string?) -> boolean", "doc": "Requests pin, unpin, edit, remove or send in the owning session."},
       { "name": "List", "kind": "method", "sig": "(file: string?) -> { DraftComment }", "doc": "Lists draft comments on the active session, optionally filtered to `file`." },
       { "name": "Add", "kind": "method", "sig": "(spec: DraftCommentSpec) -> string?", "doc": "Adds a draft line comment on the active session and attaches its card to the composer, returning its id." },
       { "name": "Update", "kind": "method", "sig": "(id: string, comment: string) -> boolean", "doc": "Updates the text of draft comment `id` on the active session." },

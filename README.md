@@ -62,7 +62,9 @@ In **Settings → Appearance → Theme**, **Cendre**, **Cendre Medium**, and **C
 
 On desktop, open **Pull requests**, choose a local project, and select a request to see its diff on the board. In a session, the **Open PR or MR** command opens a request URL or the current branch’s request in the **Review** panel. Choose **Review in chat** to start a draft pinned to the displayed base and head revisions. Sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.
 
-In the **Projects** sidebar, click the PR or MR badge on a pinned tab or session row to open the current branch’s request in your browser.
+In a session’s review, use the diff gutter to comment on a line, or add a general comment for the whole request. Agent findings show **Info**, **Warning** or **Critical** beside the author. Open a comment to pin it, send it to the agent, or preview a post to the PR or MR. After sending, pinned comments stay in place and other comments move to **Sent**, where you can still pin or publish them.
+
+With vertical tabs enabled and **New navigation** turned off, choose **Settings → Experimental → Organize vertical sidebar → Projects**. Click the PR or MR badge on a pinned tab or session row to open the current branch’s request in your browser.
 
 ## Run from source
 

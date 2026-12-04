@@ -1,3 +1,4 @@
+mod findings;
 mod lookup;
 mod plan_review;
 use std::path::Path;
@@ -33,6 +34,7 @@ impl Store {
             CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY, harness TEXT NOT NULL, cwd TEXT NOT NULL,
                 parent TEXT REFERENCES sessions(id), native TEXT);
+            CREATE TABLE IF NOT EXISTS review_findings (id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), args TEXT NOT NULL, answer TEXT, expires INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS plan_reviews (
                 call TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), path TEXT NOT NULL,
                 revision TEXT NOT NULL UNIQUE, markdown TEXT NOT NULL, answer TEXT);

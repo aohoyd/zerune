@@ -41,7 +41,7 @@ pub struct PromptInputSpec {
     pub placeholder: String,
     pub confirm_label: String,
     pub cancel_label: String,
-    pub secret: bool,
+    pub field: super::PromptField,
 }
 
 /// Shared payload for `Dialog:SelectAsync`.

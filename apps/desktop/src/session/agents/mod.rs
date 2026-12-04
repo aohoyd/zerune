@@ -7,6 +7,7 @@ mod catalog;
 pub(crate) mod invocations;
 mod connection;
 pub(crate) mod saved_review;
+mod review_findings;
 mod plan;
 pub(crate) mod delegation;
 mod history;
@@ -68,6 +69,7 @@ use connection::{Link, LinkEffect, LinkEvent};
 struct State {
     link: Link,
     saved_reviews: saved_review::SavedReviews,
+    findings: review_findings::Delivery,
     proposals: plan::Proposals,
     usage_session: Option<(String, &'static str)>,
     invocations: invocations::Catalog,
@@ -332,7 +334,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         return catalog_changed;
     };
     let updates: Vec<_> = c.events.try_iter().take(512).collect();
-    let changed = catalog_changed || !updates.is_empty();
+    let mut changed = catalog_changed || !updates.is_empty();
     if updates.len() == 512 {
         tx.wake_after(std::time::Duration::ZERO);
     }
@@ -341,6 +343,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             s.kernel.slots.get_mut(&STATE).catch_up.step(history::JournalEvent::Connected(ends));
             continue;
         }
+        if review_findings::receive(s, &update) { continue; }
         if saved_review::receive(s, &update, tx) || plan::receive(s, &update, tx) { continue; }
         if invocations::received(s, &update, tx) { continue; }
         if let Some(id)=update["id"]["delete"].as_str(){
@@ -382,7 +385,8 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
                     }
                     forget_draft_pick(s, scope);
                     if shown { s.park_shown_draft(); }
-                    s.kernel.slots.get_mut(&crate::restore::RESTORE).promote_parked_draft(scope, id);
+                    let key = opencode_kit::servers::TabKey::session(opencode_kit::servers::ServerKey::sidecar(), id).composer_key();
+                    s.kernel.slots.get_mut(&crate::restore::RESTORE).promote_parked_draft(scope, &key);
                     s.promote_draft_tab(scope, id, update["result"]["cwd"].as_str().unwrap_or_default());
                     if shown { s.open_now(id, tx); }
                 }
@@ -410,6 +414,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             }
         }
     }
+    changed |= review_findings::poll(s, tx);
     changed
 }
 

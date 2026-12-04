@@ -138,7 +138,7 @@ fn shown(app: &App, owner: &Session) -> bool {
     matches!(&*app.route, crate::Route::Session { id, server } if id == &owner.1 && server == &owner.0)
 }
 
-// Panel state and parked drafts use bare session IDs. Only update a parked entry
+// Panel state uses bare session IDs. Only update a parked entry
 // when no other server's tab can own it.
 fn can_update_parked(app: &App, owner: &Session) -> bool {
     app.active_session_id() != Some(owner.1.as_str())

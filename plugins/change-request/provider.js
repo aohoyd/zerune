@@ -114,6 +114,23 @@ function coordinates(patch) {
     if (!path) throw new Error("Could not read the file path in the Git diff.");
     return { path, oldPath: oldPath || path, newPath: newPath || path };
 }
+function snapshot(request) {
+    return {
+        url: request.url,
+        base: request.base,
+        head: request.head,
+        files: request.inventory.map((file) => {
+            const patch = request.patches[file.path];
+            const { oldPath, newPath } = coordinates(patch);
+            const hunks = [];
+            for (const line of patch.split("\n")) {
+                const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
+                if (h) hunks.push([Number(h[1]), Number(h[2] ?? 1), Number(h[3]), Number(h[4] ?? 1)]);
+            }
+            return { oldPath, newPath, hunks };
+        }),
+    };
+}
 async function load(process, cwd, url) {
     const [repo, selector] = url ? address(url) : await current(process, cwd);
     const r = await metadata(process, cwd, repo, selector, !url);
@@ -160,4 +177,4 @@ async function load(process, cwd, url) {
     }
     return r;
 }
-module.exports = { run, remote, address, load };
+module.exports = { run, remote, address, load, snapshot };

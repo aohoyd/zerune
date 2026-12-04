@@ -578,6 +578,10 @@ pub fn items(name: &str) -> Option<Vec<(String, Arc<str>)>> {
     with_phase!(|s| s.state().items(name), |_, _| None)
 }
 
+pub fn revision(name: &str) -> u64 {
+    with_phase!(|s| s.state().revision(name), |_, _| 0)
+}
+
 /// Whether this run keeps its state in memory by design (headless, fixtures): everything is there.
 pub fn in_memory() -> bool {
     let guard = lock();

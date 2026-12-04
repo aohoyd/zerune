@@ -444,8 +444,10 @@ pub struct DialogPromptSpec {
     pub cancel_label: Option<String>,
     /// Masks entered characters for passwords, tokens, and secrets.
     pub secret: Option<bool>,
+    /// Opens a multiline editor. Enter inserts a line break and the confirm button submits. Secret prompts always use a single line.
+    pub multiline: Option<bool>,
 }
-impl_record!(DialogPromptSpec, ["title", "body", "initial", "placeholder", "confirmLabel", "cancelLabel", "secret"], [], []);
+impl_record!(DialogPromptSpec, ["title", "body", "initial", "placeholder", "confirmLabel", "cancelLabel", "secret", "multiline"], [], []);
 
 /// One choice in `Dialog.SelectAsync`.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

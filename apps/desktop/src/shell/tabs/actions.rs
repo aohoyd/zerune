@@ -446,7 +446,7 @@ impl App {
     fn prune_empty_drafts(&mut self, keep: Option<&str>) {
         let stale: Vec<String> = self.tabs.iter()
             .filter(|t| t.is_draft() && keep != Some(t.id.as_str()) && !self.draft_has_content(&t.id))
-            .map(|t| t.id.clone())
+            .map(|t| (t.id.clone(), t.server.scope()))
             .collect();
         if stale.is_empty() { return; }
         self.tabs.retain(|t| !stale.iter().any(|id| t.is_draft() && t.id == *id));
@@ -476,12 +476,13 @@ impl App {
                 _ => None,
             };
             self.prune_empty_drafts(current_empty.as_deref());
-            if let Some(id) = current_empty.as_deref()
-                && let Some(tab) = self.tabs.iter_mut().find(|t| t.is_draft() && t.id == id)
-                && tab.directory != dir
-            {
-                tab.directory.clone_from(&dir);
-                self.forget_new_worktree();
+            if let Some(id) = current_empty {
+                crate::plugin_host::services::comments::reviews::forget_draft(here.scope().as_str(), &id);
+                if let Some(tab) = self.tabs.iter_mut().find(|t| t.is_draft() && t.id == id) && tab.directory != dir {
+                    tab.directory.clone_from(&dir);
+                    self.forget_new_worktree();
+                }
+                return Some(id);
             }
             current_empty.is_some()
         };
@@ -600,6 +601,9 @@ impl App {
             }
             // An empty one just goes.
             TabKind::Draft => {
+                #[cfg(not(target_arch = "wasm32"))]
+                crate::session::agents::forget_draft_pick(self, &id);
+                crate::plugin_host::services::comments::reviews::forget_draft(server.scope().as_str(), &id);
                 self.dispose_empty_draft_state(id);
                 if was_shown { self.drop_shown_draft(); }
                 None
@@ -739,11 +743,6 @@ impl App {
     pub(crate) fn forget_draft_history(&mut self, draft: &str) {
         self.sync_history();
         self.nav.forget(|p| matches!(&p.route, Route::Draft(id) if id == draft));
-    }
-
-    /// Open window tabs in strip order as canonical pure-data descriptors.
-    pub(crate) fn tab_summaries(&self) -> Vec<opencode_runtime::TabSummary> {
-        self.tabs.iter().map(Tab::summary).collect()
     }
 
     /// The tab the open page belongs to, if any (its `Tab::uid`): a draft's, or the root

@@ -765,3 +765,10 @@ pub fn from_beta() -> Option<Vec<Tab>> {
         None
     }
 }
+
+impl crate::App {
+    /// Open window tabs in strip order as canonical pure-data descriptors.
+    pub(crate) fn tab_summaries(&self) -> Vec<opencode_runtime::TabSummary> {
+        self.tabs.iter().map(Tab::summary).collect()
+    }
+}

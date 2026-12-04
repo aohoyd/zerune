@@ -23,6 +23,9 @@ mod split;
 use machine::{PromptDialogEffect, PromptDialogEvent, PromptDialogSlot, PromptDialogState, step};
 use model::{ActivePromptDialogKind, filtered_indices};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PromptField { Line, Secret, Multiline }
+
 pub use model::{
     AlertDialogSpec, ConfirmDialogSpec, PromptDialogRequest, PromptDialogRequestKind, PromptInputSpec, SelectDialogSpec,
     SelectOption,
@@ -153,6 +156,17 @@ fn run_effects(app: &mut App, effects: Vec<PromptDialogEffect>, mut tx: Option<&
     }
 }
 
+fn prompt_editor(app: &mut App) -> Option<&mut TextEdit> {
+    let slot = app.kernel.slots.get_mut(&PROMPT_DIALOG);
+    match &mut slot.state {
+        PromptDialogState::Open { active, .. } => match &mut active.kind {
+            ActivePromptDialogKind::Prompt { input, .. } => Some(input),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Key handler registered with `OverlayDispatcher`.
 pub fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     split::key(app, ev, tx)
@@ -187,6 +201,7 @@ fn key_impl(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             false
         }
+        ActivePromptDialogKind::Prompt { spec, .. } if spec.field == PromptField::Multiline => false,
         kind => {
             let composing = if let ActivePromptDialogKind::Prompt { input, .. } = kind { input.is_composing() } else { false };
             if unmodified && ev.key == Key::Enter && !on_cancel && !composing {

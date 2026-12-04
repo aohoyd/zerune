@@ -279,6 +279,7 @@ pub(crate) enum Cmd {
         expected: String,
         done: Box<dyn FnOnce(bool) + Send>,
     },
+    ConfirmState { name: String, key: String, done: Done },
     /// `rev`: the draft journal's revision of this text (0 for a document it doesn't record).
     Doc {
         key: String,

@@ -1,14 +1,17 @@
-const ui = require("@opencode/ui");
+const ui = require("@opencode/ui"),
+    reviewComments = require("./ext_comments");
 function attach(ctx, panel, localEnv) {
     const live = ctx.GetService("Contracts").Use("change-request.review");
     const localFor = ctx.GetService("Store").SessionValue("request-source", { generation: -1 });
     const system = ctx.GetService("System");
-    const views = new Map();
+    const views = new Map(),
+        unavailable = new Map();
     let handle, board;
     const redraw = () => {
         handle?.Refresh();
         board?.Refresh();
     };
+    const renderComments = reviewComments.attach(ctx, redraw);
     function release(key) {
         const e = views.get(key);
         if (e) {
@@ -82,7 +85,13 @@ function attach(ctx, panel, localEnv) {
             paths,
             env,
             inventory: env.Diff.FromPatch(""),
+            history: "collapsed",
+            fileRefs: Object.create(null),
         };
+        const snapshot = api.snapshot(key);
+        snapshot?.files.forEach((f, i) => {
+            e.fileRefs[files[i].path] = f;
+        });
         views.set(key, e);
         env.request = e;
         e.focus = (path) => {
@@ -158,8 +167,17 @@ function attach(ctx, panel, localEnv) {
                     if (info?.kind === "pinned" && !showsLocal(key, info)) current.acquire(key);
                 });
             children.push(ui.text(r.message || "Loading request…", { pad: 12, wrap: true }));
+            if (key !== "board" && r.url) {
+                let e = unavailable.get(key);
+                if (e?.url !== r.url) {
+                    e = { url: r.url, history: "collapsed" };
+                    unavailable.set(key, e);
+                }
+                children.push(renderComments(view, key, r, e, api));
+            }
             if (key !== "board") children.push(action("local-review", "Local changes", () => localSource(key)));
         } else {
+            unavailable.delete(key);
             const e = prepare(key, r, api);
             children.push(
                 ui.col({ px: 16, py: 8, gap: 4 }, [
@@ -168,19 +186,33 @@ function attach(ctx, panel, localEnv) {
                     ui.row({ gap: 6 }, [
                         action("request-forge", "Open on forge", () => system.OpenExternal(r.url)),
                         action("request-chat", "Review in chat", () => {
+                            const snapshot = api.snapshot(key);
+                            if (
+                                !snapshot ||
+                                snapshot.url !== r.url ||
+                                snapshot.head !== r.head ||
+                                snapshot.base !== r.base
+                            )
+                                return;
                             localEnv.Layout.NewDraft(
                                 r.directory,
                                 [
                                     "Review " + r.url,
                                     "Base: " + r.target + " " + r.baseBranch + " at " + r.base,
                                     "Head: " + r.source + " " + r.headBranch + " at " + r.head,
-                                    "Inspect these revisions without switching the current checkout. Report findings in this chat.",
+                                    "Inspect these revisions without switching the current checkout. Record individual findings with add_review_comment.",
                                 ].join("\n"),
+                                snapshot,
                             );
                         }),
                     ]),
                 ]),
             );
+            if (r.unavailableFiles)
+                children.push(ui.text(localEnv.I18n.T("request.unavailableFiles", { count: r.unavailableFiles }), {
+                    px: 16, wrap: true, color: "text-weak",
+                }));
+            if (key !== "board") children.push(renderComments(view, key, r, e, api));
             children.push(
                 ui.col({ grow: 1, minH: 0, w: "full" }, [
                     panel.wide(e.env, view, { sessionId: e.viewKey, width: props.width }),
@@ -198,6 +230,7 @@ function attach(ctx, panel, localEnv) {
         for (const key of views.keys()) release(key);
     });
     ctx.GetService("Sessions").RoutedChanged.Connect((session) => {
+        unavailable.clear();
         for (const key of views.keys()) if (key !== "board" && session?.id !== key) release(key);
     });
     return {

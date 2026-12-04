@@ -212,6 +212,11 @@ impl StateStore<'_> {
         revision
     }
 
+    /// Completes on the writer after earlier writes have landed and the row exists on disk.
+    pub fn confirm_present(&self, name: &str, key: &str, done: crate::Done) {
+        self.storage.send(Cmd::ConfirmState { name: name.into(), key: key.into(), done });
+    }
+
     /// Every stored key of `name` (including cold [`crate::cache::StateVal::Stored`] rows) without
     /// reading or cloning values; none until a lazy namespace is loaded ([`StateStore::load`]).
     pub fn keys(&self, name: &str) -> Option<Vec<String>> {

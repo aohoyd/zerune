@@ -328,7 +328,7 @@ Panels, settings and drafts in this window. Halves: window.
 | `.ScrollGet` | `(key: string) => number \| null` | Returns the in-memory per-window scroll offset stored under `key` (not persisted across app restarts), or `null \| undefined` if unset. Since 1.15. |
 | `.ScrollSet` | `(key: string, offset: number) => void` | Stores an in-memory per-window scroll offset `offset` (>= 0) under `key` (not persisted across app restarts). Since 1.15. |
 | `.OpenSettings` | `(pageId?: string) => void` | Opens Settings at one of this plugin's pages, or at the top. |
-| `.NewDraft` | `(directory: string, prompt?: string) => void` | Opens a new session's draft in a folder, with a prompt typed in. |
+| `.NewDraft` | `(directory: string, prompt?: string, review?: ReviewSnapshotSpec) => void` | Opens a new session draft with optional prompt text and a review snapshot that follows its first submission. |
 | `.OpenDraft` | `(spec: DraftSpec) => void` | Opens a new session's draft in a folder on a listed server, with a prompt typed in. Does nothing while the server is not listed. |
 | `.OpenProject` | `(serverKey: string, title?: string) => void` | Asks for a folder on a server and opens a draft there, as Add project does: the system's folder picker for this machine's server, the server's own folder browser for another. A server that is not listed yet (one the plugin just started) gets 30 seconds to be listed; a newer request replaces a waiting one. |
 | `.Narrow` | `() => boolean` | The window is narrow-screen sized. |
@@ -767,6 +767,13 @@ Inline draft line comments unified with the host's code and diff comment store. 
 
 | Member | Type | Description |
 |---|---|---|
+| `.ReviewContext` | `(sessionId: string) => ReviewContextInfo \| null` | Reads the selected review for a session. |
+| `.ReviewSelect` | `(sessionId: string, review?: ReviewSnapshotSpec) => void` | Binds or clears the routed session review snapshot. |
+| `.ReviewList` | `(sessionId: string, url: string) => ReviewCommentRecord[]` | Reads local review comments for the canonical request. |
+| `.ReviewAdd` | `(sessionId: string, reference: string, body: string, placement: ReviewPlacementInput, severity?: string) => string` | Creates a local review comment and returns its ID. The reference must match the session’s selected base and head revisions. User actions target the active session and omit severity. Agent tool calls target their own session and require severity `info`, `warning` or `critical`. |
+| `.ReviewAddAsync` | `(sessionId: string, reference: string, body: string, placement: ReviewPlacementInput, severity?: string) => Promise<string>` | Creates a review comment with the ownership and severity rules of ReviewAdd. Resolves with its ID after storage confirms the saved row. Rejects if storage is unavailable or saving fails. Async (`Promise`). Since 1.16. |
+| `.ReviewPublication` | `(id: string, event: string, value?: string, inline?: boolean) => Record<string, any> \| null` | Only the `change-request` provider may call this method. Use `claim` on the active review session to acquire the comment and its publication lock. While holding the claim, advance the publication with `preview`, `submit`, `uncertain` or `posted`. Use `release` when the action finishes or is cancelled. |
+| `.ReviewAction` | `(id: string, action: string, body?: string) => boolean` | Requests pin, unpin, edit, remove or send in the owning session. |
 | `.List` | `(file?: string) => DraftComment[]` | Lists draft comments on the active session, optionally filtered to `file`. |
 | `.Add` | `(spec: DraftCommentSpec) => string \| null` | Adds a draft line comment on the active session and attaches its card to the composer, returning its id. |
 | `.Update` | `(id: string, comment: string) => boolean` | Updates the text of draft comment `id` on the active session. |
@@ -2092,6 +2099,7 @@ What a handler receives.
 | `entered` | `boolean \| undefined` | A `hover` event: true as the pointer enters, false as it leaves. |
 | `text` | `string \| undefined` | A `submit` event: the field's text. |
 | `checked` | `boolean \| undefined` | A `change` event: the new state. |
+| `side` | `CommentSide \| undefined` | The side of a custom diff gutter press. |
 | `path` | `string \| undefined` | A `select` event: the picked path. |
 | `value` | `string \| undefined` | A `change` event of `ui.segmented`/`ui.tabs`/`ui.select`: the picked item's id. |
 | `first` | `number \| undefined` | A `visible-rows` event: the first visible row (0-based). |
@@ -3303,6 +3311,12 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 | `showLineNumbers` | `boolean \| undefined` | Shows the gutter. Defaults to true. |
 | `revealLine` | `number \| undefined` | Scrolls to this line, from 1, and highlights it. |
 
+### DiffAnnotation
+
+Text displayed beneath a range in a custom diff document.
+
+`type DiffAnnotation = { id: string, path: string, side: CommentSide, startLine: number, endLine: number, heading: string, body: string, severity?: string }`
+
 ### UiDiffViewProps
 
 `ui.diffView` props. Native: hunk layout, intraline diffing, highlighting and comment anchors stay in the host.
@@ -3313,6 +3327,8 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 |---|---|---|
 | `diff` | `DiffDocument` | The changes, from `Diff.Open`. |
 | `mode` | `DiffMode` | Split or unified. |
+| `annotations` | `DiffAnnotation[] \| undefined` | Inline cards in a custom document, in display order. |
+| `onAnnotation` | `UiHandler \| undefined` | Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value. |
 | `expand` | `boolean \| undefined` | Shows unchanged lines in full. |
 | `file` | `string \| undefined` | Shows only this file's changes, under its header. |
 | `revealLine` | `number \| undefined` | Scrolls to this line of the new side, from 1, once it shows. |
@@ -5312,6 +5328,7 @@ Options for `Dialog.PromptAsync`.
 | `confirmLabel` | `string \| undefined` | Label for the confirm button. Defaults to OK. Since 1.14. |
 | `cancelLabel` | `string \| undefined` | Label for the cancel button. Defaults to Cancel. Since 1.14. |
 | `secret` | `boolean \| undefined` | Masks entered characters for passwords, tokens, and secrets. Since 1.15. |
+| `multiline` | `boolean \| undefined` | Opens a multiline editor. Enter inserts a line break and the confirm button submits. Secret prompts always use a single line. Since 1.16. |
 
 ### DialogSelectOption
 
@@ -5671,6 +5688,36 @@ Fields updated by `Composer.UpdateAttachment`.
 |---|---|---|
 | `comment` | `string \| undefined` | Replacement comment text. Since 1.15. |
 | `preview` | `string \| undefined` | Replacement preview snippet. Since 1.15. |
+
+### ReviewSnapshotFile
+
+Paths and unified hunk coordinates [old start, old count, new start, new count].
+
+`type ReviewSnapshotFile = { oldPath: string, newPath: string, hunks: number[][] }`
+
+### ReviewSnapshotSpec
+
+Immutable provider revisions and file positions for a review.
+
+`type ReviewSnapshotSpec = { url: string, base: string, head: string, files: ReviewSnapshotFile[] }`
+
+### ReviewContextInfo
+
+Selected review and its tool reference.
+
+`type ReviewContextInfo = { url: string, base: string, head: string, reference: string }`
+
+### ReviewPlacementInput
+
+General review note or a range on one side of the diff. Supply otherPath to distinguish copies sharing a path on the selected side.
+
+`type ReviewPlacementInput = { kind: "general" } | { kind: "inline", path: string, otherPath?: string, side: CommentSide, startLine: number, endLine?: number }`
+
+### ReviewCommentRecord
+
+A local review-owned comment and its current panel state.
+
+`type ReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { review: { server: string, session: string, url: string }, base: string, head: string }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, placement: { kind: "general" } | { kind: "inline", oldPath: string, newPath: string, side: CommentSide, startLine: number, endLine: number }, visibility: "visible" | "pinned" | "sent" | "pinnedSent", publication: Record<string, any> }`
 
 ### DraftComment
 

@@ -20,6 +20,11 @@ pub mod host {
     #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
     pub use super::split::vtable::Notes;
 }
+mod review_send;
+mod review_sync;
+pub(crate) use review_send::accept_review_comments;
+
+use opencode_feature_annotations::line_comments::review;
 
 use std::rc::Rc;
 
@@ -364,6 +369,10 @@ impl LineCommentsHost for App {
                 })),
             );
         });
+    }
+
+    fn sync_review_comments(&self, revision: Option<u64>, changes: Vec<review::sync::Change>) -> Option<review::sync::Update> {
+        review_sync::sync(revision, changes)
     }
 
     fn save_comments_json(&self, namespace: &'static str, key: &str, value: &Value) {

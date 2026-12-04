@@ -109,12 +109,15 @@ rune-psychoscript = { workspace = true, default-features = false, features = ["r
 rune-register.workspace = true
 rune = { workspace = true, features = ["split"] }
 rune-kit = { workspace = true, features = ["markdown", "mermaid", "math", "chart"] }
+pulldown-cmark = { version = "0.13", default-features = false }
 rune-perf-monitor = { workspace = true, optional = true }
 rune-sha.workspace = true
 rune-theme-opencode.workspace = true
 rustc-hash.workspace = true
 serde_json.workspace = true
 serde = { version = "1", features = ["derive"] }
+sha1 = "0.10"
+sha2 = "0.10"
 session-view = { path = "../../crates/session-view" }
 terminal = { path = "../../crates/terminal" }
 

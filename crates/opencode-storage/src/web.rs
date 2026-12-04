@@ -404,6 +404,7 @@ impl Backend {
 
 pub(super) fn offline(cmd: Cmd) {
     match cmd {
+        Cmd::ConfirmState { done, .. } => done(Err(crate::StorageError("Storage is in memory".into()))),
         Cmd::PluginRecord { done: Some(done), .. } => done(Ok(())),
         Cmd::Outbox { op, done } => crate::outbox::offline(op, done),
         Cmd::LoadState { done: Some(done), .. } | Cmd::LoadDocs { done: Some(done), .. } | Cmd::LoadOutbox { done: Some(done) } => done(),
@@ -418,6 +419,14 @@ fn handle(web: &Rc<RefCell<Web>>, cmd: Cmd) {
     match cmd {
         Cmd::State { name, key, value, seq } => {
             state_event(web, WriteBehindEvent::Set { key: (name, key), value: (value, seq) });
+        }
+        Cmd::ConfirmState { name, key, done } => {
+            state_event(web, WriteBehindEvent::FlushRequested);
+            let result = web.borrow().ls.as_ref()
+                .ok_or_else(|| crate::StorageError("Local storage is unavailable".into()))
+                .and_then(|ls| ls.get_item(&format!("{name}:{key}")).map_err(|e| crate::StorageError(format!("{e:?}"))))
+                .and_then(|value| value.map(|_| ()).ok_or_else(|| crate::StorageError("State row was not saved".into())));
+            done(result);
         }
         Cmd::ClearState { name } => {
             let n = name.clone();

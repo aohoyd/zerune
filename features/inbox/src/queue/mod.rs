@@ -169,6 +169,10 @@ pub trait QueueHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {
     fn set_parked_draft(&mut self, session: &str, draft: machine::Draft) {
         let _ = (session, draft);
     }
+    /// Whether the checked-out queue owns the composer currently on screen.
+    fn queue_composer_shown(&self, session: &str) -> bool { self.active_session_id() == Some(session) }
+    /// Returns review-note attachments from a withdrawn admission to their owning composer.
+    fn restore_review_notes(&mut self, _session: &str, _admission: &str) {}
     /// Merges text and attachments into the saved/parked draft of a non-shown `session`.
     fn merge_parked_draft(&mut self, session: &str, text: String, files: Vec<Attachment>, paths: Vec<PathAttachment>) {
         let _ = (session, text, files, paths);
@@ -462,6 +466,7 @@ pub fn step_queue(host: &mut dyn QueueHost, session: &str, event: Event) {
                 opencode_i18n::t!("rune.send.disconnected").into(),
             ),
             Effect::Reverted => host.toast_say(opencode_i18n::t!("session.queue.reverted").into(), String::new()),
+            Effect::RestoreComments(id) => host.restore_review_notes(session, &id),
             Effect::UndoShell => host.toast_say(opencode_i18n::t!("session.queue.undoShell").into(), String::new()),
             Effect::Load(_) | Effect::Park(_) | Effect::Resume(_) | Effect::Restore(_) | Effect::Merge { .. } => {}
         }

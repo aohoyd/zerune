@@ -150,6 +150,15 @@ impl TabKey {
         }
     }
 
+    /// Session composers use their tab key (packages/app/src/shell/tabs/tabs.tsx).
+    /// Draft tabs retain their existing per-window ID until promotion.
+    pub fn composer_key(&self) -> String {
+        match self {
+            TabKey::Draft(id) => id.clone(),
+            TabKey::Session { .. } => self.encode(),
+        }
+    }
+
     /// Desktop's key string: `draft:<id>`, or `<server>\n/server/<base64 server>/session/<id>`.
     pub fn encode(&self) -> String {
         match self {

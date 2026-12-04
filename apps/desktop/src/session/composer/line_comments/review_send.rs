@@ -1,0 +1,97 @@
+//! PR/MR comments follow packages/app/src/composer/submit.ts for delivery. The
+//! review keeps the source record after its individual attachment has been consumed.
+
+use super::{LINE_COMMENTS, review};
+use crate::{App, Source};
+use opencode_kit::model::{NoteComment, PromptComment};
+use rune::Tx;
+
+impl App {
+    /// Sends one local comment in its owning session without attaching the current checkout's
+    /// file contents (the request can be a different revision, a fork, or a deleted file).
+    pub(crate) fn send_review_comment(&mut self, id: &str, tx: &mut Tx) -> bool {
+        let Some(comment) = self.kernel.slots.get(&LINE_COMMENTS).reviews.get(id) else {
+            return false;
+        };
+        let owner = &comment.snapshot.review;
+        if self.active_session_id() != Some(&owner.session)
+            || crate::servers::runtime::active(self).scope().as_str() != owner.server
+            || self.opening.is_some()
+            || !self.composer_ext.attach.uploads.is_empty()
+            || self.kernel.slots.get(&crate::add_menu::ADD_MENU).shell()
+            || crate::dictation::is_active(self)
+            || self.unsent.pending_comment(&owner.session, id)
+        {
+            return false;
+        }
+        let subject = match &comment.placement {
+            review::Placement::General => owner.url.clone(),
+            review::Placement::Inline {
+                old_path,
+                new_path,
+                side,
+                start_line,
+                end_line,
+            } => {
+                let (path, revision) = match side {
+                    review::Side::Old => (old_path, &comment.snapshot.base),
+                    review::Side::New => (new_path, &comment.snapshot.head),
+                };
+                format!(
+                    "{} · {path}:{start_line}-{end_line} @ {revision}",
+                    owner.url
+                )
+            }
+        };
+        let note = NoteComment {
+            review_comment_id: Some(id.to_owned()),
+            origin: "review".into(),
+            label: subject.clone(),
+            subject,
+            comment: comment.body.clone(),
+            ..Default::default()
+        };
+        let quotes = self.kernel.slots.get_mut(&crate::quote::QUOTE);
+        // A rejected outbox send may already have restored this attachment.
+        let restored = quotes
+            .items
+            .iter()
+            .find(|q| {
+                q.comment
+                    .note()
+                    .and_then(|n| n.review_comment_id.as_deref())
+                    == Some(id)
+            })
+            .map(|q| q.key);
+        // The card may have been edited after a failed send restored its old attachment.
+        let key = quotes.push(note);
+        let sent = self.send_comment(key, false, None, tx);
+        let quotes = self.kernel.slots.get_mut(&crate::quote::QUOTE);
+        quotes.remove(key);
+        if sent.is_some() && let Some(previous) = restored {
+            quotes.remove(previous);
+        }
+        if matches!(sent, Some(None)) && matches!(*self.source, Source::Fixture) {
+            self.kernel
+                .slots
+                .get_mut(&LINE_COMMENTS)
+                .reviews
+                .step(id, review::Event::Send);
+        }
+        sent.is_some()
+    }
+}
+
+/// Apply receipts against the outgoing payload, even when the user has switched tabs.
+pub(crate) fn accept_review_comments(
+    store: &mut super::LineComments,
+    server: &str,
+    session: &str,
+    comments: &[PromptComment],
+) {
+    for note in comments.iter().filter_map(PromptComment::note) {
+        if let Some(id) = &note.review_comment_id {
+            super::saved::accepted(store, server, session, id, &note.comment);
+        }
+    }
+}

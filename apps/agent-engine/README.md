@@ -8,7 +8,9 @@ The context indicator shows how much of this conversation’s context window is 
 
 Attach a file, an image, a selection, or a file-review comment to a local chat. You can send a comment on its own. Rune includes its file and line context in the prompt.
 
-In plan mode, proposals open in the session’s **Plan Review** tab. Select a line to add a comment. **Approve** starts implementation. With comments, the button changes to **Reject** and sends the feedback for revision. A planning command can also open a saved Markdown file with the session’s `review_plan` MCP tool. Approving a saved file returns the decision to that command.
+When reviewing a PR or MR, Codex and Claude Code can use `add_review_comment` to leave a local finding on a diff range or on the whole request. Each finding includes a severity and appears in the owning session’s Review panel. You choose which findings to publish.
+
+In plan mode, proposals open in the session’s **Plan Review** tab. Select a line, write a note, and press Enter in the line editor to save it. In the session composer, press Enter or click **Send** with an empty draft and no saved notes to start implementation. Typed feedback or saved notes ask the planner for a revision. Send ordinary attachments separately. A planning command can also open a saved Markdown file with the session’s `review_plan` MCP tool. Approving a saved file returns the decision to that command.
 
 When Codex or Claude Code spawns a native subagent, select its timeline row to open its read-only transcript.
 

@@ -209,7 +209,7 @@ pub(crate) fn wrap_persist_waker(app: &App, waker: Option<rune::Waker>) -> Optio
     Some(Arc::new(move || { guard.outcome_gen.fetch_add(1, Ordering::Release); guard.finish(); waker(); }))
 }
 
-/// The draft key for a desktop [`Route`]: a session's id, or a draft tab's.
+/// The key of the composer draft belonging to this route.
 pub fn draft_key(route: &Route) -> Option<String> {
     draft_key_ref(route).map(str::to_owned)
 }
@@ -348,6 +348,12 @@ impl RestoreHost for App {
         let kept: Vec<_> = closed_doc.iter().filter(|c| states.get(c.tab.server.as_str(), &c.tab.session_id) != Some(crate::session_state::Resolution::NotFound)).cloned().collect();
         let mut closed = crate::tabs::Closed::from_doc(&kept);
         let expired = closed.take_drafts_json(closed_drafts, now_ms);
+        let scope = crate::servers::runtime::active(self).scope();
+        for draft in &expired {
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::session::agents::forget_draft_pick(self, draft);
+            crate::plugin_host::services::comments::reviews::forget_draft(scope.as_str(), draft);
+        }
         for e in self.gestures.closed.entries().cloned().collect::<Vec<_>>() {
             if e.tab.is_draft() { closed.push_draft(e, now_ms); } else { closed.push(e); }
         }

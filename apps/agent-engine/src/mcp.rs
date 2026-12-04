@@ -130,6 +130,25 @@ async fn wait(store: &Store, session: &str, message: &str, secs: u64) -> Result<
 pub async fn call(db: &Path, origin: &str, name: &str, args: &Value, plan: bool) -> Result<Value> {
     let mut store = Store::open(db)?;
     match name {
+        "add_review_comment" => {
+            let id = store.request_finding(origin, args)?;
+            let deadline = Instant::now() + Duration::from_secs(60);
+            let result = async {
+                loop {
+                    if let Some(reply) = store.finding_answer(&id)? {
+                        if let Some(error) = reply["error"].as_str() {
+                            bail!("{error}");
+                        }
+                        return Ok(reply);
+                    }
+                    ensure!(Instant::now() < deadline, "The owning review window did not acknowledge the finding");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                }
+            }
+            .await;
+            store.forget_finding(&id)?;
+            result
+        }
         "review_plan" => {
             let call = store.request_review(origin, field(args, "path")?)?;
             let result = async {

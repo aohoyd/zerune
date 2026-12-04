@@ -69,6 +69,7 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
         out.flush()?;
     }
     let mut outstanding = 0usize;
+    let mut previous_findings = Vec::new();
     let mut previous_reviews = None;
     let mut lines = BufReader::new(tokio::io::stdin()).lines();
     let mut tick = tokio::time::interval(Duration::from_millis(50));
@@ -76,6 +77,11 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
         tokio::select! {
             line=lines.next_line() => {
                 let Some(line)=line? else {break};
+                let cmd:serde_json::Value=serde_json::from_str(&line)?;
+                if cmd["op"]=="answerReviewFinding" {
+                    store.answer_finding(cmd["call"].as_str().context("missing finding id")?,&cmd["answer"])?;
+                    continue;
+                }
                 store.enqueue(&client,&line)?;
                 outstanding+=1;
             }
@@ -87,6 +93,11 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
                 for (seq,event) in store.updates(cursor)? {
                     writeln!(out,"{event}")?;
                     cursor=seq;
+                }
+                let findings = store.pending_findings()?;
+                if previous_findings != findings {
+                    writeln!(out,"{}",serde_json::json!({"reviewFindings":&findings}))?;
+                    previous_findings = findings;
                 }
                 let revisions = store.review_revisions()?;
                 if previous_reviews.as_ref() != Some(&revisions) {

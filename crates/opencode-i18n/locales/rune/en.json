@@ -765,6 +765,8 @@
   "rune.permission.public": "{{destination}} · Public",
   "rune.permission.publish": "Publish “{{title}}”?",
   "rune.permission.question": "Ask a question?",
+  "rune.review.sendFailed": "Could not send review comment",
+  "rune.review.sendRetry": "Open the owning session and retry when the composer is ready.",
   "rune.permission.queue": "{{current}} of {{total}}",
   "rune.permission.read": "Read this file?",
   "rune.permission.reads": "Read these files?",

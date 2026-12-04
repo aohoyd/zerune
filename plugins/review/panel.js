@@ -758,6 +758,8 @@ panel.wide = function (env, view, props) {
     } else {
         const diffProps = {
             diff: env.request?.preview ?? doc,
+            annotations: env.request?.annotations,
+            onAnnotation: env.request?.onAnnotation,
             mode: env.style.Get().diffStyle,
             expand: env.expand.Get().expandMode === "expand",
             grow: 1,

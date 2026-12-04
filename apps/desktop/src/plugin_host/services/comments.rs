@@ -4,6 +4,8 @@
 //! Same-turn in-flight tracking (`COMMENTS_BRIDGE`), queued `Request::Comment*` actions, and the
 //! underlying `LINE_COMMENTS` store are keyed by `ServerKey` and compared via `same_peer_key`.
 
+pub mod reviews;
+
 use std::cell::RefCell;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
@@ -242,6 +244,7 @@ impl binding::Service for CommentsHost {
 
 /// Builds the `Comments` JS service object.
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
+    reviews::build(ctx, vmx, obj)?;
     binding::register(
         ctx,
         obj,
@@ -280,6 +283,8 @@ pub fn version(app: &App, sid: &str) -> u64 {
         return h.finish();
     }
     let lc = app.kernel.slots.get(&LINE_COMMENTS);
+    lc.reviews.generation.hash(&mut h);
+    crate::storage::revision(crate::line_comments::saved::NAMESPACE).hash(&mut h);
     if let Some(s) = lc.session_matching(&server, sid, same_peer_key) {
         s.list().len().hash(&mut h);
         for c in s.list() {

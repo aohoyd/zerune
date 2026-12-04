@@ -58,6 +58,7 @@ pub struct Saved {
     /// Monotonic dirty/tombstone count on `wasm32` (retries transient failures on fresh writes).
     #[cfg(target_arch = "wasm32")]
     mutation_seq: u64,
+    review_revision: Option<u64>,
 }
 
 #[derive(Default)]
@@ -66,17 +67,62 @@ struct LoadedComments {
     legacy: Vec<(String, Vec<LineComment>)>,
 }
 
+pub const REVIEW_PREFIX: &str = "review-comment:";
+
+enum StoredRow {
+    FileDrafts(String, Vec<LineComment>),
+    Review(Box<super::review::Comment>),
+}
+
 type SavedSlot = Arc<Mutex<Option<LoadedComments>>>;
 
 #[derive(Default)]
-enum Phase {
-    /// Nothing read yet.
+enum Read {
     #[default]
     Unread,
-    /// The rows are being read on the storage thread.
     Reading(SavedSlot),
-    /// The stored lists are in.
+}
+
+enum Phase {
+    Loading {
+        read: Read,
+        /// Receipts can precede the corresponding annotation database rows on restart.
+        receipts: Vec<Accepted>,
+    },
     Read,
+}
+
+impl Default for Phase {
+    fn default() -> Self {
+        Self::Loading { read: Read::Unread, receipts: Vec::new() }
+    }
+}
+
+struct Accepted {
+    server: String,
+    session: String,
+    id: String,
+    body: String,
+}
+
+fn mark_sent(store: &mut super::review::Store, server: &str, session: &str, id: &str, body: &str) {
+    if store.get(id).is_some_and(|c| c.snapshot.review.server == server && c.snapshot.review.session == session && c.body.trim() == body.trim()) {
+        store.step(id, super::review::Event::Send);
+    }
+}
+
+pub fn accepted(comments: &mut super::LineComments, server: &str, session: &str, id: &str, body: &str) {
+    if let Phase::Loading { receipts, .. } = &mut comments.saved.phase
+        && comments.reviews.get(id).is_none()
+    {
+        receipts.push(Accepted { server: server.into(), session: session.into(), id: id.into(), body: body.into() });
+        return;
+    }
+    mark_sent(&mut comments.reviews, server, session, id, body);
+}
+
+pub fn loaded(comments: &super::LineComments) -> bool {
+    matches!(comments.saved.phase, Phase::Read)
 }
 
 impl Saved {
@@ -603,7 +649,9 @@ fn poll_with(host: &mut dyn LineCommentsHost, core: ops::Core) -> bool {
                     }
                 }),
             );
-            host.line_comments_mut().saved.phase = Phase::Reading(slot);
+            if let Phase::Loading { read, .. } = &mut host.line_comments_mut().saved.phase {
+                *read = Read::Reading(slot);
+            }
         }
         Action::Land(loaded) => {
             let mut delete_keys = Vec::new();
@@ -717,9 +765,10 @@ fn poll_with(host: &mut dyn LineCommentsHost, core: ops::Core) -> bool {
                     ops::touch(&mut lc.saved, core, &bucket, &sid);
                 }
             }
-            host.line_comments_mut().saved.phase = Phase::Read;
-            for dk in delete_keys {
-                host.delete_saved_comments(NAMESPACE, &dk);
+            if let Phase::Loading { receipts, .. } = std::mem::replace(&mut lc.saved.phase, Phase::Read) {
+                for receipt in receipts {
+                    mark_sent(&mut lc.reviews, &receipt.server, &receipt.session, &receipt.id, &receipt.body);
+                }
             }
             landed = true;
         }
@@ -773,6 +822,23 @@ fn poll_with(host: &mut dyn LineCommentsHost, core: ops::Core) -> bool {
                     host.delete_saved_comments(NAMESPACE, &legacy_key(&sid));
                 }
             }
+        }
+    }
+    if loaded(host.line_comments()) {
+        let revision = host.line_comments().saved.review_revision;
+        let changes = if host.line_comments().reviews.pending.is_empty() { Vec::new() } else {
+            host.line_comments_mut().reviews.take_changes()
+        };
+        if let Some(update) = host.sync_review_comments(revision, changes) {
+            let lc = host.line_comments_mut();
+            let revision = match update {
+                super::review::sync::Update::Current(revision) => revision,
+                super::review::sync::Update::Reload { revision, rows } => {
+                    landed |= lc.reviews.adopt(rows);
+                    revision
+                }
+            };
+            lc.saved.review_revision = Some(revision);
         }
     }
     landed

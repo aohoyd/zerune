@@ -395,6 +395,16 @@ pub fn ts_type(ty: &str) -> String {
             let val = ts_type(val.trim());
             return format!("Record<{key}, {val}>");
         }
+        let fields = split_top(body, ',');
+        if !fields.is_empty() && fields.iter().all(|field| split_top(field, ':').len() == 2) {
+            let properties: Vec<_> = fields.iter().filter_map(|field| {
+                let (name, ty) = field.split_once(':')?;
+                let ty = ty.trim();
+                let (optional, ty) = ty.strip_suffix('?').map_or(("", ty), |ty| ("?", ty));
+                Some(format!("{}{optional}: {}", name.trim(), ts_type(ty)))
+            }).collect();
+            return format!("{{ {} }}", properties.join(", "));
+        }
         let elem = ts_type(body);
         return if needs_array_parens(&elem) { format!("({elem})[]") } else { format!("{elem}[]") };
     }

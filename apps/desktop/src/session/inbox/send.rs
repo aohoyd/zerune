@@ -155,6 +155,12 @@ impl App {
             }
         }
         if mode == SubmitMode::Default && crate::surfaces::plan_review::submit_composer(self, tx) { return; }
+        // A restored review can still be loading when Enter is pressed. Reuse the held
+        // submit so the captured prompt and its destination stay together on either backend.
+        if let Some(selection) = crate::plugin_host::services::comments::reviews::waiting_selection(self) {
+            self.hold_current_submit(mode, Some(selection));
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if crate::session::agents::submit(self, tx) { return; }
         // With no draft to send, Mod+Enter in a normal-mode composer promotes and steers the next
@@ -363,10 +369,14 @@ impl App {
         });
         let saved_context = if command.is_none() { self.composer_ext.attach.context.clone() } else { Vec::new() };
         let context: Vec<_> = if command.is_none() { commented.chain(crate::add_selection::take(self)).collect() } else { Vec::new() };
-        let text = match &command {
+        let mut text = match &command {
             Some((_, args)) => args.clone(),
             None => opencode_kit::quote::model_text(&attachments::path_lines(&wire.text, &refs), &quotes),
         };
+        if command.is_none() && let Some(review) = crate::plugin_host::services::comments::reviews::prompt(self) {
+            text.push_str("\n\n");
+            text.push_str(&review);
+        }
         // Direct sends from a floating/inline comment field launch from that field; otherwise a
         // prompt of only composer quote chips leaves from its first chip, and any other from `"prompt"`.
         let from = origin.launch_from().map_or_else(|| self.composer_launch_from(&wire.display), str::to_owned);

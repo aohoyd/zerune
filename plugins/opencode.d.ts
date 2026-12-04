@@ -644,6 +644,8 @@ interface UiEvent {
     text?: string;
     /** A `change` event: the new state. */
     checked?: boolean;
+    /** The side of a custom diff gutter press. */
+    side?: CommentSide;
     /** A `select` event: the picked path. */
     path?: string;
     /** A `change` event of `ui.segmented`/`ui.tabs`/`ui.select`: the picked item's id. */
@@ -7311,6 +7313,9 @@ interface UiCodeViewProps {
     revealLine?: number;
 }
 
+/** Text displayed beneath a range in a custom diff document. */
+type DiffAnnotation = { id: string, path: string, side: CommentSide, startLine: number, endLine: number, heading: string, body: string, severity?: string };
+
 /** `ui.diffView` props. Native: hunk layout, intraline diffing, highlighting and comment anchors stay in the host. */
 interface UiDiffViewProps {
     /** Identity among siblings across renders, and the anchor key for popovers and menus. */
@@ -7387,6 +7392,10 @@ interface UiDiffViewProps {
     diff: DiffDocument;
     /** Split or unified. */
     mode: DiffMode;
+    /** Inline cards in a custom document, in display order. */
+    annotations?: DiffAnnotation[];
+    /** Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value. */
+    onAnnotation?: UiHandler;
     /** Shows unchanged lines in full. */
     expand?: boolean;
     /** Shows only this file's changes, under its header. */
@@ -10886,6 +10895,11 @@ interface DialogPromptSpec {
      * @since 1.15
      */
     secret?: boolean;
+    /**
+     * Opens a multiline editor. Enter inserts a line break and the confirm button submits. Secret prompts always use a single line.
+     * @since 1.16
+     */
+    multiline?: boolean;
 }
 
 /** One choice in `Dialog.SelectAsync`. */
@@ -11622,6 +11636,21 @@ interface ComposerAttachmentPatch {
      */
     preview?: string;
 }
+
+/** Paths and unified hunk coordinates [old start, old count, new start, new count]. */
+type ReviewSnapshotFile = { oldPath: string, newPath: string, hunks: number[][] };
+
+/** Immutable provider revisions and file positions for a review. */
+type ReviewSnapshotSpec = { url: string, base: string, head: string, files: ReviewSnapshotFile[] };
+
+/** Selected review and its tool reference. */
+type ReviewContextInfo = { url: string, base: string, head: string, reference: string };
+
+/** General review note or a range on one side of the diff. Supply otherPath to distinguish copies sharing a path on the selected side. */
+type ReviewPlacementInput = { kind: "general" } | { kind: "inline", path: string, otherPath?: string, side: CommentSide, startLine: number, endLine?: number };
+
+/** A local review-owned comment and its current panel state. */
+type ReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { review: { server: string, session: string, url: string }, base: string, head: string }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, placement: { kind: "general" } | { kind: "inline", oldPath: string, newPath: string, side: CommentSide, startLine: number, endLine: number }, visibility: "visible" | "pinned" | "sent" | "pinnedSent", publication: Record<string, any> };
 
 /** An inline draft comment stored on the active session (`Comments.List`). */
 interface DraftComment {
@@ -12611,8 +12640,8 @@ interface LayoutService {
     ScrollSet(key: string, offset: number): void;
     /** Opens Settings at one of this plugin's pages, or at the top. */
     OpenSettings(pageId?: string): void;
-    /** Opens a new session's draft in a folder, with a prompt typed in. */
-    NewDraft(directory: string, prompt?: string): void;
+    /** Opens a new session draft with optional prompt text and a review snapshot that follows its first submission. */
+    NewDraft(directory: string, prompt?: string, review?: ReviewSnapshotSpec): void;
     /** Opens a new session's draft in a folder on a listed server, with a prompt typed in. Does nothing while the server is not listed. */
     OpenDraft(spec: DraftSpec): void;
     /** Asks for a folder on a server and opens a draft there, as Add project does: the system's folder picker for this machine's server, the server's own folder browser for another. A server that is not listed yet (one the plugin just started) gets 30 seconds to be listed; a newer request replaces a waiting one. */
@@ -13645,6 +13674,23 @@ interface TimelineService {
 
 /** Inline draft line comments unified with the host's code and diff comment store. The window half only: `ctx.GetService("Comments")`. */
 interface CommentsService {
+    /** Reads the selected review for a session. */
+    ReviewContext(sessionId: string): ReviewContextInfo | null;
+    /** Binds or clears the routed session review snapshot. */
+    ReviewSelect(sessionId: string, review?: ReviewSnapshotSpec): void;
+    /** Reads local review comments for the canonical request. */
+    ReviewList(sessionId: string, url: string): ReviewCommentRecord[];
+    /** Creates a local review comment and returns its ID. The reference must match the session’s selected base and head revisions. User actions target the active session and omit severity. Agent tool calls target their own session and require severity `info`, `warning` or `critical`. */
+    ReviewAdd(sessionId: string, reference: string, body: string, placement: ReviewPlacementInput, severity?: string): string;
+    /**
+     * Creates a review comment with the ownership and severity rules of ReviewAdd. Resolves with its ID after storage confirms the saved row. Rejects if storage is unavailable or saving fails. Async: returns a Promise (call with `await` from an async handler, task or signal callback).
+     * @since 1.16
+     */
+    ReviewAddAsync(sessionId: string, reference: string, body: string, placement: ReviewPlacementInput, severity?: string): Promise<string>;
+    /** Only the `change-request` provider may call this method. Use `claim` on the active review session to acquire the comment and its publication lock. While holding the claim, advance the publication with `preview`, `submit`, `uncertain` or `posted`. Use `release` when the action finishes or is cancelled. */
+    ReviewPublication(id: string, event: string, value?: string, inline?: boolean): Record<string, any> | null;
+    /** Requests pin, unpin, edit, remove or send in the owning session. */
+    ReviewAction(id: string, action: string, body?: string): boolean;
     /** Lists draft comments on the active session, optionally filtered to `file`. */
     List(file?: string): DraftComment[];
     /** Adds a draft line comment on the active session and attaches its card to the composer, returning its id. */
