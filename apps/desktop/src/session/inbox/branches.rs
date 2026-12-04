@@ -1,7 +1,9 @@
 //! Per-directory Git branch lookups for Inbox, Home, and draft pickers (`InboxBranchEntry`).
 pub(super) mod project_panel;
+pub(crate) mod forge;
+mod requests;
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 #[cfg(not(target_arch = "wasm32"))]
 use std::io::Read;
@@ -195,6 +197,7 @@ fn next_branches_id() -> u64 {
 /// off-thread without booting server project locations (preserving Home project recency order),
 /// explicit draft/picker choices load from `/api/vcs`, and `vcs.branch.updated` keeps all rows live.
 pub struct Branches {
+    pub(crate) requests: RefCell<requests::Watches>,
     project_sessions: Option<(ServerKey, u64)>,
     id: u64,
     version: u64,
@@ -215,6 +218,7 @@ pub struct Branches {
 impl Default for Branches {
     fn default() -> Self {
         Self {
+            requests: RefCell::default(),
             project_sessions: None,
             id: next_branches_id(),
             version: 0,

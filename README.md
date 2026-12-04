@@ -62,6 +62,8 @@ In **Settings → Appearance → Theme**, **Cendre**, **Cendre Medium**, and **C
 
 On desktop, open **Pull requests**, choose a local project, and select a request to see its diff on the board. In a session, the **Open PR or MR** command opens a request URL or the current branch’s request in the **Review** panel. Choose **Review in chat** to start a draft pinned to the displayed base and head revisions. Sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.
 
+In the **Projects** sidebar, click the PR or MR badge on a pinned tab or session row to open the current branch’s request in your browser.
+
 ## Run from source
 
 Run all `cargo` and `scripts/*` commands below with `packages/desktop` as the working directory (`cd packages/desktop`), or run `bun run dev:desktop` from the monorepo root:

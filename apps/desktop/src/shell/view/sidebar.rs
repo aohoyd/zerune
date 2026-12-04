@@ -8,9 +8,7 @@ use super::*;
 use crate::layout_state::SidebarPeekState;
 use opencode_i18n::t;
 
-mod auto_sections;
-mod project_panel;
-pub(crate) mod customized;
+pub(crate) mod project_panel;
 mod dock;
 pub(crate) mod list_stamp;
 mod peek_chrome;
@@ -289,7 +287,7 @@ fn sidebar_sessions_stamp(s: &App) -> (u8, u64, u64) {
     match s.nav_surface() {
         NavSurface::Narrow => (1, super::tab_strip::open_tabs_sessions_stamp(s, false), 0),
         NavSurface::Tabs => (2, super::tab_strip::open_tabs_sessions_stamp(s, true), 0),
-        NavSurface::Sessions => list_stamp::stamp(s),
+        NavSurface::ProjectPanel | NavSurface::Sessions => list_stamp::stamp(s),
     }
 }
 
@@ -337,12 +335,12 @@ pub(super) fn region_inputs(s: &App, p: &Pal) -> impl std::hash::Hash {
         // subscription across Session A -> Session B switches while still updating on Automations.
         (
             matches!(rune::Tracked::untracked(&s.route), Route::Automations),
+            matches!(rune::Tracked::untracked(&s.route), Route::PullRequests { .. }),
             matches!(rune::Tracked::untracked(&s.route), Route::Home) && *rune::Tracked::untracked(&s.gestures.home_open),
         ),
         // Native gutters are measured after layout, outside Tracked state. A list must
         // rebuild once when its scrollbar appears/disappears, even if its rows are unchanged.
-        ["project-panel-scroll", "tab-groups-scroll", "customize-scroll", "recent-scroll", "consolidated-scroll",
-            crate::tabs::sections::SCROLL_KEY, "inbox-scroll", "inbox-working-rows"]
+        [crate::shell::navigation::list::SCROLL_KEY, crate::tabs::sections::SCROLL_KEY, "plugin-sidebar-footer-scroll"]
             .map(|key| opencode_ui::scroller::gutter(key) > 0.0),
     )
 }
@@ -358,6 +356,7 @@ fn contents_region(s: &App, p: &Pal, top: f32, peek_shown: bool) -> El {
 /// share it, navigation actions, then the tabs (or the inbox).
 fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash::Hash) -> El {
     let chrome = chrome();
+    let requests = matches!(*s.route, Route::PullRequests { .. }) && !s.settings_open();
     let show_actions = s.nav_surface() != crate::tabs::actions::NavSurface::Sessions;
     let actions_el = show_actions.then(|| {
         let settings_open = s.settings_open();
@@ -369,15 +368,14 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
             opencode_i18n::locale().id(),
             session_view::scroller::device_scale().to_bits(),
             crate::keymap::overrides::version(),
-            (home, automations_open, settings_open),
-            s.search_label(),
+            (home, automations_open, settings_open, requests), s.search_label(),
         );
         rune::region_with("sidebar-actions", actions_inputs, || {
             col()
                 .key("sidebar-actions")
                 .w_full()
                 .gap(3.0)
-                .children(actions(p, home, automations_open, s.search_label()))
+                .children(actions(p, home, automations_open, s.search_label())).child(requests_action(p, requests))
         })
     });
     let header_slots = crate::plugin_host::sidebar_header_slots(s, p);
@@ -419,6 +417,7 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
             // crossfade and different scrollers never share a node or scroll offset.
             col().key("sidebar-list").w_full().grow(1.0).shrink().min_h(0.0).child(list(s, p))
         }))
+        .children((!show_actions).then(|| requests_action(p, requests)))
         .children(selection::bar(s, p))
         .children({
             let footers = crate::plugin_host::sidebar_footer_slots(s, p);
@@ -459,6 +458,11 @@ fn native_header(
     rune::region_with("sidebar-header", inputs, || build_row(None))
 }
 
+fn requests_action(p: &Pal, active: bool) -> El {
+    action_row(p, "vertical-tabs-pull-requests", &ic::REVIEW, t!("rune.pullRequests.title"), vec![], active)
+        .on_press(crate::route::toggle_pull_requests)
+}
+
 fn actions(p: &Pal, home: bool, automations_open: bool, search_label: &'static str) -> Vec<El> {
     let new = action_row(p, "new", &ic::EDIT, t!("command.session.new"), crate::keymap::Bind::TabNew.keycaps(), false)
         .matched(super::titlebar::NAV_NEW).matched_crop().motion(GLIDE)
@@ -477,34 +481,10 @@ fn actions(p: &Pal, home: bool, automations_open: bool, search_label: &'static s
             s.open_session_search(tx)
         });
     // No active count on the Automations sidebar item (`packages/app/src/shell/titlebar/titlebar.tsx:535`, `opencode#67187`).
-    let automations = || {
-        action_row(p, "vertical-tabs-automations", &crate::automations::CLOCK, t!("automations.title"), vec![], automations_open)
-            .matched(super::titlebar::NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
-            .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx))
-    };
-    let requests = || action_row(p, "vertical-tabs-pull-requests", &ic::REVIEW, t!("rune.pullRequests.title"), vec![],
-        matches!(*s.route, Route::PullRequests { .. }) && !s.settings_open()).on_press_tx(crate::route::toggle_pull_requests);
-    let mut out = Vec::with_capacity(5);
-    if nav_proto {
-        out.push(new());
-        out.push(home_row());
-        out.push(automations());
-        out.push(requests());
-        out.push(settings());
-    } else if proj_nav {
-        out.push(new());
-        out.push(search());
-        out.push(automations());
-        out.push(requests());
-        out.push(settings());
-    } else {
-        out.push(home_row());
-        out.push(search());
-        out.push(automations());
-        out.push(requests());
-        out.push(new());
-    }
-    out
+    let automations = action_row(p, "vertical-tabs-automations", &crate::automations::CLOCK, t!("automations.title"), vec![], automations_open)
+        .matched(super::titlebar::NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
+        .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx));
+    vec![new, home, search, automations]
 }
 
 /// The sidebar's list: shares `App::nav_surface` with `App::nav_order` so rendered order and
@@ -512,6 +492,7 @@ fn actions(p: &Pal, home: bool, automations_open: bool, search_label: &'static s
 fn list(s: &App, p: &Pal) -> El {
     use crate::tabs::actions::NavSurface;
     match s.nav_surface() {
+        NavSurface::ProjectPanel => project_panel::view(s, p),
         NavSurface::Sessions => crate::shell::navigation::list::view(s, p),
         NavSurface::Tabs => crate::shell::navigation::tabs::vertical(s, p),
         NavSurface::Narrow => tab_strip(s, p, "tabs", TabOrientation::Vertical, None, None),

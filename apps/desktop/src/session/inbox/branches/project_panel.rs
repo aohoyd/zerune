@@ -4,10 +4,10 @@ use std::collections::HashSet;
 use opencode_kit::servers::ServerKey;
 use rune::Tx;
 
-use crate::{App, layout_state::TabLayout, settings::Organize};
+use crate::App;
 
 pub(in crate::session::inbox) fn prepare(s: &mut App, server: &ServerKey, now: f64, tx: &mut Tx) -> (bool, bool) {
-    if s.tab_layout() != TabLayout::Vertical || s.settings.sidebar_organize.effective() != Organize::ProjectPanel {
+    if s.nav_surface() != crate::tabs::actions::NavSurface::ProjectPanel {
         return (false, false);
     }
     let archive_changed = super::super::model::load_archived(s, now, tx);
@@ -21,5 +21,16 @@ pub(in crate::session::inbox) fn prepare(s: &mut App, server: &ServerKey, now: f
         s.sidebar_inbox.branches.project_sessions = Some(stamp);
         true
     };
-    (archive_changed, branches_ready)
+    let local = cfg!(not(target_arch = "wasm32")) && matches!(&*s.source, crate::Source::Live {server, ..} if server.is_local());
+    let visible = s.shows_sidebar() && (*s.sidebar_open || s.peek_state().shown());
+    let mut observed = Vec::new();
+    let mut changed = visible && local && s.sidebar_inbox.branches.requests.borrow_mut().poll(now, s.waker.as_ref(), tx, &mut observed);
+    for (dir, branch) in observed {
+        if s.sidebar_inbox.branches.get(server, &dir) != branch.as_deref() || !s.sidebar_inbox.branches.settled(server, &dir) {
+            s.sidebar_inbox.branches.record_branch(server, &dir, branch);
+            changed = true;
+        }
+    }
+    if changed { rune::Tracked::touch(&s.sidebar_inbox); }
+    (archive_changed || changed, branches_ready)
 }

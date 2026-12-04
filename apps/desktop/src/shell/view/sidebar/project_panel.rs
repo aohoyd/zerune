@@ -1,20 +1,25 @@
 //! Zeron's pinned sessions, project accordions and archive. Pinned rows use the same
 //! live tab strip and server-scoped pin order as packages/app/src/shell/titlebar/recent-sessions.tsx.
 
+mod badge;
 mod pinned;
+mod listing;
+pub(crate) use listing::visible_uids;
 mod session_row;
 
 pub(super) use pinned::pinned_item;
 
 use session_row::{Indicator, corner_indicator, location};
-use std::cmp::Reverse;
 use std::collections::{HashMap, HashSet};
 
 use super::rows::{Lead, ghost_button, group_header, section_title};
 use super::*;
 
 pub(super) fn view(s: &App, p: &Pal) -> El {
-    let (pins, sessions) = recent::sessions(s);
+    s.sidebar_inbox.branches.requests.borrow_mut().begin_view();
+    let listing = listing::Listing::read(s);
+    let order = listing.uids(s);
+    let listing::Listing { pins, sections, archived } = listing;
     let server = crate::servers::runtime::active(s);
     let mut list = col().key("project-panel-list").w_full().gap(3.0);
     if !pins.is_empty() {
@@ -25,43 +30,27 @@ pub(super) fn view(s: &App, p: &Pal) -> El {
             "project-pinned",
             &pins,
             ids,
-            &s.nav_order(),
+            &order,
         ));
     }
     let add = super::super::home::projects::icon_button(p, "panel-add-project", t!("desktop.menu.openProject"), &ic::PLUS, false)
         .help(t!("desktop.menu.openProject")).on_press_tx(|s: &mut App, tx| s.open_project_dialog(tx));
     list = list.child(row().w_full().center_y().child(el().grow(1.0).child(section_title(p, "projects-heading", t!("home.projects")))).child(add));
-    let mut groups = HashMap::<Option<(&str, &str)>, Vec<&SessionInfo>>::new();
-    for session in sessions {
-        let project = s.project_for_session(session);
-        groups.entry(project.map(|p| (p.id.as_str(), p.directory.as_str()))).or_default().push(session);
-    }
-    // Zeron ds/sidebar.luau: ordered() and by_recency(). Rank by conversation
-    // activity; project.active is also touched by navigation. Stable sorts keep
-    // inventory order on ties. Pins already have their own manual order above.
-    let used: HashSet<_> = s.used_projects().into_iter().map(|p| (p.id.as_str(), p.directory.as_str())).collect();
-    let projects = s.projects.iter().filter(|p| used.contains(&(p.id.as_str(), p.directory.as_str())));
-    let mut sections: Vec<_> = projects.map(Some).chain(std::iter::once(None)).filter_map(|project| {
-        let id = project.map(|p| (p.id.as_str(), p.directory.as_str()));
-        let mut sessions = groups.remove(&id).unwrap_or_default();
-        sessions.sort_by_cached_key(|info| Reverse(s.recent_page.active_ms(info)));
-        (project.is_some() || !sessions.is_empty()).then_some((project, sessions))
-    }).collect();
-    sections.sort_by_key(|(_, sessions)| Reverse(sessions.first().map(|info| s.recent_page.active_ms(info))));
-    for (project, sessions) in sections {
-        let key = format!("project-panel-{}-{}", server.as_str(), project.map_or("other", |p| &p.directory));
-        let collapsed = s.project_state.customize.collapsed(&key);
+    let mut position = pins.len();
+    for section in sections {
+        let project = section.project;
+        let key = &section.key;
         let label = project.map_or_else(|| t!("sidebar.view.other").to_owned(), |p| p.name.clone());
         let header = group_header(
             s,
             p,
-            &key,
+            key,
             label,
             project.map_or(Lead::Other, Lead::ProjectTile),
             false,
             false,
-            collapsed,
-            sessions.len(),
+            section.collapsed,
+            section.total,
             project.map(|p| (p.directory.clone(), server.clone())),
         );
         let header = if let Some(project) = project {
@@ -77,10 +66,12 @@ pub(super) fn view(s: &App, p: &Pal) -> El {
             header
         };
         list = list.child(header);
-        list = list.child(session_tree(s, p, key, sessions, collapsed));
+        let first = position;
+        position += section.visible.len();
+        list = list.child(session_tree(s, p, section, first));
     }
 
-    list = list.child(archive(s, p));
+    list = list.child(archive(s, p, archived, position));
     session_view::scroller::scroller("project-panel-scroll").build::<App>(p, col().grow(1.0).shrink().min_h(0.0), list)
 }
 
@@ -89,31 +80,12 @@ pub(super) fn view(s: &App, p: &Pal) -> El {
 const FIRST: usize = 5;
 static EXPANDED: opencode_kernel::Slot<HashSet<String>> = opencode_kernel::Slot::new();
 
-fn session_tree(s: &App, p: &Pal, key: String, sessions: Vec<&SessionInfo>, collapsed: bool) -> El {
-    use crate::inbox_model::InboxStatus;
-    let expanded = s.kernel.slots.try_get(&EXPANDED).is_some_and(|groups| groups.contains(&key));
-    let selected = match &*s.route {
-        Route::Session { id, .. } => Some(s.root_of(id)),
-        _ => None,
-    };
-    let mut hidden = 0;
-    let mut visible = Vec::new();
-    for (index, info) in sessions.into_iter().enumerate() {
-        if selected != Some(info.id.as_str()) && (collapsed || index >= FIRST) {
-            let (status, _) = s.inbox_status(info);
-            let idle = status == InboxStatus::Ready || (status == InboxStatus::Done && info.outcome.as_deref() == Some("interrupted"));
-            if idle {
-                hidden += 1;
-                if collapsed || !expanded { continue; }
-            }
-        }
-        visible.push(info);
-    }
-
+fn session_tree(s: &App, p: &Pal, section: listing::Section, position: usize) -> El {
+    let listing::Section { key, visible, hidden, expanded, collapsed, .. } = section;
     let pager = !collapsed && hidden > 0;
     let mut tree = col().key(key.clone()).w_full();
     for (index, info) in visible.iter().enumerate() {
-        tree = tree.child(session_row::project(s, p, info, !pager && index + 1 == visible.len()));
+        tree = tree.child(session_row::project(s, p, info, !pager && index + 1 == visible.len(), position + index));
     }
     if pager {
         let label = if expanded { t!("sidebar.inbox.showLess").to_owned() } else { format!("{} ({hidden})", t!("sidebar.inbox.showMore")) };
@@ -131,10 +103,8 @@ fn session_selected(s: &App, session: &str) -> bool {
         if server == crate::servers::runtime::active(s) && s.root_of(id) == session)
 }
 
-fn archive(s: &App, p: &Pal) -> El {
+fn archive(s: &App, p: &Pal, archive: Vec<&SessionInfo>, position: usize) -> El {
     let expanded = s.kernel.slots.get(&crate::restore::RESTORE).inbox.archived_expanded;
-    let mut archive: Vec<_> = s.sessions.iter().filter(|i| i.archived.is_some() && i.parent.is_none())
-        .chain(s.inbox_archived().iter().filter(|i| s.session(&i.id).is_none())).collect();
     let toggle = row().key("project-archive").role("button").label(t!("sidebar.inbox.section.archived"))
         .expanded(expanded).w_full().px(8.0).h(28.0).center_y().focus_inset(p).radius(6.0).hover(p.hover)
         .child(text(t!("sidebar.inbox.section.archived")).font(UI_MED).color(p.faint).grow(1.0))
@@ -142,13 +112,12 @@ fn archive(s: &App, p: &Pal) -> El {
         .on_press_tx(|s: &mut App, tx| { tx.instant(); s.toggle_inbox_archived(); });
     let mut list = col().w_full().child(toggle);
     if expanded {
-        archive.sort_by_key(|i| std::cmp::Reverse(i.archived));
-        for session in archive {
+        for (index, session) in archive.into_iter().enumerate() {
             let uid = crate::tabs::session_uid(crate::servers::runtime::active(s), &session.id);
             let selected = session_selected(s, &session.id);
             let restore_id = session.id.clone();
             let vendor = vendor(s, session);
-            let mark = vendor.as_ref().map(|(id, _)| opencode_ui::widgets::provider_mark(id, p.icon_muted));
+            let mark = session_row::shortcut_mark(s, p, session, position + index).or_else(|| vendor.as_ref().map(|(id, _)| opencode_ui::widgets::provider_mark(id, p.icon_muted)));
 
             let age = crate::inbox_model::age(crate::inbox_model::InboxStatus::Ready, session.archived, *s.now_ms);
             let heading = row().w_full().center_y().gap(4.0)
@@ -235,6 +204,10 @@ pub(super) fn action_title(label: impl Fn() -> El, clearance: f32) -> El {
         .child(hover.pin(Some(0.0), Some(0.0), Some(0.0), Some(0.0)).group_opacity(0.0, 1.0))
 }
 
+// The Projects scene shows both forge badges without contacting either forge.
+use crate::session::inbox::branches::forge::{Request, Status};
+static SCENE_REQUESTS: opencode_kernel::Slot<HashMap<String, Request>> = opencode_kernel::Slot::new();
+
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     ("sidebar-project-panel", |s| {
         crate::scenes::open_scene(s);
@@ -247,6 +220,20 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
             let directory = info.directory.clone();
             s.sidebar_inbox.branches.updated(server, &directory, Some(branch.to_owned()));
         }
+        let mut requests = HashMap::new();
+        for info in s.sessions.iter().filter(|info| info.parent.is_none()) {
+            if requests.contains_key(&info.directory) { continue; }
+            let gitlab = !requests.is_empty();
+            requests.insert(info.directory.clone(), Request {
+                gitlab, number: if gitlab { 42 } else { 123 },
+                status: if gitlab { Status::Merged } else { Status::Open },
+                title: info.title.clone(),
+                url: if gitlab { "https://gitlab.example.com/team/project/-/merge_requests/42" }
+                    else { "https://github.com/example/project/pull/123" }.into(),
+            });
+            if requests.len() == 2 { break; }
+        }
+        *s.kernel.slots.get_or_default(&SCENE_REQUESTS) = requests;
         let server = crate::servers::runtime::active(s).as_str().to_owned();
         for session in s.sessions.iter().filter(|i| i.parent.is_none()).take(2) {
             s.project_state.recent.pin(crate::view::sidebar::state::key(&server, &session.id));

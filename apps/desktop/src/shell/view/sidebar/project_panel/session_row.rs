@@ -37,8 +37,7 @@ pub(in super::super) enum Indicator {
 }
 
 impl Indicator {
-    pub(in super::super) fn for_session(s: &App, info: &SessionInfo) -> Self {
-        let (state, since) = s.inbox_status(info);
+    pub(in super::super) fn for_session(s: &App, info: &SessionInfo, (state, since): (InboxStatus, Option<i64>)) -> Self {
         match state {
             InboxStatus::Working => Self::Tab(TabItemStatus::Busy),
             InboxStatus::Input | InboxStatus::Approval => Self::Tab(TabItemStatus::Attention),
@@ -98,13 +97,17 @@ pub(super) fn pager(p: &Pal, key: &str, label: String, expanded: bool) -> El {
         .child(text(label).font(TITLE).color(p.faint)).child(guide(p, true))
 }
 
-pub(super) fn project(s: &App, p: &Pal, info: &SessionInfo, last: bool) -> El {
+pub(super) fn shortcut_mark(s: &App, p: &Pal, info: &SessionInfo, position: usize) -> Option<El> {
+    (position < 9 && crate::tab_hints::shown(s)).then(|| crate::icons::tab_badge(s, p, s.project_for_session(info), &info.title, Some(position + 1), true))
+}
+
+pub(super) fn project(s: &App, p: &Pal, info: &SessionInfo, last: bool, position: usize) -> El {
     let server = crate::servers::runtime::active(s).clone();
     let target = Target::on(&server, &info.id, Spot::Row);
     let selected = super::session_selected(s, &info.id);
-    let (state, _) = s.inbox_status(info);
+    let status @ (state, _) = s.inbox_status(info);
     let ink = if selected || state != InboxStatus::Ready { p.text } else { p.muted };
-    let mark = super::vendor(s, info).map(|(id, label)| opencode_ui::widgets::provider_mark(id, p.icon_muted).help(label));
+    let mark = shortcut_mark(s, p, info, position).or_else(|| super::vendor(s, info).map(|(id, label)| opencode_ui::widgets::provider_mark(id, p.icon_muted).help(label)));
     let title = crate::tabs::tab_title(&info.title);
     let field = crate::session_menu_view::field(s, p, &target, TITLE);
     let archive = crate::view::tab_strip::archive_button(p, &target, None, field.is_none() && !matches!(state, InboxStatus::Working | InboxStatus::Input | InboxStatus::Approval));
@@ -115,7 +118,8 @@ pub(super) fn project(s: &App, p: &Pal, info: &SessionInfo, last: bool) -> El {
         .gap(6.0)
         .child(el().size(16.0, 16.0).center().children(mark))
         .child(el().grow(1.0).shrink().min_w(0.0).child(name))
-        .child(corner_indicator(Indicator::for_session(s, info).view(p), archive.is_some()));
+        .children(badge::request_badge(s, p, info))
+        .child(corner_indicator(Indicator::for_session(s, info, status).view(p), archive.is_some()));
     let open = info.id.clone();
     let menu = open.clone();
     let hover = open.clone();
