@@ -558,6 +558,7 @@ impl Manager {
                     }
                 }
                 if let Some(prev) = self.live.remove(&session) {
+                    self.store.close_children(Some(&session))?;
                     prev.cancel.cancel();
                 }
                 let (sender, steering) = mpsc::channel(8);
@@ -669,7 +670,7 @@ impl Manager {
             Update::Closed(result) => {
                 let ended = self.live.remove(&session).context("missing live turn")?;
                 if matches!(ended.state, Turn::Settled(_)) {
-                    return Ok(());
+                    return self.store.close_children(Some(&session));
                 }
                 let status = if ended.cancel.is_cancelled() {
                     "interrupted"

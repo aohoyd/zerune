@@ -10,6 +10,42 @@ pub struct Connection {
     pub events: Receiver<Value>,
 }
 
+#[derive(Default)]
+pub(super) enum Link {
+    #[default]
+    Initial,
+    RetryAt(f64),
+    Online(Connection),
+}
+
+pub(super) enum LinkEvent {
+    Connected(Connection),
+    Retry(f64),
+}
+
+pub(super) enum LinkEffect {
+    Probe,
+    Wait(f64),
+    None,
+}
+
+impl Link {
+    pub(super) fn step(&mut self, event: LinkEvent) {
+        *self = match event {
+            LinkEvent::Connected(connection) => Self::Online(connection),
+            LinkEvent::Retry(at) => Self::RetryAt(at),
+        };
+    }
+
+    pub(super) fn poll(&self, now: f64) -> LinkEffect {
+        match self {
+            Self::Online(_) => LinkEffect::None,
+            Self::RetryAt(at) if *at > now => LinkEffect::Wait(*at),
+            Self::RetryAt(_) | Self::Initial => LinkEffect::Probe,
+        }
+    }
+}
+
 pub fn database() -> Option<PathBuf> {
     Some(crate::dirs::data()?.join("agents").join("sessions.sqlite"))
 }

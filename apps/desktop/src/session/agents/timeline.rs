@@ -1,4 +1,4 @@
-use super::{STATE, usage};
+use super::usage;
 use crate::App;
 use opencode_kit::model::{Assistant, Message, ModelRef, Part, ToolStatus, Transcript};
 use serde_json::Value;
@@ -6,6 +6,17 @@ use serde_json::Value;
 pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i64) {
     let kind = event["type"].as_str().unwrap_or_default();
 
+    if kind == "childrenClosed" {
+        super::subagents::finish_children(s, id, &serde_json::json!({"type":"done","status":"interrupted"}), now);
+        return;
+    }
+    if kind == "subagent" {
+        super::subagents::activity(s, id, event, now);
+        return;
+    }
+    if kind == "done" && matches!(event["status"].as_str(), Some("errored" | "interrupted")) {
+        super::subagents::finish_children(s, id, event, now);
+    }
     if kind == "contextUsage" {
         usage::apply_context(s, id, event);
         return;
@@ -25,11 +36,6 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 text: event["text"].as_str().unwrap_or_default().into(),
             });
         }
-        s.kernel
-            .slots
-            .get_mut(&STATE)
-            .options
-            .insert(id.into(), event["options"].clone());
         if let Some(info) = s.sessions.iter_mut().find(|i| i.id == id) {
             info.updated = now;
             info.busy = Some(now);
@@ -64,9 +70,9 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
             }));
             t.messages.len() - 1
         });
-    let ends_current_turn = kind == "done" && t.messages.iter().rev()
+    let ends_current_turn = kind == "done" && (super::subagents::projected(id) || t.messages.iter().rev()
         .find(|row| matches!(row, Message::User { .. }))
-        .is_some_and(|row| row.id() == message);
+        .is_some_and(|row| row.id() == message));
     let Message::Assistant(a) = &mut t.messages[i] else {
         return;
     };
@@ -101,24 +107,46 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 if let Part::Reasoning { text, .. } = part { text.push_str(event["text"].as_str().unwrap_or_default()); }
             });
         }
-        "toolCall" => a.parts.push(Part::Tool {
-            id: event["id"].as_str().unwrap_or_default().into(),
-            name: event["call"]["kind"].as_str().unwrap_or("tool").into(),
-            status: ToolStatus::Running,
-            title: String::new(),
-            input: event["call"].clone(),
-            files: vec![],
-            metadata: Value::Null,
-        }),
+        "toolCall" => {
+            let Some(id) = event["id"].as_str() else { return };
+            let call = &event["call"];
+            let mut input = call.clone();
+            let name = match call["kind"].as_str() {
+                Some("unknown") => call["name"].as_str().unwrap_or("unknown"),
+                Some("mcp") => call["tool"].as_str().unwrap_or("mcp"),
+                _ => "",
+            };
+            // packages/session-ui/src/timeline-next/event-row.tsx renders a subagent
+            // from its description, role and child session.
+            let name = if matches!(call["kind"].as_str(), Some("unknown" | "mcp"))
+                && (name == "Agent" || name.starts_with("Agent: "))
+            {
+                input = call["input"].clone();
+                if !input.is_object() { input = serde_json::json!({}); }
+                if input["description"].as_str().is_none_or(str::is_empty) {
+                    input["description"] = name.strip_prefix("Agent: ").map(Value::from)
+                        .unwrap_or_else(|| input["prompt"].clone());
+                }
+                "subagent"
+            } else { call["kind"].as_str().unwrap_or("tool") };
+            if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool {id: existing, ..} if existing == id)) {
+                a.parts.update(index, |part| {
+                    if let Part::Tool {input: previous, name: previous_name, ..} = part { *previous = input; *previous_name = name.into(); }
+                });
+            } else {
+                a.parts.push(Part::Tool {
+                    id: id.into(), name: name.into(), status: ToolStatus::Running,
+                    title: String::new(), input, files: vec![], metadata: Value::Null,
+                });
+            }
+        }
         "toolResult" => {
             if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool { id, .. } if Some(id.as_str()) == event["id"].as_str())) {
                 a.parts.update(index, |part| {
-                    let Part::Tool { status, metadata, .. } = part else { return };
-                *status = if event["isError"] == true {
-                    ToolStatus::Error
-                } else {
-                    ToolStatus::Completed
-                };
+                    let Part::Tool { status, metadata, name, .. } = part else { return };
+                // Once the child has spoken, its own events own the spawn's outcome.
+                if name == "subagent" && (metadata["sessionID"].is_string() || metadata["status"] == "completed") { return; }
+                *status = if event["isError"] == true { ToolStatus::Error } else { ToolStatus::Completed };
                 *metadata = event.clone();
                 });
             }

@@ -329,9 +329,13 @@ pub(super) fn resolve_subagent<'a>(
     {
         return None;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::session::agents::owns(app, parent) {
+        use session_view::activity::events::SubagentTarget::*;
+        return match target { Confirmed(id) | Unconfirmed(id) => Some(id), ByTitle(_) | None => Option::None };
+    }
     subagents::resolve_target(app, parent, target)
 }
-
 #[inline]
 pub(super) fn subagent_run(
     app: &App,

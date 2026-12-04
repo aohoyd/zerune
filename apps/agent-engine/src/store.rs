@@ -1,3 +1,4 @@
+mod lookup;
 mod plan_review;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -158,6 +159,29 @@ impl Store {
             .collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Background children can outlive a turn but never their harness process.
+    pub fn close_children(&self, session: Option<&str>) -> Result<()> {
+        self.0.execute(
+            "WITH journal AS (
+                SELECT session, seq, json_extract(body,'$.type') AS event,
+                       CASE json_extract(body,'$.call.kind')
+                           WHEN 'unknown' THEN json_extract(body,'$.call.name')
+                           WHEN 'mcp' THEN json_extract(body,'$.call.tool')
+                           ELSE json_extract(body,'$.call.kind')
+                       END AS tool
+                FROM events WHERE ?1 IS NULL OR session=?1
+             )
+             INSERT INTO events(session,message,body)
+             SELECT session,'',json_object('type','childrenClosed') FROM journal
+             WHERE event IN ('subagent','childrenClosed','deleted')
+                OR (event='toolCall' AND (tool IN ('subagent','Agent') OR tool GLOB 'Agent: *'))
+             GROUP BY session HAVING MAX(CASE WHEN event IN ('subagent','toolCall') THEN seq END)
+                 > COALESCE(MAX(CASE WHEN event IN ('childrenClosed','deleted') THEN seq END),0)",
+            [session],
+        )?;
+        Ok(())
+    }
+
     pub fn recover(&self) -> Result<()> {
         self.0.execute("DELETE FROM plan_reviews", [])?;
         self.0.execute("UPDATE events SET image_receipt=NULL WHERE image_receipt IS NOT NULL", [])?;
@@ -165,7 +189,7 @@ impl Store {
             SELECT session,message,'{\"type\":\"done\",\"status\":\"interrupted\",\"error\":\"Session manager restarted\"}'
             FROM events GROUP BY session,message HAVING sum(json_extract(body,'$.type')='user')>0
             AND sum(json_extract(body,'$.type')='done')=0",[])?;
-        Ok(())
+        self.close_children(None)
     }
 
     pub fn create(

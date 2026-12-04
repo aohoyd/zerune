@@ -11,9 +11,11 @@ mod plan;
 pub(crate) mod delegation;
 mod history;
 mod routing;
-pub(crate) use routing::{offer, open_session, read_history, owns_page};
+pub(crate) use routing::{lookup_link, offer, open_session, read_history, owns_page};
 mod options;
 mod timeline;
+pub(crate) mod subagents;
+mod subagent_scenes;
 pub(crate) mod usage;
 pub use connection::shutdown;
 
@@ -56,14 +58,7 @@ impl Harness {
     }
 }
 
-#[derive(Default)]
-enum Link {
-    #[default]
-    Initial,
-    Offline,
-    ReconnectAt(f64),
-    Online(connection::Connection),
-}
+use connection::{Link, LinkEffect, LinkEvent};
 
 #[derive(Default)]
 struct State {
@@ -153,20 +148,33 @@ fn command(s: &mut App, cmd: Value) -> Result<(), String> {
 }
 
 fn command_with_payload(s: &mut App, cmd: Value, payload: Option<attachments::Payload>) -> Result<(), String> {
-    if !local(s) {
-        return Err("Local agents require a writable local desktop session.".into());
-    }
-    if !matches!(s.kernel.slots.get(&STATE).link, Link::Online(_)) {
-        let c = connection::start((*s.waker).clone(), s.kernel.slots.get(&STATE).cursor)?;
-        s.kernel.slots.get_mut(&STATE).link = Link::Online(c);
-        history::resume(s);
-    }
+    ensure_connection(s)?;
     let Link::Online(c) = &s.kernel.slots.get(&STATE).link else {
         unreachable!()
     };
     c.commands
         .send((cmd, payload))
         .map_err(|_| "Agent engine disconnected".into())
+}
+
+fn ensure_connection(s: &mut App) -> Result<(), String> {
+    if !local(s) {
+        return Err("Local agents require a writable local desktop session.".into());
+    }
+    if matches!(s.kernel.slots.get(&STATE).link, Link::Online(_)) {
+        return Ok(());
+    }
+    match connection::start((*s.waker).clone(), s.kernel.slots.get(&STATE).cursor) {
+        Ok(c) => {
+            s.kernel.slots.get_mut(&STATE).link.step(LinkEvent::Connected(c));
+            history::resume(s);
+            Ok(())
+        }
+        Err(e) => {
+            s.kernel.slots.get_mut(&STATE).link.step(LinkEvent::Retry(*s.clock + 5.0));
+            Err(e)
+        }
+    }
 }
 
 pub fn stop(s: &mut App, id: &str) -> bool {
@@ -216,6 +224,7 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
                 Some(h),
             )
         }
+        Route::Session { id, .. } if subagents::projected(id) => return true,
         Route::Session { id, .. } if managed(id) => (id.clone(), None),
         _ => return false,
     };
@@ -303,20 +312,17 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         return false;
     }
     let catalog_changed = catalog::sync(s) | capabilities::poll(s) | usage::poll(s, tx);
-    if let Link::ReconnectAt(at) = s.kernel.slots.get(&STATE).link {
-        if now < at {
-            tx.wake_after(std::time::Duration::from_secs_f64(at - now));
-            return catalog_changed;
+    match s.kernel.slots.get(&STATE).link.poll(now) {
+        LinkEffect::Probe if connection::database().is_some_and(|p| p.is_file()) => {
+            // Foreground commands report startup errors. Background discovery retries quietly.
+            if ensure_connection(s).is_err() { tx.wake_after(std::time::Duration::from_secs(5)); }
         }
-        s.kernel.slots.get_mut(&STATE).link = Link::Initial;
-    }
-    if matches!(s.kernel.slots.get(&STATE).link, Link::Initial) {
-        s.kernel.slots.get_mut(&STATE).link = Link::Offline;
-        if connection::database().is_some_and(|p| p.is_file())
-            && let Err(e) = command(s, json!({"id":"list","op":"list"}))
-        {
-            crate::status_toast::fail(s, "Agent engine unavailable", e);
+        LinkEffect::Probe => {
+            s.kernel.slots.get_mut(&STATE).link.step(LinkEvent::Retry(now + 5.0));
+            tx.wake_after(std::time::Duration::from_secs(5));
         }
+        LinkEffect::Wait(at) => tx.wake_after(std::time::Duration::from_secs_f64(at - now)),
+        LinkEffect::None => {}
     }
     let Link::Online(c) = &s.kernel.slots.get(&STATE).link else {
         return catalog_changed;
@@ -362,16 +368,19 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
                 crate::status_toast::fail(s, "Send failed", error);
             } else if let Some(draft) = draft {
                 draft.accepted(s, scope);
-                if !matches!(&*s.route,Route::Draft(id)|Route::Session{id,..} if id==scope) { continue; }
-                s.suggest(crate::suggestions::machine::Event::Close, tx);
-                if let Route::Draft(_) = &*s.route
-                    && let Some(id) = update["result"]["session"].as_str()
-                {
-                    crate::pickers::access::promote(s, scope, id);
-                    s.promote_draft(id, update["result"]["cwd"].as_str().unwrap_or_default());
-                    s.open_now(id, tx);
-                    s.kernel.slots.get_mut(&STATE).drafts.remove(scope);
-                    s.kernel.slots.get_mut(&STATE).options.remove(scope);
+                let shown = matches!(&*s.route, Route::Draft(id) | Route::Session { id, .. } if id == scope);
+                if shown {
+                    s.suggest(crate::suggestions::machine::Event::Close, tx);
+                }
+                if let Some(id) = update["result"]["session"].as_str().filter(|id| *id != scope) {
+                    if let Some(h) = s.kernel.slots.get(&STATE).drafts.get(scope).copied() {
+                        crate::pickers::access::promote(s, h.id(), scope, id);
+                    }
+                    forget_draft_pick(s, scope);
+                    if shown { s.park_shown_draft(); }
+                    s.kernel.slots.get_mut(&crate::restore::RESTORE).promote_parked_draft(scope, id);
+                    s.promote_draft_tab(scope, id, update["result"]["cwd"].as_str().unwrap_or_default());
+                    if shown { s.open_now(id, tx); }
                 }
             }
             continue;
@@ -381,7 +390,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             for draft in std::mem::take(&mut s.kernel.slots.get_mut(&STATE).submitting).into_values() {
                 crate::quote::send_result(s, &draft.message, opencode_runtime::SendResult::Failed);
             }
-            s.kernel.slots.get_mut(&STATE).link = Link::ReconnectAt(now + 1.0);
+            s.kernel.slots.get_mut(&STATE).link.step(LinkEvent::Retry(now + 1.0));
             tx.wake_after(std::time::Duration::from_secs(1));
         } else if let Some(error) = update["error"].as_str() {
             crate::status_toast::fail(s, "Agent engine", error);
@@ -410,13 +419,16 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
         .unwrap_or(*s.now_ms);
     if event["type"]=="deleted" {
         use crate::session_menu::SessionMenuHost;
-        let gone=[id.to_owned()];
+        let mut gone = vec![id.to_owned()];
+        gone.extend(s.sessions.iter().filter(|info| subagents::projected(&info.id) && info.parent.as_deref() == Some(id)).map(|info| info.id.clone()));
         s.hide_archived(&gone);
-        s.sessions.retain(|info|info.id!=id);
-        s.transcripts.remove(id);
+        s.sessions.retain(|info| !gone.contains(&info.id));
+        for removed in &gone {
+            s.transcripts.remove(removed);
+            s.running.remove(removed);
+        }
         s.kernel.slots.get_mut(&STATE).replays.remove(id);
-        s.running.remove(id);
-        if s.tabs.iter().any(|t|t.id==id) || s.active_session_id()==Some(id) {
+        if s.tabs.iter().any(|t| gone.contains(&t.id)) || s.active_session_id().is_some_and(|active| gone.iter().any(|id| id == active)) {
             let server=crate::servers::runtime::active(s).clone();
             s.on_sessions_removed(&server,&gone,tx);
         }
@@ -460,7 +472,7 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
 pub fn children(s: &App, p: &Pal, parent: &str) -> Vec<El> {
     s.sessions
         .iter()
-        .filter(|i| managed(&i.id) && i.parent.as_deref() == Some(parent))
+        .filter(|i| managed(&i.id) && !subagents::projected(&i.id) && i.parent.as_deref() == Some(parent))
         .map(|child| {
             let id = child.id.clone();
             let status = if crate::surfaces::plan_review::pending(s, &id) || s.pending.iter().any(|p| p.session() == id) {

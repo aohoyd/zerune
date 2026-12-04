@@ -42,7 +42,7 @@ pub fn dispatch(s: &mut App, call: McpCall) -> Option<McpCall> {
         return None;
     }
     let request = json!({"session":parent.id,"cwd":parent.directory,"plan":parent.agent=="plan","name":call.name,"arguments":call.arguments});
-    if let Err(e) = super::command(s, json!({"op":"list","id":"connect"})) {
+    if let Err(e) = super::ensure_connection(s) {
         call.respond(McpResult::error(e));
         return None;
     }

@@ -206,6 +206,10 @@ fn apply(s: &mut App, session: &str, row: &Value) {
     let Some(seq) = row["seq"].as_i64() else {
         return;
     };
+    // Options belong to this window even when a sibling already updated the shared transcript.
+    if event["type"] == "user" {
+        s.kernel.slots.get_mut(&STATE).options.insert(session.into(), event["options"].clone());
+    }
     let key = (rune::Tracked::id(&s.transcripts), session.to_owned());
     let applied = POSITIONS.with_borrow_mut(|positions| {
         let cursor = positions.entry(key).or_default();

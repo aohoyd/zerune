@@ -1,3 +1,6 @@
+use opencode_kit::model::SessionInfo;
+mod promotion;
+use opencode_kit::model::Message;
 use rune::Tx;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
@@ -398,7 +401,7 @@ impl App {
 
     /// How wide the docked sidebar is: none for top tabs, or while it's closed.
     pub(crate) fn sidebar_shown_w(&self) -> f32 {
-        if *self.sidebar_open && self.shows_sidebar() { crate::view::sidebar::effective_w(self) } else { 0.0 }
+        if *self.sidebar_open && self.shows_sidebar() { *self.sidebar_w } else { 0.0 }
     }
 
     /// The open draft's folder, where its session will start; off a draft, the folder last picked.
@@ -728,7 +731,7 @@ impl App {
     /// `TabInfo.prompted`). One whose messages never loaded counts when the server has it.
     fn prompted(&self, id: &str) -> bool {
         match self.transcripts.get(id) {
-            Some(t) => t.has_user_message(),
+            Some(t) => t.messages.iter().any(|m| matches!(m, Message::User { .. })),
             None => self.session(id).is_some(),
         }
     }

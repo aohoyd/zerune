@@ -20,8 +20,27 @@ pub(crate) fn read_history(app: &mut App, session: &str) -> bool {
     if !owns(app, session) {
         return false;
     }
-    history::open(app, session);
+    history::open(app, super::subagents::journal(session).unwrap_or(session));
     true
+}
+
+/// Runs on the deep-link lookup worker, including when a remote server currently owns the window.
+pub(crate) fn lookup_link(id: &str) -> Option<Vec<opencode_kit::model::SessionInfo>> {
+    let path = super::connection::database()?;
+    if !path.is_file() { return None; }
+    let mut lookup = std::process::Command::new(super::connection::executable()?);
+    lookup.arg("lookup").arg(path);
+    if super::subagents::projected(id) {
+        let (parent, call) = super::subagents::projection(id)?;
+        lookup.arg(parent).arg(call);
+    } else {
+        lookup.arg(id);
+    }
+    let output = lookup.output().ok()?;
+    if !output.status.success() { return None; }
+    let data = serde_json::from_slice(&output.stdout).ok()?;
+    let rows = opencode_kit::model::parse_sessions(&data);
+    rows.iter().any(|info| info.id == id).then_some(rows)
 }
 
 /// OpenCode page reads already in flight can finish after a native chat opens.

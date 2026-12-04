@@ -81,6 +81,15 @@ async fn main() -> Result<()> {
             )
             .await
         }
+        Some("lookup") => {
+            let mut args = std::env::args_os().skip(2);
+            let path = args.next().ok_or_else(|| anyhow::anyhow!("missing database path"))?;
+            let journal = args.next().and_then(|s| s.into_string().ok()).ok_or_else(|| anyhow::anyhow!("missing session"))?;
+            let call = args.next().and_then(|s| s.into_string().ok());
+            let rows = store::Store::lookup(std::path::Path::new(&path), &journal, call.as_deref())?;
+            println!("{}", json!(rows));
+            Ok(())
+        }
         Some("shutdown") => {
             let db = std::env::args_os()
                 .nth(2)

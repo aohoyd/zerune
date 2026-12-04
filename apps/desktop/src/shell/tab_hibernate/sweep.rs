@@ -39,7 +39,7 @@ fn warm_mru_tabs(
 fn active_opening_from(s: &App) -> Option<SessionKey> {
     match &Tracked::untracked(&s.opening).as_ref()?.from {
         Route::Session { server, id } => Some((server.clone(), id.clone())),
-        Route::Draft(_) | Route::Home | Route::Automations => None,
+        Route::Draft(_) | Route::Home | Route::Automations | Route::PullRequests { .. } => None,
     }
 }
 
@@ -266,6 +266,15 @@ fn eval_current_server(
         let key = (server.clone(), sid.clone());
         let is_tab = open_tabs.contains(sid);
         let is_subagent = !is_tab && s.session(sid).is_some_and(|info| info.parent.is_some());
+        // Projected children are reconstructed from the resident parent journal.
+        #[cfg(not(target_arch = "wasm32"))]
+        if server.is_sidecar() && crate::session::agents::subagents::journal(sid)
+            .is_some_and(|parent| resident_set.contains(parent.as_str()))
+        {
+            warmth.remove(&key);
+            warm_ids.insert(sid.clone());
+            continue;
+        }
         if !is_tab && !is_subagent {
             warmth.remove(&key);
             warm_ids.insert(sid.clone());

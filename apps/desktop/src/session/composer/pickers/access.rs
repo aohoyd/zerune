@@ -206,14 +206,11 @@ pub(super) fn choose(s: &mut App, key: &str) -> bool {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn promote(s: &mut App, from: &str, id: &str) {
-    if let Some(h) = harness(s)
-        && let Some(mode) = selected(s)
+pub(crate) fn promote(s: &mut App, harness: &str, from: &str, id: &str) {
+    if let Some(c) = s.kernel.slots.try_get_mut(&CHOICES)
+        && let Some(mode) = c.staged.remove(&(harness.into(), from.into()))
     {
-        let h = h.to_owned();
-        let c = s.kernel.slots.get_or_default(&CHOICES);
-        c.staged.remove(&(h.clone(), from.into()));
-        c.staged.insert((h, id.into()), mode);
+        c.staged.insert((harness.into(), id.into()), mode);
     }
 }
 

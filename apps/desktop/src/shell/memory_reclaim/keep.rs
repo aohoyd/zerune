@@ -223,11 +223,13 @@ impl<'a> ServerKeep<'a> {
         let same = |k: &ServerKey| crate::servers::runtime::same_peer_key(k, srv);
         let route_id = match route { Route::Session { server, id } if same(server) => Some(id.as_str()), _ => None };
         let open_id = opening.and_then(|o| match &o.from { Route::Session { server, id } if same(server) => Some(id.as_str()), _ => None });
-        let shown = tabs.iter().filter(|t| !t.is_draft() && same(&t.server)).map(|t| t.id.as_str())
+        let shown: FxHashSet<&str> = tabs.iter().filter(|t| !t.is_draft() && same(&t.server)).map(|t| t.id.as_str())
             .chain(route_id).chain(open_id)
             .chain(running.iter().map(String::as_str))
             .chain(other_shown.iter().map(String::as_str))
             .collect();
+        #[cfg(not(target_arch = "wasm32"))]
+        let shown = shown.iter().copied().chain(shown.iter().filter_map(|id| crate::session::agents::subagents::journal(id))).collect();
         Self {
             srv, shown, starts, sessions_tracked, sessions: Tracked::untracked(sessions_tracked),
             catalog, lineage, parents, parents_ready: OnceCell::new(),

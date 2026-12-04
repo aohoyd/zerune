@@ -10,6 +10,19 @@ Attach a file, an image, a selection, or a file-review comment to a local chat. 
 
 In plan mode, proposals open in the session’s **Plan Review** tab. Select a line to add a comment. **Approve** starts implementation. With comments, the button changes to **Reject** and sends the feedback for revision. A planning command can also open a saved Markdown file with the session’s `review_plan` MCP tool. Approving a saved file returns the decision to that command.
 
-A chat can delegate through Rune’s MCP tools to a child using another agent. Children share the selected checkout by default. Request an isolated worktree when the child should edit independently. Open a child from the parent timeline to inspect its work. The parent can wait for the reply or send another message.
+When Codex or Claude Code spawns a native subagent, select its timeline row to open its read-only transcript.
+
+On the local backend, a top-level chat can delegate through Rune’s MCP tools to a child using another agent. Children share the selected checkout by default. Request an isolated worktree when the child should edit independently. The parent can read, message, or wait on its direct children. Select a child in the parent timeline to inspect its work.
 
 Rune stores these chats in its application data directory. **Keep running in the background** controls whether their active turns continue after quitting the desktop app.
+
+To check Codex image delivery manually, attach a red square to the first prompt and ask Codex to identify the attached image. Wait for the reply to finish. In the same chat, attach a blue circle and ask the same question. The first reply should identify the red square and the second should identify the blue circle. This checks an initial send and a follow-up. The harness fallback for a rejected active-turn steer remains unverified.
+
+To check journal replay manually, start a Codex or Claude Code chat and open the same session in a second window while a reply is streaming. Close and reopen its tab in one window. Both windows should show one copy of each turn and the same final status.
+
+## Verify migration from legacy OpenCode access settings
+
+1. In a disposable, idle OpenCode session created by an older Zerune build, use `GET /api/session/<id>` to record the permission rules. Use a session with a user rule outside the legacy block delimited by `rune.composer.access` and `rune.composer.end`.
+2. Send an ordinary prompt in the current desktop app. Read the session again and confirm that the delimited block was removed and all surrounding rules retain their values and order.
+3. Repeat with another disposable session that still has the legacy block, this time submitting a slash command.
+4. In a disposable session, remove the closing marker and attempt a send. Repeat with only the opening marker removed. In both cases the composer should report incomplete legacy rules, and the server should retain the same permission rules.

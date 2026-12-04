@@ -93,9 +93,9 @@ pub enum ReclaimMode {
 /// Returns `true` if `cur` or any transitive `parent_of` ancestor belongs to `seeds` (including an
 /// unloaded seed parent ID whose own `SessionInfo` has not landed yet). Zero heap allocation for
 /// chains of depth `<= 16`.
-pub fn has_ancestor_in<'s, 'k, S: BuildHasher>(
+pub fn has_ancestor_in<'s, K: std::borrow::Borrow<str> + Eq + std::hash::Hash, S: BuildHasher>(
     mut cur: &'s str,
-    seeds: &HashSet<&'k str, S>,
+    seeds: &HashSet<K, S>,
     mut parent_of: impl FnMut(&str) -> Option<&'s str>,
 ) -> bool {
     const INLINE_CAP: usize = 16;

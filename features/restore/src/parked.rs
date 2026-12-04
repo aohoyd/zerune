@@ -566,6 +566,8 @@ pub(crate) fn keep_edit(host: &mut dyn RestoreHost, key: String, edit: Option<Te
     }
 }
 
+mod promote;
+
 /// Takes the shown draft out of the composer: its words and the rest, tagging any disk-confirmed
 /// attachments and folding any pending or unhydrated stubs back into `parked.files`.
 pub(crate) fn take_composer_draft(host: &mut dyn RestoreHost, key: Option<&str>) -> (String, Parked) {
