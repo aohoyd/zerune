@@ -12,7 +12,9 @@ pub(crate) use self::pose::{
     code_pose_stamp, html_pose_doc_stamp, narrow_owns_pose, pane_pose_bottom_corners,
     pose_chrome_stamp,
 };
-#[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg(not(target_arch = "wasm32"))]
+mod local_watch;
 mod link_tip_stories;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod markdown_stories;
@@ -752,14 +754,9 @@ impl Feature<App> for FilesFeature {
                 .above("overlay.tool_details")
                 .with_key(|s, ev, tx| split::ready_module(s).is_some_and(|m| (m.key_video_overlay)(s, ev, tx))),
         );
-        builder.add_setup("files.split_waker", |s, w| {
-            rune::split::set_stale_build_waker(w.clone());
-            s.kernel.slots.get_or_default_mut_untracked(&split::WORKSPACE_CODE_SPLIT).set_waker(w.clone());
-            #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
-            split::init_eager(s, w);
-            #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
-            let _ = w;
-        });
+        #[cfg(not(target_arch = "wasm32"))]
+        local_watch::register(builder);
+        builder.add_setup("files.waker", |s, w| s.kernel.slots.get_mut(&FILES).set_waker(w));
         // Precaution: reads `active_session_id()`, which `jobs.poll` closures may mutate.
         builder
             .schedule(crate::tick::stage::INGEST_PAGES, "files.reply_links", |s, _, tx| {
