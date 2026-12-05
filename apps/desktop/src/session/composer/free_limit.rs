@@ -89,6 +89,10 @@ pub(crate) fn forget_server(app: &mut App, server: &ServerKey) {
 
 /// Whether the panel shows over a session's composer (`region.tsx:613-620`).
 pub(crate) fn shown(s: &App) -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(&*s.route, Route::Session { id, .. } if crate::session::agents::owns(s, id)) {
+        return false;
+    }
     let Route::Session { server, .. } = &*s.route else {
         return false;
     };
