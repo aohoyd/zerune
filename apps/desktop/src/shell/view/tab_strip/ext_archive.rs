@@ -11,10 +11,11 @@ pub(crate) fn archive_button(p: &Pal, target: &Target, mark: Option<TabItemStatu
     let (server, id) = (target.server.clone(), target.id.clone());
     let button = row().key(format!("archive-{id}")).role("button").label_static(opencode_i18n::t!("common.archive"))
         .help(opencode_i18n::t!("common.archive")).focusable(true).focus_inset(p).size(20.0,20.0)
-        .center().radius(4.0).press(p.pressed)
-        .on_press_tx(move |s: &mut App, tx| {
+        .center().radius(4.0).hover(p.hover).press(p.pressed)
+        .hover_motion(session_view::style::INSTANT, session_view::style::INSTANT)
+        .on_press(move |s: &mut App, tx: &mut rune::Tx| {
             crate::servers::runtime::with_server(s, &server, |s| {
-                if !s.subtree_busy(&id) && s.session(&id).is_some_and(|info| info.archived.is_none()) {
+                if !s.subtree_busy(&id) && s.session(&id).is_some_and(|info| info.archived().is_none()) {
                     s.archive_session(&id, tx);
                 }
             });
