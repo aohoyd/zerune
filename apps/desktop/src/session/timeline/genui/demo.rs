@@ -141,6 +141,7 @@ fn prompt(s: &mut App) {
 }
 
 fn open(s: &mut App, _: &mut Play<App>) {
+    crate::plugin_host::boot_builtin(s, "rune-ui");
     s.finish_stream();
     prompt(s);
     match *s.fixture_run.variant {
