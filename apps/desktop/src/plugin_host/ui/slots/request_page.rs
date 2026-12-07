@@ -28,7 +28,10 @@ pub fn pull_requests_page(app: &App, p: &Pal, width: f32, height: f32) -> El {
         ("height", Data::Number(height.into())),
     ]);
     let slots = find_slots(app, SlotName::PullRequestsMain.as_str());
-    let body = render_ordered(app, p, slots, |s| format!("slot:pull-requests.main:{}", s.id), props, None);
+    use std::hash::Hasher;
+    let mut hash = std::hash::DefaultHasher::new();
+    super::super::surfaces::hash_data(&props, &mut hash);
+    let body = render_ordered(app, p, slots, |id| format!("slot:pull-requests.main:{id}"), hash.finish(), || props.clone());
     if body.is_empty() {
         return rune::text("Enable the Pull and merge requests plugin to open this page.").color(p.muted);
     }

@@ -4988,7 +4988,7 @@ What a slot's render receives.
 | Field | Type | Description |
 |---|---|---|
 | `projects` | `BoardProject[] \| undefined` | Project inventory on the Pull requests page. Since 1.16. |
-| `height` | `number \| undefined` | Available page height. Since 1.16. |
+| `height` | `number \| undefined` | Available height in points for the Pull requests page and window slots. Since 1.16. |
 | `sessionId` | `string \| undefined` | Session slots: the session. |
 | `directory` | `string \| undefined` | The session's workspace folder, or the initial project directory for the Pull requests page. |
 | `active` | `boolean \| undefined` | `session.header`: the timeline is on screen. |
@@ -4996,7 +4996,6 @@ What a slot's render receives.
 | `shown` | `boolean \| undefined` | `session.location.menu`: the menu is open. |
 | `pane` | `string \| undefined` | New tab slots: the pane (`side`, `split`, or `bottom`). |
 | `width` | `number \| undefined` | New tab, Pull requests, `window.bottom`, and `window.right` slots: the available width in points. |
-| `height` | `number \| undefined` | `window.bottom` and `window.right` slots: the available height in points. Since 1.17. |
 | `focusToken` | `number \| undefined` | New tab slots: incremented when the user explicitly asked for this New tab, so its first field takes focus once. On the Pull requests page it identifies the current visit. |
 | `server` | `string \| undefined` | Home, draft, sidebar, and overlay slots: the active server key. The Pull requests page receives the server key captured when it opened. Since 1.14. |
 | `messageId` | `string \| undefined` | `session.message.footer` and `session.message.menu`: the message id. Since 1.14. |

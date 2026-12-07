@@ -20,7 +20,7 @@ use rune::{Align, Color, El, Key, KeyEvent, KeyPlatform, Side, TextStyle, Transi
 use rune_theme_opencode::icons as ic;
 
 use super::hover::ModelHover;
-use super::{Kind, PickerHost, Pickers};
+use super::{Kind, PickerHost};
 
 /// `FLYOUT_WIDTH_PX` floor; expands up to `MAX_W` so longer localized labels fit cleanly.
 const W: f32 = 160.0;
@@ -67,7 +67,7 @@ fn active_option_key_in(s: &dyn flyout_ops::FlyoutOps) -> Option<Cow<'static, st
     let variants = s.picker_variants(flyout)?;
     Some(match i {
         0 => Cow::Borrowed("effort-default"),
-        i => variants.get(i - 1).map_or_else(|| Cow::Borrowed("effort-favorite"), |v| Cow::Owned(["effort-", v.as_str()].concat())),
+        i => variants.iter().filter(|v| !is_default_effort(v)).nth(i - 1).map_or_else(|| Cow::Borrowed("effort-favorite"), |v| Cow::Owned(["effort-", v.as_str()].concat())),
     })
 }
 
@@ -106,6 +106,7 @@ mod flyout_ops {
     }
 
     pub(super) trait FlyoutOps {
+        fn picker_variants(&self, key: &str) -> Option<std::borrow::Cow<'_, [String]>>;
         fn pickers(&self) -> &Pickers;
         fn picker_items(&self) -> PickerItems;
         fn model_effort(&self, key: &str) -> Option<String>;
@@ -119,6 +120,7 @@ mod flyout_ops {
     const _: Option<&dyn FlyoutOps> = None;
 
     impl<S: PickerHost> FlyoutOps for S {
+        fn picker_variants(&self, key: &str) -> Option<std::borrow::Cow<'_, [String]>> { PickerHost::picker_variants(self, key) }
         fn pickers(&self) -> &Pickers { <S as PickerHost>::pickers(self) }
         fn picker_items(&self) -> PickerItems { <S as PickerHost>::picker_items(self) }
         fn model_effort(&self, key: &str) -> Option<String> { <S as PickerHost>::model_effort(self, key) }
@@ -227,10 +229,10 @@ fn build_flyout(s: &dyn flyout_ops::FlyoutOps, p: &Pal, inputs: FlyoutInputs<'_>
     let fav_spec = flyout_ops::ItemSpec { lit, id: Cow::Borrowed("effort-favorite"), role: "menuitem", checked: None, label: Cow::Borrowed(favorite), end: keycaps(p, fav_caps, fav_lit) };
     list = list.child(s.item(p, fav_spec, flyout_ops::ItemAction::ToggleFavorite { key: flyout_key }));
     if let Some(model) = model {
-    list = list.child(separator(p, "details-separator"));
-    let summary = opencode_i18n::t!("model.details.summary", provider = &*model.group, context = compact(context));
-    flyout_w = flyout_w.max(2.0 * (12.0 + MENU.inset) + measure(&summary, STATS));
-    list = list.child(details(p, model, summary));
+        list = list.child(separator(p, "details-separator"));
+        let summary = opencode_i18n::t!("model.details.summary", provider = &*model.group, context = compact(context));
+        flyout_w = flyout_w.max(2.0 * (12.0 + MENU.inset) + measure(&summary, STATS));
+        list = list.child(details(p, model, summary));
     }
     let max_w = rune::memo::layout("picker-model-scrim")
         .filter(|r| r[2] > 0.0)

@@ -170,7 +170,7 @@ pub trait QueueHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {
         let _ = (session, draft);
     }
     /// Whether the checked-out queue owns the composer currently on screen.
-    fn queue_composer_shown(&self, session: &str) -> bool { self.active_session_id() == Some(session) }
+    fn queue_composer_shown(&self, session: &str) -> bool { self.composer_holds_session(session) }
     /// Returns review-note attachments from a withdrawn admission to their owning composer.
     fn restore_review_notes(&mut self, _session: &str, _admission: &str) {}
     /// Merges text and attachments into the saved/parked draft of a non-shown `session`.

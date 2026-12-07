@@ -104,7 +104,7 @@ pub(super) fn label(s: &App) -> String {
 }
 
 pub(super) fn rows(s: &App) -> Vec<Item> {
-    let agents = &s.pickers().agents;
+    let agents = &s.pickers().catalog.agents;
     let native = harness(s).is_some();
     let modes = Access::ALL.to_vec();
     #[cfg(not(target_arch = "wasm32"))]
@@ -166,7 +166,7 @@ pub(super) fn enabled(s: &App, key: &str) -> bool {
     } else {
         plan::AGENT
     };
-    s.pickers().agents.iter().any(|agent| agent == next)
+    s.pickers().catalog.agents.iter().any(|agent| agent == next)
 }
 
 pub(super) fn choose(s: &mut App, key: &str) -> bool {

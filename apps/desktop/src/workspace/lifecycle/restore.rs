@@ -33,8 +33,7 @@ use std::sync::{Arc, Mutex};
 
 use opencode_feature_panels::persist::SideSnapshot;
 use opencode_kernel::{Feature, KernelBuilder, Slot};
-use opencode_kit::client::PathAttachment;
-use opencode_kit::model::{Attachment, PromptComment, Transcript};
+use opencode_kit::{client::PathAttachment, model::{Attachment, PromptComment, Transcript}, servers::{ServerKey, TabKey}};
 use opencode_kit::servers::{ServerKey, TabKey};
 use opencode_runtime::composer_mode::Mode;
 use opencode_servers::tabs::{ClosedTab, WindowDoc};

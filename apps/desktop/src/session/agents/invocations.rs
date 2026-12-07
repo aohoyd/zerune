@@ -122,6 +122,7 @@ pub(crate) fn suggest_input(s: &mut App, tx: &mut Tx) -> bool {
         machine::Event::Input {
             context: None,
             context_open: None,
+            directory: None,
             command: Some(&query),
         },
         tx,
@@ -223,15 +224,7 @@ pub(super) fn received(s: &mut App, update: &Value, tx: &mut Tx) -> bool {
             rows.iter()
                 .filter_map(|row| {
                     let name = row["name"].as_str()?.to_owned();
-                    Some(Item {
-                        id: row["link"].as_str()?.into(),
-                        title: name.clone(),
-                        name,
-                        description: row["description"].as_str()?.into(),
-                        keys: vec![],
-                        builtin: None,
-                        args: true,
-                    })
+                    Some(Item::external(row["link"].as_str()?.into(), name, row["description"].as_str()?.into()))
                 })
                 .collect()
         })

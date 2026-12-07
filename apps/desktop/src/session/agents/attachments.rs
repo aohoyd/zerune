@@ -162,6 +162,7 @@ impl Payload {
                     return None;
                 }
                 Some(PathAttachment {
+                    mentions: Vec::new(),
                     name: opencode_kit::path::basename(path).into(),
                     path: opencode_kit::path::absolute(&directory, path),
                     mime: if kind == "reference" {
@@ -229,6 +230,7 @@ impl Payload {
                 .and_then(|_| std::fs::write(&path, bytes.as_ref()))
                 .map_err(|e| format!("Cannot stage {}: {e}", f.name))?;
             paths.push(PathAttachment {
+                mentions: Vec::new(),
                 name: f.name,
                 mime: f.mime,
                 path: path.to_string_lossy().into_owned(),
@@ -249,6 +251,7 @@ impl Payload {
                 f.start, f.end
             ));
             paths.push(PathAttachment {
+                mentions: Vec::new(),
                 name: format!("{}:{}-{}", f.path, f.start, f.end),
                 path,
                 mime: "text/plain".into(),

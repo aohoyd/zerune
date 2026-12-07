@@ -247,7 +247,7 @@ pub trait PickerHost: Sized + 'static {
 
     fn picker_extra_variants(&self, _key: &str) -> Option<Vec<String>> { None }
     fn picker_variants(&self, key: &str) -> Option<std::borrow::Cow<'_, [String]>> {
-        self.pickers().models.iter().find(|m| m.key == key)
+        self.pickers().catalog.models.iter().find(|m| m.key == key)
             .map(|m| std::borrow::Cow::Borrowed(m.variants.as_slice()))
             .or_else(|| self.picker_extra_variants(key).map(std::borrow::Cow::Owned))
     }
@@ -462,7 +462,7 @@ pub trait PickerHost: Sized + 'static {
     fn step_effort(&mut self, key: &str, step: i64) -> bool {
         let Some(now) = self.model_effort(key) else { return false };
         let Some(variants) = self.picker_variants(key) else { return false };
-        let options: Vec<String> = std::iter::once(String::new()).chain(variants.iter().cloned()).collect();
+        let options: Vec<String> = std::iter::once(String::new()).chain(variants.iter().filter(|v| !opencode_kit::model::is_default_effort(v)).cloned()).collect();
         let at = options.iter().position(|v| *v == now);
         let next = options[cycle(options.len(), at, step)].clone();
         self.pickers_mut().stage_effort(key, &next);

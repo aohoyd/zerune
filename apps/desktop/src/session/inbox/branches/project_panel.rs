@@ -31,6 +31,6 @@ pub(in crate::session::inbox) fn prepare(s: &mut App, server: &ServerKey, now: f
             changed = true;
         }
     }
-    if changed { rune::Tracked::touch(&s.sidebar_inbox); }
+    if changed { rune::Tracked::touch(s.sidebar_inbox.state_tracked()); }
     (archive_changed || changed, branches_ready)
 }

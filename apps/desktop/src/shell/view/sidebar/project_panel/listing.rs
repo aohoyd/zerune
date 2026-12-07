@@ -1,6 +1,6 @@
 //! Shared visible order for rendering and keyboard navigation. Official's
 //! packages/app/src/shell/titlebar/recent-sessions.tsx numbers rows after the visible pins.
-use super::{EXPANDED, FIRST, recent};
+use super::{EXPANDED, FIRST};
 use crate::{App, Route};
 use crate::inbox_model::InboxStatus;
 use opencode_kit::model::{Project, SessionInfo};
@@ -26,7 +26,7 @@ pub(super) struct Listing<'a> {
 
 impl<'a> Listing<'a> {
     pub(super) fn read(s: &'a App) -> Self {
-        let (pins, sessions) = recent::sessions(s);
+        let (pins, sessions) = sessions(s);
         let mut groups = HashMap::<Option<String>, Vec<&SessionInfo>>::new();
         for session in sessions {
             let dir = s.project_for_session(session).map(|p| same_directory_key(&p.directory));
@@ -84,4 +84,29 @@ impl<'a> Listing<'a> {
 
 pub(crate) fn visible_uids(s: &App) -> Vec<String> {
     Listing::read(s).uids(s)
+}
+
+fn sessions(s: &App) -> (Vec<&SessionInfo>, Vec<&SessionInfo>) {
+    let here = crate::servers::runtime::active(s);
+    if crate::servers::registry::is_hidden(s, here) {
+        return (Vec::new(), Vec::new());
+    }
+    let st = &s.project_state.recent;
+    let shown = |i: &&SessionInfo| !crate::session_menu::preferences::hidden(here, &i.id);
+    let pinned: Vec<&SessionInfo> = st
+        .pins
+        .iter()
+        .filter_map(|k| super::super::state::split(k))
+        .filter(|(server, _)| *server == here.as_str())
+        .filter_map(|(_, id)| s.session(id))
+        .filter(|i| i.archived.is_none())
+        .filter(shown)
+        .collect();
+    let recent: Vec<&SessionInfo> = s
+        .sessions
+        .iter()
+        .filter(|i| i.parent.is_none() && i.archived.is_none() && !crate::view::is_automation(&i.title) && !pinned.iter().any(|p| p.id == i.id))
+        .filter(shown)
+        .collect();
+    (pinned, recent)
 }

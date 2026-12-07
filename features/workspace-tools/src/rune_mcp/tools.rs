@@ -66,17 +66,16 @@ pub(super) struct LazyCatalog {
 
 impl LazyCatalog {
     pub(super) fn get(&mut self, suppress_local_only: bool) -> Arc<[McpTool]> {
-        let all = self.all.get_or_insert_with(catalog);
         if suppress_local_only {
             Arc::clone(self.filtered.get_or_insert_with(|| {
-                all.iter()
+                catalog().iter()
                     .filter(|t| !super::is_local_only_tool(&t.name))
                     .cloned()
                     .collect::<Vec<_>>()
                     .into()
             }))
         } else {
-            Arc::clone(all)
+            Arc::clone(self.all.get_or_insert_with(|| super::ext_local::with_local_tools(catalog().to_vec()).into()))
         }
     }
 }
