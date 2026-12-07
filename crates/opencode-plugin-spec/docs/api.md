@@ -3331,7 +3331,9 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 | `onAnnotation` | `UiHandler \| undefined` | Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value. |
 | `expand` | `boolean \| undefined` | Shows unchanged lines in full. |
 | `file` | `string \| undefined` | Shows only this file's changes, under its header. |
-| `revealLine` | `number \| undefined` | Scrolls to this line of the new side, from 1, once it shows. |
+| `revealLine` | `number \| undefined` | Scrolls to this line, from 1, once it shows. Defaults to the new side. |
+| `revealToken` | `number \| undefined` | Change to request another scroll to the same custom diff line. |
+| `revealSide` | `CommentSide \| undefined` | Side of revealLine in a custom diff document. |
 | `list` | `boolean \| undefined` | Every file as a row that opens to its unified diff, under a header with the totals and Expand all: the narrow Changes view. Its children sit at the header's start. |
 
 ### UiFileTreeProps

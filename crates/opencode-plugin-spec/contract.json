@@ -1427,7 +1427,9 @@
       { "name": "onAnnotation", "type": "UiHandler?", "doc": "Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value." },
       { "name": "expand", "type": "boolean?", "doc": "Shows unchanged lines in full." },
       { "name": "file", "type": "string?", "doc": "Shows only this file's changes, under its header." },
-      { "name": "revealLine", "type": "integer?", "doc": "Scrolls to this line of the new side, from 1, once it shows." },
+      { "name": "revealLine", "type": "integer?", "doc": "Scrolls to this line, from 1, once it shows. Defaults to the new side." },
+      { "name": "revealToken", "type": "integer?", "doc": "Change to request another scroll to the same custom diff line." },
+      { "name": "revealSide", "type": "CommentSide?", "doc": "Side of revealLine in a custom diff document." },
       { "name": "list", "type": "boolean?", "doc": "Every file as a row that opens to its unified diff, under a header with the totals and Expand all: the narrow Changes view. Its children sit at the header's start." }
     ] },
     { "name": "UiFileTreeProps", "kind": "record", "extends": ["UiLayoutProps"], "doc": "`ui.fileTree` props. Native: tree flattening, file icons and keyboard navigation stay in the host. A secondary click on a row offers the apps that open it.", "fields": [

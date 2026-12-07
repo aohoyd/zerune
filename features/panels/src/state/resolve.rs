@@ -86,7 +86,7 @@ fn resolve_side_region_now(host: &dyn PanelsHost) -> Option<ResolvedRegion> {
     // The strip is the root's; its panels list and draw for the routed session, as Desktop's
     // `layout.tabs(panelKey)` beside `panelInput(view)` (`session-layout.ts`, `panels.tsx`).
     let session_id = host.panel_session_id()?.to_owned();
-    let view_session = host.active_session_id()?.to_owned();
+    let view_session = host.active_session_id().unwrap_or(&session_id).to_owned();
     Some(resolve_side_region_for(host, session_id, view_session, true))
 }
 

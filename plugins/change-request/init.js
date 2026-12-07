@@ -16,6 +16,22 @@ module.exports = plugin.defineWindow((ctx) => {
         .SessionValue("request", { url: "", head: "", base: "", generation: 0, title: "", selection: "legacy" });
     const entries = new Map(),
         scope = (key) => (servers.Current() || "local") + "\0" + key;
+    async function openRequest() {
+        const session = sessions.Routed();
+        if (!session || !server.IsLocal()) return;
+        const url = await dialog.PromptAsync({
+            title: "Open PR or MR",
+            placeholder: "PR/MR URL or source branch (blank for current branch)",
+            initial: saved.Get(session.id).url,
+            confirmLabel: "Open",
+        });
+        if (url == null || !server.IsLocal()) return;
+        const current = sessions.Routed();
+        if (current?.id !== session.id || current.serverId !== session.serverId) return;
+        if (!["selected", "visible"].includes(layout.PanelState("review:changes", session.id)))
+            layout.OpenPanel("review:changes", { sessionId: session.id });
+        load(current.id, current.directory, url.trim(), null);
+    }
     let closeBoard;
     function selectSource(key, selection) {
         const record = { ...saved.Get(key) },
@@ -28,6 +44,7 @@ module.exports = plugin.defineWindow((ctx) => {
     function publish() {
         contracts.Provide("change-request.review", {
             publishComment,
+            openRequest,
             selectSource(key, selection) {
                 if (key === "board" || !["local", "request"].includes(selection)) return;
                 selectSource(key, selection);
@@ -62,6 +79,7 @@ module.exports = plugin.defineWindow((ctx) => {
                     base: r.base,
                     reference: r.url + "@" + r.base + ".." + r.head,
                     unavailableFiles: r.unavailableFiles,
+                    discussionError: s.discussions.kind === "failed" ? s.discussions.message : undefined,
                     title: r.title,
                     author: r.author,
                     source: r.source,
@@ -69,6 +87,10 @@ module.exports = plugin.defineWindow((ctx) => {
                     headBranch: r.headBranch,
                     baseBranch: r.baseBranch,
                 };
+            },
+            discussions(key) {
+                const discussions = entries.get(scope(key))?.state.discussions;
+                return discussions?.kind === "ready" ? discussions.records : [];
             },
             snapshot(key) {
                 return entries.get(scope(key))?.state.snapshot || null;
@@ -98,8 +120,10 @@ module.exports = plugin.defineWindow((ctx) => {
             release(key) {
                 if (key !== "board" && entries.delete(scope(key))) publish();
             },
-            back() {
+            closedBoard() {
+                entries.delete(scope("board"));
                 closeBoard();
+                publish();
             },
         });
     }
@@ -123,7 +147,7 @@ module.exports = plugin.defineWindow((ctx) => {
                 if (pin && (r.head !== pin.head || r.base !== pin.base))
                     throw new Error("The request changed. Use Open PR or MR to review the latest revision.");
                 const snapshot = provider.snapshot(r);
-                entry.state = { kind: "ready", request: r, snapshot };
+                entry.state = { kind: "ready", request: r, snapshot, discussions: { kind: "loading" } };
                 if (key !== "board" && scope(key) === scoped) {
                     const selection = saved.Get(key).selection || "legacy";
                     if (selection !== "local") comments.ReviewSelect(key, snapshot);
@@ -136,6 +160,16 @@ module.exports = plugin.defineWindow((ctx) => {
                         selection,
                     });
                 }
+                publish();
+                let result;
+                try {
+                    const discussions = await require("./discussions").load(process, directory, r, snapshot);
+                    result = { kind: "ready", records: discussions };
+                } catch (error) {
+                    result = { kind: "failed", message: String(error) };
+                }
+                if (entries.get(scoped) !== entry) return;
+                entry.state.discussions = result;
             } catch (e) {
                 if (entries.get(scoped) !== entry) return;
                 entry.state = { kind: "failed", url, message: String(e) };
@@ -144,8 +178,12 @@ module.exports = plugin.defineWindow((ctx) => {
         });
     }
     closeBoard = board.register(ctx, (directory, url) => {
-        if (directory && url) load("board", directory, url, null);
+        if (directory && url) {
+            load("board", directory, url, null);
+            layout.OpenPanel("review:changes", { sessionId: "board", pane: "side" });
+        }
         else {
+            if (entries.has(scope("board"))) layout.ClosePanel("review:changes", { sessionId: "board" });
             entries.delete(scope("board"));
             publish();
         }
@@ -157,30 +195,23 @@ module.exports = plugin.defineWindow((ctx) => {
         section: "session",
         requiresSession: true,
         enabled: () => server.IsLocal(),
-        run: async () => {
-            const session = sessions.Routed();
-            if (!session || !server.IsLocal()) return;
-            const url = await dialog.PromptAsync({
-                title: "Open PR or MR",
-                placeholder: "Request URL or current branch",
-                initial: saved.Get(session.id).url,
-                confirmLabel: "Open",
-            });
-            if (url == null || !server.IsLocal()) return;
-            const current = sessions.Routed();
-            if (current?.id !== session.id || current.serverId !== session.serverId) return;
-            layout.OpenPanel("review:changes", { sessionId: session.id });
-            load(current.id, current.directory, url.trim(), null);
-        },
+        run: openRequest,
     });
+    let reviewServer = servers.Current();
     sessions.RoutedChanged.Connect((session) => {
-        const current = session && scope(session.id);
-        let changed = false;
-        for (const key of entries.keys())
-            if (key !== current && key !== scope("board")) {
-                entries.delete(key);
-                changed = true;
-            }
-        if (changed) publish();
+        const current = servers.Current();
+        if (current !== reviewServer) {
+            reviewServer = current;
+            for (const key of entries.keys())
+                if (!key.endsWith("\0board")) entries.delete(key);
+            publish();
+        }
+        if (!session) return;
+        const entry = entries.get(scope(session.id));
+        if (entry?.state.kind !== "ready" || saved.Get(session.id).selection === "local") return;
+        const snapshot = entry.state.snapshot,
+            bound = comments.ReviewContext(session.id);
+        if (bound?.url !== snapshot.url || bound.head !== snapshot.head || bound.base !== snapshot.base)
+            comments.ReviewSelect(session.id, snapshot);
     });
 });

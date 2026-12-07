@@ -179,17 +179,17 @@ function sourceLabel(env, mode) {
 // 13 / 16 at 530 in select-v2's text-text-base and its 16 pt chevron, which lists the sources
 // this folder has; with one source, just its name (`ps-2 pe-1`).
 panel.title = function (env, view, sid, key) {
-    if (env.request) return env.request.title(view, key);
-    const choice = env.requestChoice?.(sid);
+    const request = env.request;
+    const choice = request ? { label: "MR/PR" } : env.requestChoice?.(sid);
     const doc = panel.doc(env, sid);
-    const sources = doc.Sources();
+    const sources = request ? request.localSources() : doc.Sources();
     // No source to name yet (`ReviewTitle`, `parts.tsx`: nothing until `canReview` and an option):
     // the session isn't listed, so its saved source can't be read.
     if (sources.length === 0 && !choice) {
         return ui.row({ key: `${key}-held`, h: 24 }, []);
     }
     const current = doc.Source();
-    const label = ui.text(sourceLabel(env, current), {
+    const label = ui.text(request ? choice.label : sourceLabel(env, current), {
         size: 13,
         weight: "medium",
         lineHeight: 16,
@@ -199,7 +199,7 @@ panel.title = function (env, view, sid, key) {
         shrink: true,
         minW: 0,
     });
-    if (sources.length <= 1 && !choice) {
+    if (sources.length + (choice ? 1 : 0) <= 1) {
         return ui.row({ key: `${key}-static`, h: 24, pl: 8, pr: 4, align: "center" }, [label]);
     }
     const chevron = ui.icon("select-chevron", { size: 16, color: "icon-weak", shrink: false });
@@ -226,11 +226,12 @@ panel.title = function (env, view, sid, key) {
                 for (const mode of sources) {
                     items.push({ id: mode, title: sourceLabel(env, mode), checked: mode === current });
                 }
-                if (choice) items.push({id:"request", title:choice.label});
+                if (choice) items.push({id:"request", title:choice.label, checked: !!request});
                 const picked = await env.Menu.OpenAsync({ anchorKey: key, items, minWidth: 164 });
-                if (picked === "request" && choice) { choice.select(); return; }
+                if (picked === "request" && choice) { choice.select?.(); return; }
                 if (picked != null && picked !== current) {
-                    panel.setSource(env, sid, picked);
+                    if (request) request.selectLocal(picked);
+                    else panel.setSource(env, sid, picked);
                 }
             },
         },
@@ -411,6 +412,7 @@ function noGit(env) {
     );
 }
 
+// Shared with the forge view, following packages/session-ui/src/v2/components/session-review-v2.tsx.
 // The sidebar: its header (source, totals, Open in without changes), the filter and the tree.
 function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact) {
     const totals = doc.Totals();
@@ -427,7 +429,11 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact) {
     if (totals.files === 0 && !env.request) {
         headerEnd.push(ui.openInButton({ key: "review-open-in", path: "" }));
     }
-    const headerItems = [titleNode];
+    const headerItems = [env.requestHeading
+        ? ui.row({ align: "center", gap: 6, grow: 1, shrink: true, minW: 0 }, [
+            ui.row({ minW: 72, shrink: false, align: "center" }, [titleNode]), env.requestHeading,
+        ])
+        : titleNode];
     if (headerEnd.length > 0) {
         headerItems.push(ui.row({ gap: 8, align: "center" }, headerEnd));
     }
@@ -509,7 +515,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact) {
             return ui.col({ w: "full", grow: 1, minH: 0 }, [ui.fileTree(treeProps)]);
         }
     );
-    return ui.col({ w: "full", h: "full" }, [header, filter, list]);
+    return ui.col({ w: "full", h: "full" }, [header, filter, list, ...(env.footer ? [env.footer] : env.localFooter ? [env.localFooter(sid, doc)] : [])]);
 }
 
 // The toolbar: with the sidebar shut its title, totals and the file's place; the file arrows;
@@ -541,7 +547,9 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
             let metaRow = null;
             if (!opened) {
                 const totals = doc.Totals();
-                const meta = [panel.title(env, view, sid, "review-mode-btn"), counts(totals.added, totals.removed)];
+                const meta = [panel.title(env, view, sid, "review-mode-btn")];
+                if (env.requestHeading) meta.push(env.requestHeading);
+                meta.push(counts(totals.added, totals.removed));
                 if (order.length > 0) {
                     const displayIndex = index === -1 ? 1 : index + 1;
                     meta.push(
@@ -598,7 +606,14 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
                     themeKey
                 )
             );
-            const segments = [];
+            const segments = env.headerActions ? [...env.headerActions] : [
+                ui.iconButton({ key: "local-review-chat", icon: "comment", label: "Review in chat", help: "Review in chat", variant: "ghost-muted", size: "small",
+                    onPress: () => {
+                        const session = env.Sessions.Get(sid);
+                        if (session) env.Layout.NewDraft(session.directory, "Review the " + sourceLabel(env, doc.Source()) + " from session " + sid + ".");
+                    },
+                }),
+            ];
             if (active && !env.request) {
                 segments.push(ui.openInButton({ key: "review-open-in", path: active }));
             }
@@ -727,7 +742,7 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
 
 // The Review tab in the side region.
 panel.wide = function (env, view, props) {
-    const sid = props.sessionId;
+    const sid = env.request?.viewKey || props.sessionId;
     const doc = panel.doc(env, sid);
     const status = doc.Status();
     const cur = panel.cachedTree(env, sid);
@@ -742,9 +757,10 @@ panel.wide = function (env, view, props) {
     const mainWidth = props.width > 0 ? Math.max(0, props.width - sidebarW) : 0;
     const main = [];
     const hasRows = doc.Totals().files > 0;
-    if (hasRows || !bar.opened) {
-        main.push(toolbar(env, view, sid, doc, order, active, bar.opened, cur.treeVersion, bar.side, mainWidth));
+    if (hasRows || !bar.opened || env.request) {
+        main.push(toolbar(env, view, sid, doc, order, active, bar.opened, cur.treeVersion, bar.side, compact));
     }
+    if (env.notice) main.push(ui.text(env.notice, { px: 16, wrap: true, color: "text-weak" }));
     if (status === "loading" && order.length === 0) {
         main.push(loading(env));
     } else if ((status === "error" || status === "offline") && order.length === 0) {
@@ -758,6 +774,9 @@ panel.wide = function (env, view, props) {
     } else {
         const diffProps = {
             diff: env.request?.preview ?? doc,
+            revealLine: env.request?.revealLine,
+            revealSide: env.request?.revealSide,
+            revealToken: env.request?.revealToken,
             annotations: env.request?.annotations,
             onAnnotation: env.request?.onAnnotation,
             mode: env.style.Get().diffStyle,

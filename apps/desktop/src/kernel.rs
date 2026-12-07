@@ -103,7 +103,6 @@ macro_rules! forward_stateless_to {
     };
 }
 pub(crate) use forward_stateless_to;
-
 /// Expands standard repeated `*Host` trait methods on `App`.
 macro_rules! delegate_app_host_methods {
     ($($item:ident),+ $(,)?) => { $($crate::kernel::delegate_app_host_methods!(@one $item);)+ };
@@ -173,7 +172,6 @@ macro_rules! delegate_app_host_methods {
     (@one close_side_tab) => { fn close_side_tab(&mut self, key: &str, tx: &mut rune::Tx) { crate::App::close_side_tab(self, key, tx); } };
 }
 pub(crate) use delegate_app_host_methods;
-
 impl AppEnv for App {
     fn clock(&self) -> f64 { *self.clock }
     fn now_ms(&self) -> i64 { *self.now_ms }
@@ -192,15 +190,16 @@ impl AppEnv for App {
             _ => None,
         }
     }
+    fn panel_session_id(&self) -> Option<&str> {
+        App::panel_session_id(self)
+    }
     fn panel_root<'a>(&'a self, sid: &'a str) -> &'a str { App::panel_root(self, sid) }
 }
-
 impl AppFeedback for App {
     fn toast_say(&mut self, title: String, description: String) { crate::status_toast::say(self, title, description); }
     fn toast_succeed(&mut self, title: String, description: String) { crate::status_toast::succeed(self, title, description); }
     fn toast_fail(&mut self, title: String, description: String) { crate::status_toast::fail(self, title, description); }
 }
-
 impl AppOverlays for App {
     fn on_overlay_opened(&mut self, id: &'static str, return_focus: Option<String>) {
         let mut entry = OverlayEntry::new(id, OverlayKind::Dialog);
@@ -209,12 +208,10 @@ impl AppOverlays for App {
         }
         let _ = self.kernel.step_overlay(OverlayEvent::Push(entry));
     }
-
     fn on_overlay_closed(&mut self, id: &'static str) {
         let _ = self.kernel.step_overlay(OverlayEvent::Close(id));
     }
 }
-
 /// Builds a window's kernel with all decoupled features and core surfaces registered.
 pub fn build() -> Kernel<App> {
     let mut b = KernelBuilder::new();

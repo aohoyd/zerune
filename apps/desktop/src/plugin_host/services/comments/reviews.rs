@@ -90,7 +90,7 @@ pub fn prompt(app: &App) -> Option<String> {
     };
     let ctx = binding::get(&key(app, sid))?;
     Some(format!(
-        "Review snapshot: {}\nFor review findings, call add_review_comment with this review reference. Use info for observations, warning for concrete issues, and critical for severe issues. Use general placement for cross-file findings.",
+        "Review snapshot: {}\nFor review findings, call add_review_comment with this review reference. Use info for observations, warning for concrete issues, and critical for severe issues. Anchor each finding inline to the most relevant line in the reviewed diff, including findings that span multiple files. Supply the repository-relative path, old or new side, and line number from that side. Use general placement only when no diff line illustrates the finding.",
         ctx.reference()
     ))
 }

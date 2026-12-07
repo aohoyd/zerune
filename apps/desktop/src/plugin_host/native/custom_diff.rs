@@ -26,7 +26,7 @@ pub(crate) use self::render::render_impl;
 const MAX_DOCS_PER_PLUGIN: usize = 64;
 const MAX_RETAINED_BYTES_PER_PLUGIN: usize = 16 * 1024 * 1024;
 
-type AppliedProps = (Option<DiffMode>, Option<ExpandMode>, Option<String>);
+type AppliedProps = (Option<DiffMode>, Option<ExpandMode>, Option<String>, Option<(LineRef, u64)>);
 
 pub struct CustomDiffEntry {
     pub plugin: String,

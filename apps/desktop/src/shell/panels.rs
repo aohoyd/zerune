@@ -90,10 +90,18 @@ impl PanelsHost for App {
         fn command_chord(&self, id: &str) -> Option<Chord> = command_chord;
         fn command_strokes(&self, id: &str) -> Vec<Chord> = command_strokes;
     );
+    fn panel_providers(&self) -> Vec<PanelRegistration> {
+        plan_review::providers(self)
+    }
+    fn panel_list(&self, ctx: &PanelSessionCtx<'_>) -> Vec<PanelTabDesc> {
+        if ctx.plugin == plan_review::PLUGIN { return plan_review::list(self, ctx.session_id) }
+        dispatch::list(self, ctx)
+    }
+    fn panel_render(&self, p: &Pal, ctx: &PanelViewCtx<'_>) -> El {
+        if ctx.plugin == plan_review::PLUGIN { return plan_review::render(self, p, ctx.session_id) }
+        dispatch::render(self, p, ctx)
+    }
     crate::kernel::forward_self_to!(dispatch =>
-        fn panel_providers(&self) -> Vec<PanelRegistration> = providers;
-        fn panel_list(&self, ctx: &PanelSessionCtx<'_>) -> Vec<PanelTabDesc> = list;
-        fn panel_render(&self, p: &Pal, ctx: &PanelViewCtx<'_>) -> El = render;
         fn panel_is_wide(&self, plugin: &str) -> bool = wide;
         fn panel_launchers(&self, ctx: &PanelSessionCtx<'_>) -> Vec<PanelLauncherDesc> = launchers;
         fn panel_closed(&mut self, plugin: &str, session: &str, tab: &str, tx: &mut Tx) = closed;
@@ -155,7 +163,7 @@ impl PanelsHost for App {
     }
 
     fn shared_side_panel(&self) -> bool {
-        self.settings.shared_side_panel
+        self.settings.shared_side_panel && !matches!(*self.route, Route::PullRequests { .. })
     }
 
     fn panel_chrome(&self) -> PanelChrome {
@@ -390,7 +398,10 @@ impl App {
     /// that root, so a subagent's page shows its parent's tabs and a tab picked there is the
     /// parent's too (official `session-layout.ts` `panelKey`, opencode#65957).
     pub fn panel_session_id(&self) -> Option<&str> {
-        self.active_session_id().map(|id| self.panel_root(id))
+        match &*self.route {
+            Route::PullRequests { .. } => Some("board"),
+            _ => self.active_session_id().map(|id| self.panel_root(id)),
+        }
     }
 
     /// [`Self::panel_session_id`] for session `sid` of the server the window works against
@@ -408,8 +419,8 @@ impl App {
     pub fn dock_placement(&self) -> DockPlacement {
         self.settings.terminal_placement
     }
-    pub fn show_pane_tab(&mut self, tx: &mut Tx, show: impl FnOnce(&mut Self)) {
-        show_pane_tab(self, tx, show);
+    pub fn show_pane_tab<R>(&mut self, tx: &mut Tx, show: impl FnOnce(&mut Self) -> R) -> R {
+        show_pane_tab(self, tx, show)
     }
     pub fn keeping_keyboard<R>(&mut self, open: impl FnOnce(&mut Self) -> R) -> R {
         keeping_keyboard(self, open)

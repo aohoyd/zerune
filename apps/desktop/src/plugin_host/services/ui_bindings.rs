@@ -143,6 +143,7 @@ impl svc_bindings::dialog::Service for DialogHost {
     }
 
     fn prompt_async(&self, _ctx: &mut HostCtx<'_>, s: spec::DialogPromptSpec, done: TypedCompleter<Option<String>>) -> JsResult<()> {
+        use crate::plugin_host::ui::prompt_dialog::PromptField;
         self.ask_prompt(
             s.title,
             s.body,
@@ -152,7 +153,7 @@ impl svc_bindings::dialog::Service for DialogHost {
                     placeholder: s.placeholder.unwrap_or_default(),
                     confirm_label: s.confirm_label.unwrap_or_else(|| opencode_i18n::t!("common.ok").to_owned()),
                     cancel_label: s.cancel_label.unwrap_or_else(|| opencode_i18n::t!("common.cancel").to_owned()),
-                    secret: s.secret == Some(true),
+                    field: if s.secret == Some(true) { PromptField::Secret } else if s.multiline == Some(true) { PromptField::Multiline } else { PromptField::Line },
                 },
                 initial: s.initial.unwrap_or_default(),
             },
@@ -225,7 +226,8 @@ impl svc_bindings::layout::Service for LayoutHost {
     }
 
     fn close_panel(&self, _ctx: &mut HostCtx<'_>, panel_id: String, options: Option<spec::OpenPanelOptions>) -> JsResult<()> {
-        self.ask(Request::ClosePanel { panel: panel_id, instance: options.unwrap_or_default().instance })
+        let o = options.unwrap_or_default();
+        self.ask(Request::ClosePanel { panel: panel_id, session: o.session_id, instance: o.instance })
     }
 
     fn hide_panel(&self, _ctx: &mut HostCtx<'_>, panel_id: String, options: Option<spec::OpenPanelOptions>) -> JsResult<()> {
@@ -319,14 +321,6 @@ impl svc_bindings::layout::Service for LayoutHost {
 
     fn open_settings(&self, _ctx: &mut HostCtx<'_>, page_id: Option<String>) -> JsResult<()> {
         self.ask(Request::OpenSettings(page_id))
-    }
-
-    fn new_draft(&self, _ctx: &mut HostCtx<'_>, directory: String, prompt: Option<String>) -> JsResult<()> {
-        let prompt = prompt.unwrap_or_default();
-        if let Some(origin) = self.1.as_deref() {
-            return self.ask(Request::OpenDraft { server: Some(super::session_peer::origin_server_key(origin).as_str().to_owned()), directory, prompt });
-        }
-        self.ask(Request::NewDraft { directory, prompt })
     }
 
     fn open_draft(&self, _ctx: &mut HostCtx<'_>, spec: spec::DraftSpec) -> JsResult<()> {
@@ -576,6 +570,19 @@ pub(super) fn register_menu(ctx: &mut HostCtx<'_>, obj: Val, half: spec::Half, p
 }
 
 pub(super) fn register_layout(ctx: &mut HostCtx<'_>, obj: Val, half: spec::Half, plugin: Rc<str>, server: Option<std::sync::Arc<str>>) -> JsResult<()> {
+    let owner = plugin.clone();
+    let origin = server.clone();
+    method(ctx, obj, "NewDraft", move |ctx, args| {
+        let directory = arg_str(ctx, args, 0)?;
+        let prompt = super::arg_opt_str(ctx, args, 1)?.unwrap_or_default();
+        if let Some(origin) = origin.as_deref() {
+            cx::ask(&owner, Request::OpenDraft { server: Some(super::session_peer::origin_server_key(origin).as_str().to_owned()), directory, prompt });
+            return Ok(Val::UNDEFINED);
+        }
+        let review = super::arg_opt_decode(ctx, args, 2, "ReviewSnapshotSpec")?;
+        cx::ask(&owner, Request::NewDraft { directory, prompt, review });
+        Ok(Val::UNDEFINED)
+    });
     svc_bindings::layout::register(ctx, obj, half, Rc::new(LayoutHost(plugin, server)))?;
     // Handwritten opt-out (`rust: false`): `PanelSidebar.move` (`packages/plugin/src/gui/solid.ts`)
     // leniently delegates any string to `Side::parse`.

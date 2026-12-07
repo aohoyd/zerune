@@ -36,15 +36,15 @@ async function remote(process, cwd, name) {
         await run(process, cwd, "glab", ["auth", "status", "--hostname", repo.host]);
     return repo;
 }
-async function current(process, cwd) {
-    const branch = (await run(process, cwd, "git", ["branch", "--show-current"])).trim();
+async function current(process, cwd, namedBranch) {
+    const branch = namedBranch || (await run(process, cwd, "git", ["branch", "--show-current"])).trim();
     if (!branch) throw new Error("No current branch. Paste a request URL.");
     const name = (
         await run(process, cwd, "git", ["for-each-ref", "--format=%(upstream:remotename)", "refs/heads/" + branch])
     ).trim();
     return [await remote(process, cwd, name || "origin"), branch];
 }
-async function metadata(process, cwd, repo, selector, branchLookup) {
+async function metadata(process, cwd, repo, selector, branchLookup, currentBranch = false) {
     const gh = repo.host === "github.com";
     const args = gh
         ? [
@@ -54,7 +54,10 @@ async function metadata(process, cwd, repo, selector, branchLookup) {
               "url,title,author,headRepository,headRepositoryOwner,headRefName,headRefOid,baseRefName,baseRefOid",
           ]
         : ["mr", "view", "--output", "json"];
-    if (!branchLookup || !gh) args.push("-R", (gh ? "" : "https://") + repo.host + "/" + repo.path, "--", selector);
+    if (gh && branchLookup) {
+        // gh resolves the checkout's base repository, including branches tracking forks.
+        if (!currentBranch) args.push("--", selector);
+    } else args.push("-R", (gh ? "" : "https://") + repo.host + "/" + repo.path, "--", selector);
     const r = JSON.parse(await run(process, cwd, gh ? "gh" : "glab", args, branchLookup));
     const url = gh ? r.url : r.web_url;
     const [target] = address(url);
@@ -132,8 +135,9 @@ function snapshot(request) {
     };
 }
 async function load(process, cwd, url) {
-    const [repo, selector] = url ? address(url) : await current(process, cwd);
-    const r = await metadata(process, cwd, repo, selector, !url);
+    const byUrl = /^https?:\/\//i.test(url);
+    const [repo, selector] = byUrl ? address(url) : await current(process, cwd, url);
+    const r = await metadata(process, cwd, repo, selector, !byUrl, !url);
     const [target, id] = address(r.url);
     const gh = target.host === "github.com";
     const raw = await run(

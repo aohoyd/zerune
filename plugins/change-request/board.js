@@ -289,7 +289,7 @@ function register(ctx, selectRequest) {
         },
     });
     return () => {
-        close();
+        detail = { kind: "list" };
         refresh();
     };
 }

@@ -7400,8 +7400,12 @@ interface UiDiffViewProps {
     expand?: boolean;
     /** Shows only this file's changes, under its header. */
     file?: string;
-    /** Scrolls to this line of the new side, from 1, once it shows. */
+    /** Scrolls to this line, from 1, once it shows. Defaults to the new side. */
     revealLine?: number;
+    /** Change to request another scroll to the same custom diff line. */
+    revealToken?: number;
+    /** Side of revealLine in a custom diff document. */
+    revealSide?: CommentSide;
     /** Every file as a row that opens to its unified diff, under a header with the totals and Expand all: the narrow Changes view. Its children sit at the header's start. */
     list?: boolean;
 }

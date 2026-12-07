@@ -60,9 +60,9 @@ In **Settings → Appearance → Theme**, **Cendre**, **Cendre Medium**, and **C
 
 ### Review pull and merge requests
 
-On desktop, open **Pull requests**, choose a local project, and select a request to see its diff on the board. In a session, the **Open PR or MR** command opens a request URL or the current branch’s request in the **Review** panel. Choose **Review in chat** to start a draft pinned to the displayed base and head revisions. Sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.
+On desktop, open **Pull requests**, choose a local project, and select a request to open its diff in the native **Files Changed** panel. In a session, choose **MR/PR** in the review source picker or run **Open PR or MR**. Enter the request URL or source branch, or leave the field blank for the current branch. Click the request title to open it on GitHub or GitLab. Hover over the title for the request number, branches, and author. **Review in chat** starts a draft pinned to the displayed revisions. Sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.
 
-In a session’s review, use the diff gutter to comment on a line, or add a general comment for the whole request. Agent findings show **Info**, **Warning** or **Critical** beside the author. Open a comment to pin it, send it to the agent, or preview a post to the PR or MR. After sending, pinned comments stay in place and other comments move to **Sent**, where you can still pin or publish them.
+Expand **Comments** at the bottom of the file list to read forge discussions and local findings. Select a line comment to jump to its location in the displayed revision. In the session that owns a review, use the diff gutter to add a line comment. Open a local comment’s actions to pin it, send it to the agent, or preview a post to the PR or MR.
 
 With vertical tabs enabled and **New navigation** turned off, choose **Settings → Experimental → Organize vertical sidebar → Projects**. Click the PR or MR badge on a pinned tab or session row to open the current branch’s request in your browser.
 

@@ -127,7 +127,7 @@ pub enum Request {
     SetPanelCompact { panel: String, compact: bool },
     #[cfg(feature = "perf-monitor")]
     PerfControl(crate::shell::perf::Control),
-    ClosePanel { panel: String, instance: Option<String> },
+    ClosePanel { panel: String, session: Option<String>, instance: Option<String> },
     HidePanel { panel: String, session: Option<String>, instance: Option<String>, instant: bool },
     ResizeSide(f32),
     LayoutScroll { key: String, offset: f64 },

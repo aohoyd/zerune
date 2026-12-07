@@ -1,4 +1,18 @@
 const ui = require("@opencode/ui");
+const collapsed = { kind: "collapsed" };
+function stepDrawer(state, event) {
+    switch (event.kind) {
+        case "toggle":
+            return state.kind === "expanded" ? collapsed : { kind: "expanded", selected: null };
+        case "toggleComment":
+            if (state.kind !== "expanded") return state;
+            return { kind: "expanded", selected: state.selected === event.id ? null : event.id };
+        case "showComment":
+            return { kind: "expanded", selected: event.id };
+        default:
+            return state;
+    }
+}
 function attach(ctx, refresh) {
     const comments = ctx.GetService("Comments"),
         sessions = ctx.GetService("Sessions"),
@@ -6,7 +20,6 @@ function attach(ctx, refresh) {
         toast = ctx.GetService("Toast"),
         i18n = ctx.GetService("I18n");
     const tr = (key) => i18n.T("comments." + key);
-    const fills = { info: "status-info-bg", warning: "status-warning-bg", critical: "status-danger-bg" };
     function location(p) {
         if (p.kind !== "inline") return null;
         return (
@@ -19,7 +32,7 @@ function attach(ctx, refresh) {
         );
     }
     function heading(c) {
-        const parts = c.author.kind === "agent" ? [c.author.label, tr(c.author.severity)] : [tr("you")];
+        const parts = c.author.kind === "agent" ? [c.author.label, tr(c.author.severity)] : [c.author.label || tr("you")];
         if (c.visibility === "pinned" || c.visibility === "pinnedSent") parts.push(tr("pinned"));
         if (c.visibility === "pinnedSent") parts.push(tr("sent"));
         return parts.join(" · ");
@@ -61,59 +74,60 @@ function attach(ctx, refresh) {
         } else comments.ReviewAction(c.id, choice);
         refresh();
     }
-    function card(sid, api, c) {
-        const lines = [ui.text(heading(c), { size: 12, weight: "medium", wrap: true })],
-            at = location(c.placement);
-        if (at) lines.push(ui.text(at, { size: 12, color: "text-weak", wrap: true }));
-        lines.push(ui.text(c.body, { size: 13, wrap: true }));
-        return ui.col(
-            {
-                key: "comment-" + c.id,
-                role: "button",
-                label: tr("actions"),
-                w: "full",
-                px: 8,
-                py: 6,
-                radius: 6,
-                fill: c.author.kind === "agent" ? fills[c.author.severity] : "surface-1",
-                onPress: () => actions(sid, api, c),
-            },
-            lines,
-        );
-    }
     return (view, sid, r, e, api) => {
-        const records = comments.ReviewList(sid, r.url),
-            byId = new Map(),
-            inline = [],
-            sent = [],
-            cards = [];
+        const local = !r.url ? [] : sid === "board" ? sessions.List({ directory: r.directory }).flatMap((session) => comments.ReviewList(session.id, r.url)) : comments.ReviewList(sid, r.url);
+        const ids = new Set(local.map((c) => c.id));
+        const records = local.concat((api.discussions?.(sid) || []).filter((c) => !ids.has(c.localId)));
+        const byId = new Map(), inline = [], rows = [];
         const file = e.fileRefs?.[e.active];
         for (const c of records) {
             byId.set(c.id, c);
             const p = c.placement,
                 active = file && p.oldPath === file.oldPath && p.newPath === file.newPath;
             const anchored = p.kind === "inline" && c.snapshot.base === r.base && c.snapshot.head === r.head;
-            if (c.visibility === "sent") sent.push(c);
-            else if (anchored && !(e.message && active)) {
-                if (active)
-                    inline.push({
-                        id: c.id,
-                        path: e.active,
-                        side: p.side,
-                        startLine: p.startLine,
-                        endLine: p.endLine,
-                        heading: heading(c),
-                        body: c.body,
-                        severity: c.author.kind === "agent" ? c.author.severity : undefined,
-                    });
-            } else cards.push(card(sid, api, c));
+            if (anchored && active && !e.message && c.visibility !== "sent") {
+                inline.push({
+                    id: c.id,
+                    path: e.active,
+                    side: p.side,
+                    startLine: p.startLine,
+                    endLine: p.endLine,
+                    heading: heading(c),
+                    body: c.body,
+                    severity: c.author.kind === "agent" ? c.author.severity : undefined,
+                });
+            }
+            if (e.drawer.kind === "expanded") {
+                const expanded = e.drawer.selected === c.id;
+                rows.push(commentRow("comment-" + c.id, heading(c) + " · " + (location(p) || c.body.split("\n")[0]),
+                    () => {
+                        e.drawer = stepDrawer(e.drawer, { kind: "toggleComment", id: c.id });
+                        if (anchored && e.focus) {
+                            e.focus(p.newPath || p.oldPath);
+                            e.revealSide = p.side;
+                            e.revealLine = p.startLine;
+                            e.revealToken = (e.revealToken || 0) + 1;
+                        }
+                        refresh();
+                    }));
+                if (expanded) {
+                    rows.push(ui.text(c.body, { size: 13, wrap: true, px: 8 }));
+                    if (sid !== "board" && c.author.kind !== "forge")
+                        rows.push(ui.button({ text: tr("actions"), size: "small", variant: "ghost",
+                            onPress: () => actions(sid, api, c) }));
+                }
+            }
         }
         e.annotations = inline;
         e.onAnnotation = (event) => {
             if (event.value) {
                 const c = byId.get(event.value);
-                if (c) return actions(sid, api, c);
-            } else if (event.path && event.side && event.first && event.last) {
+                if (!c) return;
+                if (sid === "board" || c.author.kind === "forge") {
+                    e.drawer = stepDrawer(e.drawer, { kind: "showComment", id: c.id });
+                    refresh();
+                } else return actions(sid, api, c);
+            } else if (sid !== "board" && event.path && event.side && event.first && event.last) {
                 const f = e.fileRefs[event.path];
                 if (f)
                     return add(sid, r, {
@@ -126,37 +140,30 @@ function attach(ctx, refresh) {
                     });
             }
         };
-        const buttons = [];
-        if (r.kind === "ready")
-            buttons.push(
-                ui.button({
-                    key: "add-general-comment",
-                    variant: "ghost",
-                    size: "small",
-                    text: tr("general"),
-                    onPress: () => add(sid, r, { kind: "general" }),
-                }),
-            );
-        if (sent.length) {
-            const expanded = e.history === "expanded";
-            buttons.push(
-                ui.button({
-                    key: "sent-review-comments",
-                    size: "small",
-                    variant: "ghost",
-                    text: tr("sent") + " (" + sent.length + ")",
-                    icon: expanded ? "chevron-down" : "chevron-right",
-                    onPress: () => {
-                        e.history = expanded ? "collapsed" : "expanded";
-                        refresh();
-                    },
-                }),
-            );
-            if (expanded) for (const c of sent) cards.push(card(sid, api, c));
+        const footer = [];
+        if (r.discussionError) footer.push(ui.text("Could not load forge comments: " + r.discussionError, { wrap: true, size: 12 }));
+        if (records.length) {
+            footer.push(ui.divider({ color: "border-base" }), disclosure(records.length, e.drawer.kind === "expanded", () => {
+                e.drawer = stepDrawer(e.drawer, { kind: "toggle" });
+                refresh();
+            }));
+            if (rows.length) footer.push(ui.col({ w: "full", maxH: 180, scrollY: true }, rows));
         }
-        const rows = [ui.row({ gap: 4 }, buttons)];
-        if (cards.length) rows.push(ui.col({ w: "full", maxH: 180, scrollY: true, gap: 3 }, cards));
-        return ui.col({ px: 12, w: "full", gap: 4 }, rows);
+        return ui.col({ w: "full", px: 8 }, footer);
     };
 }
-module.exports = { attach };
+// Match the review file tree's root folder row (opencode_ui::panel_chrome::PIERRE).
+function disclosure(count, expanded, onPress) {
+    return ui.row({ key: "review-comments", h: 28, w: "full", px: 8, gap: 6, align: "center",
+        role: "button", label: "Comments", radius: 6, hover: "surface-hover", onPress }, [
+        ui.icon(expanded ? "chevron-down" : "chevron-right", { size: 16, color: "icon-weak" }),
+        ui.text("Comments (" + count + ")", { size: 12, weight: 500, lineHeight: 16, color: "text-muted" }),
+    ]);
+}
+function commentRow(key, label, onPress) {
+    return ui.row({ key, role: "button", label, w: "full", minH: 28, pl: 30, pr: 8,
+        align: "center", radius: 6, hover: "surface-hover", onPress }, [
+        ui.text(label, { size: 12, weight: 500, lineHeight: 16, color: "text-muted", truncate: true }),
+    ]);
+}
+module.exports = { attach, disclosure, commentRow, collapsed, stepDrawer };
