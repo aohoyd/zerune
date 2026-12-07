@@ -15,7 +15,14 @@ const WORKTREE: Icon = Icon {
 };
 pub(in super::super) fn location(s: &App, p: &Pal, info: &SessionInfo) -> El {
     let server = crate::servers::runtime::active(s);
-    let Some(branch) = s.sidebar_inbox.branches.get(server, &info.directory) else {
+    let branch = s.sidebar_inbox.branches.get(server, &info.directory);
+    #[cfg(not(target_arch = "wasm32"))]
+    let requests = s.kernel.slots.get(&crate::session::inbox::branches::requests::WATCHES).borrow();
+    #[cfg(not(target_arch = "wasm32"))]
+    let branch = if matches!(&*s.source, crate::Source::Live { server, .. } if server.is_local()) {
+        requests.label(&info.directory)
+    } else { branch };
+    let Some(branch) = branch else {
         return el().key("checkout").h(15.0);
     };
     let glyph = if crate::inbox_model::in_worktree(s, info) { &WORKTREE } else { &ic::BRANCH };

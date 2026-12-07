@@ -567,6 +567,39 @@ fn strip(
     }
 }
 
+/// A draft tab's 16×16 leading face (`DraftTabItem` in `tab-nav.tsx`, #63089): the pencil icon
+/// slides up while the outline shortcut badge rises in when Mod is held.
+pub(crate) fn draft_avatar(p: &Pal, active: bool, shortcut: usize, show_hints: bool) -> El {
+    let anim = rune::Anim::new(Curve::tween(0.16, Easing::EASE_OUT));
+    let font = TextStyle::new(11.0, 530.0).lh(11.0).tracking(0.05).features("\"tnum\"");
+    let pencil = icon(&DRAFT_PENCIL, 16.0)
+        .key("tab-icon-face")
+        .color(if active { p.icon } else { p.icon_muted })
+        .opacity(if show_hints { 0.0 } else { 1.0 })
+        .offset(0.0, if show_hints { -6.0 } else { 0.0 })
+        .opacity_motion(anim)
+        .offset_motion(anim);
+    let badge = el()
+        .key("tab-shortcut-face")
+        .absolute(0.0, 0.0)
+        .size(16.0, 16.0)
+        .radius(4.0)
+        .fill(p.bg_base)
+        .box_shadow(Pal::ring_in(p.q.border_strong))
+        .center()
+        .opacity(if show_hints { 1.0 } else { 0.0 })
+        .opacity_motion(anim)
+        .a11y_hidden()
+        .child(
+            text(shortcut.to_string())
+                .font(font)
+                .color(p.muted)
+                .offset(0.0, if show_hints { 0.0 } else { 6.0 })
+                .offset_motion(anim),
+        );
+    el().key("draft-avatar").size(16.0, 16.0).clip_soft(0.0).center().child(pencil).child(badge)
+}
+
 /// What a tab's menu and rename act on: its session (or draft) on its own server, whichever one
 /// the window works against (`tab-nav.tsx:103-104`).
 pub(crate) fn target(_: &App, t: &crate::tabs::Tab) -> Target {

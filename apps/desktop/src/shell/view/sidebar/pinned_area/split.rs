@@ -271,6 +271,7 @@ pub(super) fn horizontal(s: &App, p: &Pal) -> Option<El> {
 }
 
 struct SessionDisplay<'a> {
+    tab: Option<&'a crate::tabs::Tab>,
     title: String,
     project: Option<&'a model::Project>,
     status: Option<TabItemStatus>,
@@ -302,7 +303,7 @@ fn resolve_session<'a>(s: &'a App, r: &PinRef, nav_order: &[&str], tabs: &pins::
     let muted = preferences::muted(&r.server, &r.session_id);
     let active = pins::is_current(s, r);
     let shortcut = nav_order.iter().take(SHORTCUT_LIMIT).position(|u| pins::uid_eq(r, u)).map(|i| i + 1);
-    SessionDisplay { title, project, status, muted, active, shortcut }
+    SessionDisplay { tab, title, project, status, muted, active, shortcut }
 }
 
 fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: VerticalPinCtx<'_>) -> El {
@@ -455,7 +456,7 @@ fn horizontal_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], show_hin
     let mut slot = with_stack_key_parts(&["pin-h-", r.server.as_str(), "\0", r.session_id.as_str()], |k| row().key(k))
         .role("tab")
         .label(d.title.clone())
-        .help(d.title)
+        .help(d.tab.and_then(|t| crate::view::tab_strip::checkout_help(s, t, crate::view::tab_strip::face(s,t).dir, &d.title)).unwrap_or(d.title))
         .focus_selected(d.active)
         .controls(if d.active && !s.narrow() {
             "panel-body"

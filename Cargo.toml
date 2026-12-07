@@ -71,6 +71,7 @@ members = [
     "crates/project-icon",
     "crates/rune-drive",
     "crates/rune-parts",
+    "crates/rune-vcs",
     "crates/session-view",
     "crates/tar-zst",
     "crates/terminal",

@@ -1,3 +1,4 @@
+pub(crate) mod worktrees;
 mod findings;
 mod lookup;
 mod plan_review;
@@ -30,6 +31,9 @@ impl Store {
         }
         db.execute_batch(
             "PRAGMA foreign_keys=ON;
+            CREATE TABLE IF NOT EXISTS worktrees (
+                operation TEXT PRIMARY KEY, repo TEXT NOT NULL, source TEXT NOT NULL, base TEXT,
+                key TEXT NOT NULL UNIQUE, directory TEXT NOT NULL UNIQUE, commit_id TEXT NOT NULL, phase TEXT NOT NULL, startup TEXT);
             CREATE TABLE IF NOT EXISTS calls (id INTEGER PRIMARY KEY AUTOINCREMENT, client TEXT NOT NULL, body TEXT NOT NULL, reply TEXT);
             CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY, harness TEXT NOT NULL, cwd TEXT NOT NULL,
@@ -200,6 +204,7 @@ impl Store {
         harness: &str,
         cwd: &Path,
         parent: Option<&str>,
+        source_checkout: Option<&Path>,
     ) -> Result<()> {
         ensure!(
             matches!(harness, "codex" | "claude-code" | "opencode"),
@@ -216,6 +221,11 @@ impl Store {
             )?;
             ensure!(!nested, "only top-level chats can delegate");
         }
+        let prepared_source: Option<String> = self.0.query_row(
+            "SELECT source FROM worktrees WHERE operation=? AND directory=?",
+            params![format!("session/{id}"), cwd], |r| r.get(0),
+        ).optional()?;
+        let source_checkout = source_checkout.or_else(|| prepared_source.as_deref().map(Path::new));
         let tx = self.0.transaction()?;
         tx.execute(
             "INSERT INTO sessions(id,harness,cwd,parent) VALUES(?,?,?,?)",
@@ -225,7 +235,7 @@ impl Store {
             "INSERT INTO events(session,message,body,at) VALUES(?,'',?,unixepoch('subsec')*1000)",
             params![
                 id,
-                json!({"type":"created","harness":harness,"cwd":cwd,"parent":parent}).to_string()
+                json!({"type":"created","harness":harness,"cwd":cwd,"parent":parent,"sourceCheckout":source_checkout}).to_string()
             ],
         )?;
         tx.commit()?;

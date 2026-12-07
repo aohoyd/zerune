@@ -1,0 +1,16 @@
+[package]
+name = "rune-vcs"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "Native checkout inspection for Git and colocated Jujutsu repositories"
+
+[dependencies]
+anyhow = "1"
+futures = "0.3"
+gix = { version = "0.90", default-features = false, features = ["worktree-mutation", "revision"] }
+jj-lib = "0.48"
+serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true

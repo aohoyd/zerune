@@ -17,7 +17,6 @@ use opencode_i18n::t;
 use opencode_ui::virtual_key::with_prefixed_key;
 use rune::{Drag, PointerPress};
 use rune_kit::shell::TabItemStatus;
-
 /// The slot at a row's end, 4 pt in from it (matching `TabStrip`, `tab-nav.css:4`): a tab's
 /// mark, a folded section's, and the button that takes the mark's place under the pointer, all
 /// on one column down the list.
@@ -221,6 +220,7 @@ struct Line2<'a> {
 }
 
 struct TabMeta<'a> {
+    tab: &'a crate::tabs::Tab,
     uid: &'a str,
     draft: bool,
     face: crate::view::tab_strip::Face<'a>,
@@ -291,7 +291,7 @@ fn tab_meta<'a>(
         };
         (row, actions)
     });
-    TabMeta { uid, draft, face, target, marked, active, picked, raw_mark, muted, has_draft, heard, shortcut, line2, act }
+    TabMeta { tab: t, uid, draft, face, target, marked, active, picked, raw_mark, muted, has_draft, heard, shortcut, line2, act }
 }
 
 fn lookup_facts<'a>(
@@ -546,8 +546,8 @@ fn build_pill(
             }
         }
     }).flatten();
-    let archive = crate::view::tab_strip::archive_button(p, &target, raw_mark, !preview_only && !draft && !is_editing && drag_count.is_none());
-    let fill = if active || lifted {
+    let archive = crate::view::tab_strip::archive_button(p, &m.target, m.raw_mark, look != Look::Still && !m.draft && !is_editing && drag_count.is_none());
+    let fill = if m.active || lifted {
         p.pressed
     } else if m.marked {
         p.hover
@@ -601,7 +601,9 @@ fn build_pill(
             _ => look.swap(a, 1.0, 0.0),
         }
     });
-    let mut pill = pill.children(slot_age);
+    let mut pill = pill.children(slot_age)
+        .children((look != Look::Still && !is_editing).then(|| crate::view::tab_strip::checkout_row(s, p, m.tab, m.face.dir)).flatten().map(|row| row.mr(44.0)))
+        .children(archive.map(|b| b.pin(None, Some(4.0), Some(25.0), None)));
     pill = if lifted {
         pill.motion(super::GLIDE).elevate(p.floating)
     } else {
@@ -759,7 +761,6 @@ pub(super) fn tab_row(
             build_tab_row(s, p, &meta, index, ctx, place, shift, slot_key, editing)
         });
     }
-
     let touch_fit_count = ctx.touch_caps.and_then(|(with_av, no_av)| {
         row_status(&meta)?;
         let cap = if meta.draft || (!place.bare && meta.line2.design.tile()) {

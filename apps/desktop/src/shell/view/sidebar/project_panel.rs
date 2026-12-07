@@ -1,7 +1,7 @@
 //! Zeron's pinned sessions, project accordions and archive. Pinned rows use the same
 //! live tab strip and server-scoped pin order as packages/app/src/shell/titlebar/recent-sessions.tsx.
 
-mod badge;
+pub(crate) mod badge;
 mod pinned;
 mod listing;
 pub(crate) use listing::visible_uids;
@@ -16,7 +16,8 @@ use super::rows::{Lead, ghost_button, group_header, section_title};
 use super::*;
 
 pub(super) fn view(s: &App, p: &Pal) -> El {
-    s.sidebar_inbox.branches.requests.borrow_mut().begin_view();
+    #[cfg(not(target_arch = "wasm32"))]
+    s.kernel.slots.get(&crate::session::inbox::branches::requests::WATCHES).borrow_mut().begin_view();
     let listing = listing::Listing::read(s);
     let order = listing.uids(s);
     let listing::Listing { pins, sections, archived } = listing;
@@ -205,7 +206,7 @@ pub(super) fn action_title(label: impl Fn() -> El, clearance: f32) -> El {
 }
 
 // The Projects scene shows both forge badges without contacting either forge.
-use crate::session::inbox::branches::forge::{Request, Status};
+use crate::session::inbox::branches::change_request::{Request, Status};
 static SCENE_REQUESTS: opencode_kernel::Slot<HashMap<String, Request>> = opencode_kernel::Slot::new();
 
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [

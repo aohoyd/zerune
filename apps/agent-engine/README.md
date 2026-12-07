@@ -16,6 +16,12 @@ When Codex or Claude Code spawns a native subagent, select its timeline row to o
 
 On the local backend, a top-level chat can delegate through Rune’s MCP tools to a child using another agent. Children share the selected checkout by default. Request an isolated worktree when the child should edit independently. The parent can read, message, or wait on its direct children. Select a child in the parent timeline to inspect its work.
 
+Session tabs follow their local checkout. A Git tab shows its branch. In a colocated jj checkout Rune shows the unique bookmark on the current change, falling back to its short change ID. A tab with an unambiguous review source can show its GitHub PR or GitLab MR through `gh` or `glab`. Rune looks up the review on first observation and when the checkout label, review source, or revision changes. A provider-only change appears on the next lookup. An empty jj change can show its sole parent’s review when that parent has one published bookmark. Branch and bookmark changes trigger a filesystem update. Ordinary file edits can take 5–90 seconds to clear the parent’s review, depending on how long checking the working copy takes.
+
+Creating a local session worktree makes a linked Git checkout on a new `rune/<id>` branch. Its starting commit comes from the chosen base, defaulting to the source checkout’s Git `HEAD`. This applies in a colocated jj repository as well. The original jj workspace retains its identity and the new session follows the linked Git checkout. Non-colocated jj workspaces are outside the local provider’s scope.
+
+If a tracked file requires an external Git filter, such as Git LFS, native creation reports the affected path. If project setup fails after changing the checkout, Rune retains the directory and reports its path. After an interrupted setup, inspect that directory before running the setup command again.
+
 Rune stores these chats in its application data directory. **Keep running in the background** controls whether their active turns continue after quitting the desktop app.
 
 To check Codex image delivery manually, attach a red square to the first prompt and ask Codex to identify the attached image. Wait for the reply to finish. In the same chat, attach a blue circle and ask the same question. The first reply should identify the red square and the second should identify the blue circle. This checks an initial send and a follow-up. The harness fallback for a rejected active-turn steer remains unverified.

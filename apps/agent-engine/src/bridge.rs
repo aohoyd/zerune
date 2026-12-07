@@ -1,10 +1,10 @@
-use std::io::{self, Write};
+use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use tokio::io::{AsyncBufReadExt, BufReader};
+use tokio::sync::mpsc;
 
 use crate::store::Store;
 
@@ -68,16 +68,28 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
         writeln!(out, "{}", serde_json::json!({"replayEnds": ends}))?;
         out.flush()?;
     }
+    let mut checkouts = crate::checkout_watch::Subscriptions::default();
     let mut outstanding = 0usize;
     let mut previous_findings = Vec::new();
     let mut previous_reviews = None;
-    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    // Tokio waits for in-flight blocking stdin reads at shutdown. A desktop keeps the
+    // pipe open until it sees EOF on stdout, including when a manager has just exited.
+    let (input, mut lines) = mpsc::channel(16);
+    std::thread::spawn(move || {
+        for line in io::stdin().lock().lines() {
+            if input.blocking_send(line).is_err() { break; }
+        }
+    });
     let mut tick = tokio::time::interval(Duration::from_millis(50));
     loop {
         tokio::select! {
-            line=lines.next_line() => {
-                let Some(line)=line? else {break};
+            line=lines.recv() => {
+                let Some(line)=line.transpose()? else {break};
                 let cmd:serde_json::Value=serde_json::from_str(&line)?;
+                if cmd["op"]=="watchCheckouts" {
+                    checkouts.replace(&cmd["directories"])?;
+                    continue;
+                }
                 if cmd["op"]=="answerReviewFinding" {
                     store.answer_finding(cmd["call"].as_str().context("missing finding id")?,&cmd["answer"])?;
                     continue;
@@ -87,6 +99,7 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
             }
             _=tick.tick() => {
                 let mut out=io::stdout().lock();
+                checkouts.publish(&mut out)?;
                 if outstanding>0{
                     for reply in store.replies(&client)? {writeln!(out,"{reply}")?;outstanding=outstanding.saturating_sub(1);}
                 }

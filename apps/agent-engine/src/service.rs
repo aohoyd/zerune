@@ -52,6 +52,7 @@ enum Command {
         #[serde(default)]
         worktree: bool,
         base: Option<String>,
+        startup: Option<String>,
         message: String,
         text: String,
         #[serde(default)]
@@ -70,6 +71,8 @@ enum Command {
         #[serde(default)]
         worktree: bool,
         base: Option<String>,
+        #[serde(skip_deserializing)]
+        startup: Option<String>,
     },
     List,
     DecidePlan { session: String, proposal: String, feedback: Option<String> },
@@ -289,6 +292,7 @@ impl Manager {
                 cwd,
                 worktree,
                 base,
+                startup,
                 message,
                 text,
                 extras,
@@ -315,6 +319,7 @@ impl Manager {
                         parent: None,
                         worktree,
                         base,
+                        startup,
                     })?,
                 };
                 self.command(Command::Send {
@@ -337,6 +342,7 @@ impl Manager {
                 parent,
                 worktree,
                 base,
+                startup,
             } => {
                 ensure!(!session.is_empty(), "missing session ID");
                 ensure!(
@@ -349,34 +355,17 @@ impl Manager {
                         "delegation is limited to one level"
                     );
                 }
+                let source_checkout = worktree.then(|| cwd.clone());
                 let mut checkout = cwd;
                 let mut result = json!({"session":session});
                 if worktree {
-                    let key = uuid::Uuid::new_v4().simple().to_string();
-                    let path = self
-                        .path
-                        .parent()
-                        .context("missing data directory")?
-                        .join("worktrees")
-                        .join(&key);
-                    std::fs::create_dir_all(path.parent().context("missing worktree parent")?)?;
-                    let branch = format!("rune/{key}");
-                    let output = std::process::Command::new("git")
-                        .current_dir(&checkout)
-                        .args(["worktree", "add", "-b", &branch, "--"])
-                        .arg(&path)
-                        .arg(base.as_deref().unwrap_or("HEAD"))
-                        .output()?;
-                    ensure!(
-                        output.status.success(),
-                        "{}",
-                        String::from_utf8_lossy(&output.stderr)
-                    );
-                    checkout = path;
-                    result["branch"] = json!(branch);
+                    let made = crate::worktrees::create(&self.store, self.path.parent().context("missing data directory")?,
+                        &format!("session/{session}"), &checkout, base.as_deref(), startup.as_deref())?;
+                    checkout = PathBuf::from(made["directory"].as_str().context("missing worktree directory")?);
+                    result["branch"] = made["branch"].clone();
                 }
                 self.store
-                    .create(&session, &harness, &checkout, parent.as_deref())
+                    .create(&session, &harness, &checkout, parent.as_deref(), source_checkout.as_deref())
                     .with_context(|| format!("could not record chat in {}", checkout.display()))?;
                 result["cwd"] = json!(checkout);
                 Ok(result)

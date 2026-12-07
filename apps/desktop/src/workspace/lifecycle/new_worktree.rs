@@ -463,19 +463,9 @@ impl App {
     fn refresh_worktrees(&mut self, pid: String, root: String, restore: Option<(String, String)>) {
         let key = crate::servers::runtime::active(self).clone();
         self.job_async(move |srv| async move {
-            let body = serde_json::json!({ "projectID": pid });
-            let listed = if srv.write("POST", "/api/worktree/refresh", Some(body)).await.is_ok() {
-                srv.get_json_with(
-                    &format!("/api/worktree?projectID={}", crate::switcher::encode(&pid)),
-                    |bytes| opencode_kit::project::parse_worktrees_pair_bytes(bytes, &root),
-                )
-                .await
-                .ok()
-            } else {
-                None
-            };
+            let listed = srv.worktree_inventory(&pid, &root, true).await;
             Box::new(move |s: &mut App, tx: &mut Tx| {
-                if let Some((directories, managed)) = listed {
+                if let Ok(opencode_kit::client::worktrees::Inventory { directories, managed }) = listed {
                     crate::servers::runtime::with_server(s, &key, |s| {
                         if s.worktrees_listed(pid.clone(), directories, managed) {
                             tx.wake_after(std::time::Duration::ZERO);

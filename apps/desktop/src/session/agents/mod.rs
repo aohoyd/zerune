@@ -6,6 +6,8 @@ pub(crate) use capabilities::{
 mod catalog;
 pub(crate) mod invocations;
 mod connection;
+pub(crate) mod worktrees;
+pub(crate) mod checkout_tabs;
 pub(crate) mod saved_review;
 mod review_findings;
 mod plan;
@@ -92,8 +94,11 @@ impl Feature<App> for Agents {
     }
     fn register(&self, b: &mut KernelBuilder<App>) {
         b.register_slot(&STATE);
+        b.register_slot(&checkout_tabs::LINK);
+        b.register_slot(&crate::session::inbox::branches::requests::WATCHES);
         b.register_slot(&usage::WINDOWS);
         b.schedule(crate::tick::stage::INGEST_STREAM, "local_agents.poll", poll);
+        b.schedule(crate::tick::stage::INGEST_STREAM, "local_checkouts.poll", checkout_tabs::poll);
     }
 }
 
@@ -158,9 +163,7 @@ fn command_with_payload(s: &mut App, cmd: Value, payload: Option<attachments::Pa
     let Link::Online(c) = &s.kernel.slots.get(&STATE).link else {
         unreachable!()
     };
-    c.commands
-        .send((cmd, payload))
-        .map_err(|_| "Agent engine disconnected".into())
+    c.send(cmd, payload)
 }
 
 fn ensure_connection(s: &mut App) -> Result<(), String> {
@@ -298,6 +301,9 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
         request["harness"] = json!(h.id());
         request["cwd"] = json!(dir);
         request["worktree"] = json!(worktree);
+        if worktree && let Some(project) = s.draft_project() {
+            request["projectID"] = json!(project.id);
+        }
         request["base"] = json!(base);
     }
     let payload = attachments::Payload::new(s, draft.clone());
@@ -387,7 +393,15 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
                     if shown { s.park_shown_draft(); }
                     let key = opencode_kit::servers::TabKey::session(opencode_kit::servers::ServerKey::sidecar(), id).composer_key();
                     s.kernel.slots.get_mut(&crate::restore::RESTORE).promote_parked_draft(scope, &key);
-                    s.promote_draft_tab(scope, id, update["result"]["cwd"].as_str().unwrap_or_default());
+                    let directory = update["result"]["cwd"].as_str().unwrap_or_default();
+                    if let Some(project) = update["id"]["worktreeProject"].as_str()
+                        && !directory.is_empty()
+                        && !opencode_kit::project::project_has_sandbox(project, directory)
+                    {
+                        opencode_kit::model::add_project_sandbox(project, directory.to_owned());
+                        s.worktree_updated(project);
+                    }
+                    s.promote_draft_tab(scope, id, directory);
                     if shown { s.open_now(id, tx); }
                 }
             }
@@ -458,6 +472,13 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
             updated: at,
             ..Default::default()
         };
+        if let Some(source) = event["sourceCheckout"].as_str()
+            && let Some(project) = s.project_for_session_in(&info, source).map(|p| p.id.clone())
+            && !opencode_kit::project::project_has_sandbox(&project, &info.directory)
+        {
+            opencode_kit::model::add_project_sandbox(&project, info.directory.clone());
+            s.worktree_updated(&project);
+        }
         info.project = s
             .project_for_session(&info)
             .map(|p| p.id.clone())

@@ -55,7 +55,7 @@ async fn send(
     Ok(json!({"session":session,"message":message}))
 }
 
-async fn create(store: &mut Store, origin: &str, args: &Value, plan: bool) -> Result<Value> {
+async fn create(db: &Path, store: &mut Store, origin: &str, args: &Value, plan: bool) -> Result<Value> {
     let harness = field(args, "harness")?;
     let prompt = field(args, "prompt")?;
     ensure!(
@@ -69,10 +69,18 @@ async fn create(store: &mut Store, origin: &str, args: &Value, plan: bool) -> Re
     let (_, dir, _) = store.session(origin)?;
     let id = Uuid::new_v4().simple().to_string();
     let session = format!("ses_rune_{id}");
+    // The MCP binary and the session manager can span an app upgrade. Make a requested
+    // checkout with this executable; an older manager can start a chat in any supplied cwd.
+    let prepared = if args["worktree"].as_bool() == Some(true) {
+        let data = db.parent().context("missing sidecar data directory")?.canonicalize()?;
+        Some(crate::worktrees::create(store, &data, &format!("session/{session}"), Path::new(&dir), None, None)?)
+    } else {
+        None
+    };
+    let checkout = prepared.as_ref().and_then(|v| v["directory"].as_str()).unwrap_or(&dir);
     let created = command(
         store,
-        json!({"op":"create","session":session,"cwd":dir,"parent":origin,
-        "harness":harness,"worktree":args["worktree"].as_bool().unwrap_or(false)}),
+        json!({"op":"create","session":session,"cwd":checkout,"parent":origin,"harness":harness}),
     )
     .await?;
     let cwd = &created["cwd"];
@@ -80,7 +88,7 @@ async fn create(store: &mut Store, origin: &str, args: &Value, plan: bool) -> Re
         .await
         .with_context(|| format!("child {session} created in {} but its prompt failed", cwd))?;
     result["cwd"] = json!(cwd);
-    if let Some(branch) = created.get("branch") {
+    if let Some(branch) = prepared.as_ref().and_then(|v| v.get("branch")) {
         result["branch"] = branch.clone();
     }
     Ok(result)
@@ -162,13 +170,13 @@ pub async fn call(db: &Path, origin: &str, name: &str, args: &Value, plan: bool)
             store.forget_review(&call)?;
             result
         }
-        "create_chat" => create(&mut store, origin, args, plan).await,
+        "create_chat" => create(db, &mut store, origin, args, plan).await,
         "create_chats" => {
             let chats = args["chats"].as_array().context("missing chats")?;
             let mut result = Vec::new();
             for chat in chats {
                 result.push(
-                    create(&mut store, origin, chat, plan)
+                    create(db, &mut store, origin, chat, plan)
                         .await
                         .unwrap_or_else(|e| json!({"error":e.to_string()})),
                 );

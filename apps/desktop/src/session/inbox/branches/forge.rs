@@ -8,28 +8,13 @@ use url::{Position, Url};
 pub(super) struct Identity {
     host: String,
     repo: String,
-    branch: String,
     head: String,
+    revision: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Status {
-    Open,
-    Draft,
-    Merged,
-    Closed,
-}
+pub(super) use super::change_request::{Request, Status};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Request {
-    pub number: u64,
-    pub gitlab: bool,
-    pub title: String,
-    pub url: String,
-    pub status: Status,
-}
-
-fn command(dir: &str, program: &str, args: &[&str]) -> Result<String, ()> {
+fn command(program: &str, args: &[&str]) -> Result<String, ()> {
     let mut env = vec![
         ("GH_PROMPT_DISABLED".into(), "1".into()),
         ("GIT_TERMINAL_PROMPT".into(), "0".into()),
@@ -54,11 +39,7 @@ fn command(dir: &str, program: &str, args: &[&str]) -> Result<String, ()> {
         program: program.into(),
         args: args.iter().map(|arg| (*arg).into()).collect(),
         env,
-        cwd: if program == "git" {
-            dir.into()
-        } else {
-            std::env::temp_dir().to_string_lossy().into_owned()
-        },
+        cwd: std::env::temp_dir().to_string_lossy().into_owned(),
         stdin: Vec::new(),
         keep_stdin: false,
         timeout: Some(Duration::from_secs(20)),
@@ -69,7 +50,7 @@ fn command(dir: &str, program: &str, args: &[&str]) -> Result<String, ()> {
     };
     let (send, receive) = mpsc::channel();
     let control = process::launch(spec, move |event| {
-        let _ = send.send(event);
+        drop(send.send(event));
     });
     let mut output = String::new();
     for event in receive {
@@ -93,98 +74,25 @@ fn command(dir: &str, program: &str, args: &[&str]) -> Result<String, ()> {
     Err(())
 }
 
-pub(super) fn identify(dir: &str) -> (Option<String>, Option<Identity>) {
-    let branch = super::read_local_git_branch(std::path::Path::new(dir));
-    let identity = branch.as_deref().and_then(|branch| forge_identity(dir, branch));
-    (branch, identity)
-}
-
-fn forge_identity(dir: &str, branch: &str) -> Option<Identity> {
-    let upstream = command(
-        dir,
-        "git",
-        &[
-            "for-each-ref",
-            "--format=%(push:remotename)%09%(push:remoteref)%09%(upstream:remotename)%09%(upstream:remoteref)",
-            &format!("refs/heads/{branch}"),
-        ],
-    )
-    .ok()?;
-    let fields: Vec<_> = upstream
-        .trim_end_matches(['\r', '\n'])
-        .split('\t')
-        .collect();
-    let [push, push_ref, upstream, upstream_ref] = *fields.as_slice() else {
-        return None;
-    };
-    let remote = if !push.is_empty() {
-        push
-    } else if !upstream.is_empty() {
-        upstream
-    } else {
-        "origin"
-    };
-    let head_ref = if !push_ref.is_empty() {
-        push_ref
-    } else if remote == upstream {
-        upstream_ref
-    } else {
-        ""
-    };
-    let head = head_ref
-        .strip_prefix("refs/heads/")
-        .unwrap_or(branch)
-        .to_owned();
-    let raw = command(dir, "git", &["remote", "get-url", "--push", "--", remote]).ok()?;
-    let raw = raw.trim();
-    let url = if raw.contains("://") {
-        Url::parse(raw).ok()?
-    } else {
-        let (host, path) = raw.split_once(':')?;
-        Url::parse(&format!("ssh://{host}/{path}")).ok()?
-    };
-    let host = match url.scheme() {
-        "http" | "https" => url[Position::BeforeHost..Position::AfterPort].to_ascii_lowercase(),
-        "ssh" | "git" => url.host_str()?.to_ascii_lowercase(),
-        _ => return None,
-    };
-    let repo = url
-        .path()
-        .trim_matches('/')
-        .trim_end_matches(".git")
-        .to_owned();
-    if !repo.contains('/')
-        || repo.split('/').any(|part| {
-            part.is_empty()
-                || !part
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b))
+impl Identity {
+    pub(super) fn from_snapshot(source: &Value) -> Option<Self> {
+        Some(Self {
+            host: source["host"].as_str()?.into(),
+            repo: source["repository"].as_str()?.into(),
+            head: source["branch"].as_str()?.into(),
+            revision: source["revision"].as_str().map(str::to_owned),
         })
-    {
-        return None;
     }
-    if !matches!(host.as_str(), "github.com" | "gitlab.com")
-        && command(
-            dir,
-            "glab",
-            &["config", "get", "user", "--global", "--host", &host],
-        )
-        .ok()?
-        .trim()
-        .is_empty()
-    {
-        return None;
+
+    fn supported(&self) -> bool {
+        matches!(self.host.as_str(), "github.com" | "gitlab.com")
+            || command("glab", &["config", "get", "user", "--global", "--host", &self.host])
+                .is_ok_and(|user| !user.trim().is_empty())
     }
-    Some(Identity {
-        host,
-        repo,
-        branch: branch.to_owned(),
-        head,
-    })
 }
 
-fn api(dir: &str, cli: &str, host: &str, path: &str) -> Result<Value, ()> {
-    let output = command(dir, cli, &["api", "--hostname", host, path])?;
+fn api(cli: &str, host: &str, path: &str) -> Result<Value, ()> {
+    let output = command(cli, &["api", "--hostname", host, path])?;
     serde_json::from_str(&output).map_err(|_| ())
 }
 
@@ -233,9 +141,9 @@ fn consider(best: &mut Option<Value>, v: &Value) {
     }
 }
 
-fn history_cursor(dir: &str, id: &Identity) -> Result<Cursor, ()> {
+fn history_cursor(id: &Identity) -> Result<Cursor, ()> {
     let (source, paths) = if id.host == "github.com" {
-        let repo = api(dir, "gh", &id.host, &format!("repos/{}", id.repo))?;
+        let repo = api("gh", &id.host, &format!("repos/{}", id.repo))?;
         let owner = repo["owner"]["login"].as_str().ok_or(())?;
         let head = encode(&format!("{owner}:{}", id.head));
         let mut paths = Vec::new();
@@ -257,7 +165,6 @@ fn history_cursor(dir: &str, id: &Identity) -> Result<Cursor, ()> {
         (repo["id"].as_u64().ok_or(())?, paths)
     } else {
         let project = api(
-            dir,
             "glab",
             &id.host,
             &format!("projects/{}", encode(&id.repo)),
@@ -295,7 +202,6 @@ const GITLAB: &str = r#"query($repo:ID!,$head:String!,$after:String){
 }"#;
 
 fn graphql(
-    dir: &str,
     cli: &str,
     host: &str,
     query: &str,
@@ -306,17 +212,18 @@ fn graphql(
     for field in variables {
         args.extend(["-f", field.as_str()]);
     }
-    let output = command(dir, cli, &args)?;
+    let output = command(cli, &args)?;
     serde_json::from_str(&output).map_err(|_| ())
 }
 
 impl Search {
     // Each call performs one forge request. The watcher yields its worker slot between pages.
-    pub(super) fn page(&mut self, dir: &str, id: &Identity) -> Result<Page, ()> {
+    pub(super) fn page(&mut self, id: &Identity) -> Result<Page, ()> {
         let gitlab = id.host != "github.com";
+        if matches!(self.cursor, Cursor::Start) && !id.supported() { return Ok(Page::Done(None)); }
         match &mut self.cursor {
             Cursor::HistoryMetadata => {
-                self.cursor = history_cursor(dir, id)?;
+                self.cursor = history_cursor(id)?;
                 return Ok(Page::More);
             }
             Cursor::RestPage {
@@ -327,7 +234,7 @@ impl Search {
             } => {
                 let cli = if gitlab { "glab" } else { "gh" };
                 let path = paths.last().ok_or(())?;
-                let data = api(dir, cli, &id.host, &format!("{path}&page={page}"))?;
+                let data = api(cli, &id.host, &format!("{path}&page={page}"))?;
                 let rows = data.as_array().ok_or(())?;
                 let last = rows.last().and_then(|row| row["id"].as_u64());
                 if rows.len() == 100 && (last.is_none() || *previous == last) {
@@ -369,7 +276,7 @@ impl Search {
                     format!("repo={repo}"),
                     format!("head=refs/heads/{}", id.head),
                 ];
-                let response = graphql(dir, "gh", &id.host, GITHUB, &vars)?;
+                let response = graphql("gh", &id.host, GITHUB, &vars)?;
                 if response["errors"].is_array() {
                     return Err(());
                 }
@@ -390,7 +297,7 @@ impl Search {
                 if let Cursor::GitLabPage(after) = cursor {
                     vars.push(format!("after={after}"));
                 }
-                let response = graphql(dir, "glab", &id.host, GITLAB, &vars)?;
+                let response = graphql("glab", &id.host, GITLAB, &vars)?;
                 if let Some(errors) = response["errors"].as_array() {
                     if errors.iter().any(|e| {
                         e["extensions"]["code"] == "undefinedField"

@@ -65,6 +65,9 @@ impl Server {
     /// `worktree.remove`: deletes the worktree `directory` of `project`, waiting up to 60 s when
     /// non-forced (`WORKSPACE_DELETE_TIMEOUT_MS`) or 120 s when forced (`WORKSPACE_REMOVE_TIMEOUT_MS`).
     pub async fn remove_worktree_force(&self, project: &str, directory: &str, force: bool) -> Result<(), WireError> {
+        if let Some(result) = self.local_worktrees().and_then(|local| local.remove(self, project, directory, force)) {
+            return result;
+        }
         let body = serde_json::json!({ "projectID": project, "directory": directory, "force": force });
         let timeout = Duration::from_secs(if force { 120 } else { 60 });
         self.write_within("DELETE", "/api/worktree", Some(body), timeout).await.map(|_| ())

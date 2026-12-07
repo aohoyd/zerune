@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod bridge;
+mod checkout_watch;
 mod codex_images;
 mod driver;
 mod plan_wire;
@@ -8,6 +9,7 @@ mod mcp;
 mod service;
 mod store;
 mod usage;
+mod worktrees;
 
 use anyhow::{Result, bail};
 use serde_json::json;
@@ -17,6 +19,11 @@ use zeron_harness::{ClaudeHarness, CodexHarness, Harness};
 async fn main() -> Result<()> {
     match std::env::args().nth(1).as_deref() {
         Some("app-server" | "--print") => plan_wire::run().await,
+        Some("worktree") => {
+            let db = std::env::args_os().nth(2).ok_or_else(|| anyhow::anyhow!("missing database path"))?;
+            worktrees::run(std::path::Path::new(&db))
+        }
+        Some("watch-checkouts") => checkout_watch::serve().await,
         Some("serve" | "daemon") => {
             let arg = &std::env::args_os()
                 .nth(2)

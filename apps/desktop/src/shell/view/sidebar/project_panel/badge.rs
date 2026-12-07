@@ -25,7 +25,6 @@ const CLOSED: Icon = Icon {
 // Zeron plugins-builtin/github/badge.luau; the surrounding session tab follows
 // packages/app/src/shell/titlebar/recent-sessions.tsx.
 pub(super) fn request_badge(s: &App, p: &Pal, info: &SessionInfo) -> Option<El> {
-    let branches = &s.sidebar_inbox.branches;
     let request = match &*s.source {
         crate::Source::Fixture => s
             .kernel
@@ -33,13 +32,18 @@ pub(super) fn request_badge(s: &App, p: &Pal, info: &SessionInfo) -> Option<El> 
             .try_get(&SCENE_REQUESTS)?
             .get(&info.directory)?
             .clone(),
-        crate::Source::Live { server, .. } if server.is_local() => branches
-            .requests
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::Source::Live { server, .. } if server.is_local() => s.kernel.slots
+            .get(&crate::session::inbox::branches::requests::WATCHES)
             .borrow_mut()
             .badge(&info.directory, s.waker.as_ref())?
             .clone(),
         _ => return None,
     };
+    Some(view(p, request))
+}
+
+pub(crate) fn view(p: &Pal, request: crate::session::inbox::branches::change_request::Request) -> El {
     let (label_key, glyph, ink) = match request.status {
         Status::Open => (opencode_i18n::key!("rune.sidebar.changeRequest.open"), &OPEN, p.success),
         Status::Draft => (opencode_i18n::key!("rune.sidebar.changeRequest.draft"), &DRAFT, p.muted),
@@ -53,28 +57,26 @@ pub(super) fn request_badge(s: &App, p: &Pal, info: &SessionInfo) -> Option<El> 
     };
     let number = format!("{prefix}{}", request.number);
     let label = opencode_i18n::I18N.format(label_key, &[("forge", &forge), ("number", &number), ("title", &request.title)]);
-    Some(
-        row()
-            .key("change-request")
-            .role("link")
-            .focusable(true)
-            .focus_inset(p)
-            .label(&label)
-            .help(label)
-            .center_y()
-            .gap(2.0)
-            .px(4.0)
-            .radius(4.0)
-            .fill(ink.alpha(0.12))
-            .hover(ink.alpha(0.22))
-            .child(icon(glyph, 11.0).color(ink))
-            .child(
-                text(number)
-                    .font(TextStyle::new(11.0, 490.0).lh(15.0))
-                    .color(ink),
-            )
-            .on_press_tx(move |_: &mut App, tx| {
-                crate::open_in::open_external(tx, &request.url);
-            }),
-    )
+    row()
+        .key("change-request")
+        .role("link")
+        .focusable(true)
+        .focus_inset(p)
+        .label(&label)
+        .help(label)
+        .center_y()
+        .gap(2.0)
+        .px(4.0)
+        .radius(4.0)
+        .fill(ink.alpha(0.12))
+        .hover(ink.alpha(0.22))
+        .child(icon(glyph, 11.0).color(ink))
+        .child(
+            text(number)
+                .font(TextStyle::new(11.0, 490.0).lh(15.0))
+                .color(ink),
+        )
+        .on_press_tx(move |_: &mut App, tx| {
+            crate::open_in::open_external(tx, &request.url);
+        })
 }

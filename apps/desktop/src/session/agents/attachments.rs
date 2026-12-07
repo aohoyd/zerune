@@ -190,6 +190,9 @@ impl Payload {
     }
 
     pub fn prepare(self, cmd: &mut Value, data: &Path) -> Result<(), String> {
+        if let Some(server) = self.server.as_ref().filter(|srv| srv.is_local()) {
+            super::worktrees::add_project_setup(server, cmd)?;
+        }
         if !self.draft.has_extras() && self.mentions.is_empty() && self.review.is_none() {
             return Ok(());
         }

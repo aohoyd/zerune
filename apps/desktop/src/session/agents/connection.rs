@@ -1,13 +1,50 @@
+use std::collections::BTreeMap;
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::Arc;
 
 use serde_json::{Value, json};
 
 pub struct Connection {
-    pub(super) commands: Sender<(Value, Option<super::attachments::Payload>)>,
+    pub(super) commands: Arc<Sender<(Value, Option<super::attachments::Payload>)>>,
     pub events: Receiver<Value>,
+    errors: Sender<Value>,
+    wake: Option<rune::Waker>,
+    data: PathBuf,
+    checkout_revision: Option<u64>,
+}
+
+impl Connection {
+    pub(super) fn send(&self, mut cmd: Value, payload: Option<super::attachments::Payload>) -> Result<(), String> {
+        if cmd["op"] != "start" || cmd["worktree"] != true {
+            return self.commands.send((cmd, payload)).map_err(|_| "Agent engine disconnected".into());
+        }
+        let (commands, errors, wake, data) = (Arc::downgrade(&self.commands), self.errors.clone(), self.wake.clone(), self.data.clone());
+        // A project setup script can take minutes. Keep cancellations and ongoing turns moving.
+        std::thread::Builder::new().name("worktree-start".into()).spawn(move || {
+            let id = cmd["id"].clone();
+            let result = payload.map_or(Ok(()), |p| p.prepare(&mut cmd, &data))
+                .and_then(|()| super::worktrees::prepare_start(&mut cmd))
+                .and_then(|()| commands.upgrade().ok_or("Agent engine disconnected")?.send((cmd, None)).map_err(|_| "Agent engine disconnected".into()));
+            if let Err(error) = result {
+                let _ = errors.send(json!({"id":id,"error":error}));
+                if let Some(wake) = wake { wake(); }
+            }
+        }).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// Synchronize once per change. A new connection starts with an empty subscription set.
+    pub(super) fn watch_checkouts(&mut self, revision: u64, directories: &BTreeMap<String, u64>) {
+        if self.checkout_revision != Some(revision) {
+            let command = json!({"op":"watchCheckouts","directories":directories});
+            if self.commands.send((command, None)).is_ok() {
+                self.checkout_revision = Some(revision);
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -78,11 +115,20 @@ pub fn start(wake: Option<rune::Waker>, cursor: i64) -> Result<Connection, Strin
     let data = db.parent().ok_or("Invalid agent data directory")?.to_owned();
     dir.create(&data)
         .map_err(|e| e.to_string())?;
-    let mut child = Command::new(exe)
-        .arg("serve")
-        .arg(&db)
-        .arg(cursor.to_string())
-        .arg("snapshot")
+    let mut cmd = Command::new(exe);
+    cmd.arg("serve").arg(&db).arg(cursor.to_string()).arg("snapshot");
+    connect(cmd, data, wake)
+}
+
+pub(super) fn watch(wake: Option<rune::Waker>) -> Result<Connection, String> {
+    let exe = executable().ok_or("Missing checkout sidecar")?;
+    let mut cmd = Command::new(exe);
+    cmd.arg("watch-checkouts");
+    connect(cmd, PathBuf::new(), wake)
+}
+
+fn connect(mut cmd: Command, data: PathBuf, wake: Option<rune::Waker>) -> Result<Connection, String> {
+    let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -94,6 +140,7 @@ pub fn start(wake: Option<rune::Waker>, cursor: i64) -> Result<Connection, Strin
         .ok_or("Agent engine output unavailable")?;
     let (commands, rx) = channel::<(Value, Option<super::attachments::Payload>)>();
     let (tx, events) = channel::<Value>();
+    let client = Connection { commands: Arc::new(commands), events, errors: tx.clone(), wake: wake.clone(), data: data.clone(), checkout_revision: None };
     let errors = tx.clone();
     let writer_wake = wake.clone();
     std::thread::spawn(move || {
@@ -130,7 +177,7 @@ pub fn start(wake: Option<rune::Waker>, cursor: i64) -> Result<Connection, Strin
             wake();
         }
     });
-    Ok(Connection { commands, events })
+    Ok(client)
 }
 
 pub fn shutdown() {

@@ -54,6 +54,7 @@ mod voice;
 pub mod web;
 mod wire;
 mod worker;
+pub mod worktrees;
 
 pub use automations::{AutomationEndpoint, is_automation_endpoint_unsupported};
 pub use downloads::{DownloadError, MAX_DOWNLOAD_BYTES, export_filename, export_filename_with_ext, save_download, save_download_bytes, save_download_text, set_download_dir};
@@ -680,18 +681,6 @@ impl Server {
         }
     }) }
 
-    /// `worktree.create`: a new worktree of `project` from the checkout `from`, on `branch` or
-    /// the checkout's current one; returns its directory. The server runs the project's setup
-    /// script before it answers (often a dependency install), so this waits up to ten minutes.
-    pub async fn create_worktree(&self, project: &str, from: &str, branch: Option<&str>) -> Result<String, WireError> {
-        let mut body = serde_json::json!({ "projectID": project, "from": from });
-        if let Some(b) = branch {
-            body["branch"] = b.into();
-        }
-        let v = self.write_within("POST", "/api/worktree", Some(body), Duration::from_secs(600)).await?;
-        v.get("data").unwrap_or(&v)["directory"].as_str().map(str::to_owned).ok_or_else(|| WireError::new("POST", "/api/worktree", WireKind::Shape("no directory in the reply".into())))
-    }
-
     /// `worktree.remove`, forced: deletes the worktree `directory` of `project` and every file in
     /// it, waiting up to two minutes (Desktop's `WORKSPACE_REMOVE_TIMEOUT_MS`).
     pub async fn remove_worktree(&self, project: &str, directory: &str) -> Result<(), WireError> {
@@ -701,7 +690,7 @@ impl Server {
     /// `StartInNewWorktree`: the worktree, then `start_as` in it.
     #[allow(clippy::too_many_arguments)]
     pub async fn start_in_new_worktree(&self, id: &str, project: &str, from: &str, branch: Option<&str>, prompt: &Prompt, made: impl FnOnce(), after_create: impl FnOnce(&SessionInfo)) -> Result<SessionInfo, WireError> {
-        let directory = self.create_worktree(project, from, branch).await?;
+        let directory = self.create_worktree_for(id, project, from, branch).await?;
         made();
         self.start_as(id, &directory, prompt, after_create).await
     }
