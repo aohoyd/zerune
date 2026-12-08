@@ -8,13 +8,12 @@ pub(crate) mod pose;
 pub(crate) mod reply;
 pub(crate) mod split;
 
-pub(crate) use self::pose::{
-    code_pose_stamp, html_pose_doc_stamp, narrow_owns_pose, pane_pose_bottom_corners,
-    pose_chrome_stamp,
-};
-#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use self::pose::{code_pose_stamp, html_pose_doc_stamp, narrow_owns_pose, pane_pose_bottom_corners, pose_chrome_stamp};
 #[cfg(not(target_arch = "wasm32"))]
 mod local_watch;
+#[cfg(not(target_arch = "wasm32"))]
+mod watch_idle;
+#[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod link_tip_stories;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod markdown_stories;
@@ -29,8 +28,7 @@ use rune_kit::diff::FileStatus;
 use serde_json::Value;
 use session_view::palette::Pal;
 
-use crate::panels::SessionPane;
-use crate::{App, Route, Source};
+use crate::{App, Route, Source, panels::SessionPane};
 
 pub(crate) static FILES: Slot<FilesPane> = Slot::new();
 
@@ -44,6 +42,12 @@ pub(crate) fn app_link_directory(app: &App, sid: &str) -> String {
 }
 
 impl FilesHost for App {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn files_watch_eligible(&self, sid: &str) -> Option<bool> { watch_idle::eligible(self, sid) }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn files_watch_owns_path(&self, sid: &str, path: &str) -> bool { watch_idle::owns(self, crate::servers::runtime::active(self), sid, path) }
+
     crate::kernel::impl_app_slot_methods!(FILES => get: files, untracked: files_untracked, mut: files_mut, touch: touch_files -> FilesPane);
     crate::kernel::delegate_app_host_methods!(
         session_directory, draft_directory, live_server_ref, server_label_active,
@@ -446,6 +450,10 @@ impl FilesHost for App {
         remove_open_tab: bool,
         tx: &mut Tx,
     ) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = tab_key.strip_prefix("file:").and_then(data::file_tab_path) {
+            watch_idle::opened(self, sid, &path);
+        }
         if tab_key != data::OPEN_TAB_KEY
             && self.workspace_panes.panel_sidebar.narrow_pane
                 == crate::plugin_host::native::sidebar::NarrowPane::Sidebar
@@ -541,7 +549,6 @@ impl FilesHost for App {
             s.open_workspace_preview_tab(sid, rel_path, None, true);
         });
     }
-
 
     fn review_file_status(&self, sid: &str, path: &str) -> Option<FileStatus> {
         let live_base = self.live_server_ref().map(|s| s.base.as_str());
@@ -755,8 +762,15 @@ impl Feature<App> for FilesFeature {
                 .with_key(|s, ev, tx| split::ready_module(s).is_some_and(|m| (m.key_video_overlay)(s, ev, tx))),
         );
         #[cfg(not(target_arch = "wasm32"))]
-        local_watch::register(builder);
-        builder.add_setup("files.waker", |s, w| s.kernel.slots.get_mut(&FILES).set_waker(w));
+        { local_watch::register(builder); watch_idle::register(builder); }
+        builder.add_setup("files.split_waker", |s, w| {
+            rune::split::set_stale_build_waker(w.clone());
+            s.kernel.slots.get_or_default_mut_untracked(&split::WORKSPACE_CODE_SPLIT).set_waker(w.clone());
+            #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
+            split::init_eager(s, w);
+            #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
+            let _ = w;
+        });
         // Precaution: reads `active_session_id()`, which `jobs.poll` closures may mutate.
         builder
             .schedule(crate::tick::stage::INGEST_PAGES, "files.reply_links", |s, _, tx| {

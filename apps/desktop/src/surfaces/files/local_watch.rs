@@ -281,6 +281,7 @@ pub(super) fn register(builder: &mut KernelBuilder<App>) {
 fn poll(app: &mut App, tx: &mut rune::Tx) -> bool {
     let root = app
         .active_session_id()
+        .filter(|_| !app.settings_open())
         .filter(|_| app.review_shown() || (app.narrow() && app.narrow_view().starts_with("file")))
         .filter(|_| app.live_server().is_some_and(|s| s.is_local()))
         .and_then(|sid| app.session_directory(sid))

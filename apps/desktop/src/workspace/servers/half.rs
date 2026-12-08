@@ -294,6 +294,11 @@ impl Checkout {
         self.state_untracked().snaps.get(server)?.get(id)?.missing_root.as_deref()
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn watch_working(&self, server: &ServerKey, id: &str) -> bool {
+        self.state_untracked().snaps.get(server).and_then(|tabs| tabs.get(id)).is_some_and(|s| s.working)
+    }
+
     /// Tab `id`'s project on `server` (its session's, else its folder's), as of when the window
     /// last worked against it.
     pub fn project(&self, server: &ServerKey, id: &str) -> Option<&Project> {

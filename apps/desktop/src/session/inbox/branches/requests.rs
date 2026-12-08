@@ -1,4 +1,4 @@
-//! Visible checkout watches. Each lookup owns its reply channel, so dropping a watch
+//! Checkout watches for viewed, working, and cooling sessions. Each lookup owns its reply channel, so dropping a watch
 //! also discards late results after navigation or a branch change.
 use super::forge::{Identity, Page, Request, Search};
 use serde_json::Value;
@@ -7,6 +7,23 @@ use std::sync::{Arc, mpsc};
 
 pub(crate) static WATCHES: opencode_kernel::Slot<std::cell::RefCell<Watches>> = opencode_kernel::Slot::new();
 
+/// Keep presentation data only while a local tab or Projects session can use it.
+pub(crate) fn retained_dirs(s: &crate::App) -> HashSet<String> {
+    use crate::session::agents::checkout_tabs::local_tab;
+    let active = crate::servers::runtime::active(s);
+    let mut dirs: HashSet<_> = s.tabs.iter().filter(|tab| !tab.is_draft() && local_tab(s, &tab.server))
+        .map(|tab| tab.directory.clone()).collect();
+    if local_tab(s, active) {
+        dirs.extend(s.sessions.iter().filter(|i| i.archived.is_none()).map(|i| i.directory.clone()));
+    }
+    for (server, rows) in &s.sidebar_inbox.servers {
+        if server != active && local_tab(s, server) {
+            dirs.extend(rows.iter().filter(|row| row.session.archived.is_none()).map(|row| row.session.directory.clone()));
+        }
+    }
+    dirs
+}
+
 #[derive(PartialEq, Eq)]
 pub(crate) struct SubscriptionInputs {
     pub tabs: (u32, u64),
@@ -14,15 +31,16 @@ pub(crate) struct SubscriptionInputs {
     pub source: (u32, u64),
     pub server: opencode_kit::servers::ServerKey,
     pub sidecar: u64,
-    pub panel: bool,
+    pub activity: u64,
+    pub inbox: (u32, u64),
 }
 
 #[derive(Default)]
 pub(crate) struct Watches {
     inputs: Option<SubscriptionInputs>,
-    panel_dirs: HashSet<String>,
     revision: u64,
-    visible: HashSet<String>,
+    // Last published values for directories without a fresh live subscription.
+    idle: HashMap<String, (String, Option<Request>)>,
     wanted: BTreeMap<String, u64>,
     generation: u64,
     // Sidecar resolves aliases and session subdirectories to the same checkout.
@@ -65,19 +83,8 @@ impl Watch {
 }
 
 impl Watches {
-    pub(crate) fn begin_view(&mut self) {
-        self.visible.clear();
-    }
-
-    pub(crate) fn badge(&mut self, dir: &str, wake: Option<&rune::Waker>) -> Option<&Request> {
-        if !std::path::Path::new(dir).is_absolute() {
-            return None;
-        }
-        if self.visible.insert(dir.into()) && !self.wanted.contains_key(dir) && let Some(wake) = wake { wake(); }
-        self.request(dir)
-    }
-
     pub(crate) fn request(&self, dir: &str) -> Option<&Request> {
+        if let Some((_, request)) = self.idle.get(dir) { return request.as_ref(); }
         match self.entries.get(self.roots.get(dir)?)? {
             Watch::Settled(request) => request.as_ref(),
             _ => None,
@@ -85,22 +92,29 @@ impl Watches {
     }
 
     pub(crate) fn label(&self, dir: &str) -> Option<&str> {
+        if let Some((label, _)) = self.idle.get(dir) { return Some(label); }
         Some(self.snapshots.get(self.roots.get(dir)?)?.0.as_str())
     }
 
     pub(crate) fn subscribe(
         &mut self,
         inputs: SubscriptionInputs,
-        tab_dirs: impl FnOnce() -> HashSet<String>,
+        live_dirs: impl FnOnce() -> HashSet<String>,
+        retained_dirs: impl FnOnce() -> HashSet<String>,
     ) -> (u64, &BTreeMap<String, u64>) {
-        if !inputs.panel { self.visible.clear(); }
-        if self.inputs.as_ref() == Some(&inputs) && self.panel_dirs == self.visible {
-            return (self.revision, &self.wanted);
-        }
+        if self.inputs.as_ref() == Some(&inputs) { return (self.revision, &self.wanted); }
         self.inputs = Some(inputs);
-        self.panel_dirs.clone_from(&self.visible);
-        let mut dirs = tab_dirs();
-        dirs.extend(self.visible.iter().cloned());
+        let dirs = live_dirs();
+        for dir in self.wanted.keys().filter(|dir| !dirs.contains(*dir)) {
+            if let Some(label) = self.label(dir) {
+                let display = (label.to_owned(), self.request(dir).cloned());
+                self.idle.insert(dir.clone(), display);
+            }
+        }
+        if !self.idle.is_empty() {
+            let retained = retained_dirs();
+            self.idle.retain(|dir, _| dirs.contains(dir) || retained.contains(dir));
+        }
         let before = (self.generation, self.wanted.len());
         self.wanted.retain(|d, _| dirs.contains(d));
         self.roots.retain(|d, _| dirs.contains(d));
@@ -131,11 +145,12 @@ impl Watches {
     pub(crate) fn received(&mut self, message: &Value) -> bool {
         let (Some(dir), Some(generation)) = (message["directory"].as_str(), message["generation"].as_u64()) else { return false };
         if self.wanted.get(dir) != Some(&generation) { return false; }
+        let was_idle = self.idle.remove(dir).is_some();
         let snapshot = &message["checkout"];
         let Some(root) = snapshot["root"].as_str() else {
             let removed = self.roots.remove(dir).is_some();
             self.prune();
-            return removed;
+            return removed || was_idle;
         };
         let display = &snapshot["display"];
         let text = match display["kind"].as_str() {
@@ -154,7 +169,7 @@ impl Watches {
             self.snapshots.insert(root.into(), value);
         }
         if moved { self.prune(); }
-        changed || moved
+        changed || moved || was_idle
     }
 
     pub(crate) fn poll(&mut self, wake: Option<&rune::Waker>) -> bool {

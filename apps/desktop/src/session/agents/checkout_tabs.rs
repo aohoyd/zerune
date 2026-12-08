@@ -1,11 +1,11 @@
 //! Watch local checkouts independently of which server or harness has focus.
 use super::{connection, Link, LinkEffect, LinkEvent};
 use crate::{App, Source};
-use crate::session::inbox::branches::requests::{SubscriptionInputs, WATCHES};
+use crate::session::inbox::branches::requests::{SubscriptionInputs, WATCHES, retained_dirs};
 
 pub(super) static LINK: opencode_kernel::Slot<std::cell::RefCell<Link>> = opencode_kernel::Slot::new();
 use rune::Tx;
-use std::{collections::HashSet, path::Path, time::Duration};
+use std::{path::Path, time::Duration};
 
 pub(crate) fn local_tab(s: &App, server: &opencode_kit::servers::ServerKey) -> bool {
     let Source::Live {server: active, ..} = &*s.source else { return false };
@@ -21,30 +21,22 @@ pub(super) fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     if !matches!(&*s.source, Source::Live { .. }) || s.fixture_run.stage.is_some() {
         return false;
     }
-    let panel = s.nav_surface() == crate::tabs::actions::NavSurface::ProjectPanel
-        && s.shows_sidebar() && (*s.sidebar_open || s.peek_state().shown())
-        && local_tab(s, crate::servers::runtime::active(s));
+    let activity = s.kernel.slots.get(&super::watch_activity::ACTIVITY).borrow();
+    let inbox = s.sidebar_inbox.state_tracked();
     let inputs = SubscriptionInputs {
         tabs: (rune::Tracked::id(&s.tabs), rune::Tracked::version(&s.tabs)),
         sessions: (rune::Tracked::id(&s.sessions), rune::Tracked::version(&s.sessions)),
         source: (rune::Tracked::id(&s.source), rune::Tracked::version(&s.source)),
         server: crate::servers::runtime::active(s).clone(),
         sidecar: crate::servers::runtime::sidecar_stamp(),
-        panel,
+        activity: activity.revision(),
+        inbox: (rune::Tracked::id(inbox), rune::Tracked::version(inbox)),
     };
     let mut watches = s.kernel.slots.get(&WATCHES).borrow_mut();
     let (revision, subscriptions) = watches.subscribe(inputs, || {
-        let mut dirs = HashSet::new();
-        for tab in s.tabs.iter().filter(|t| !t.is_draft() && local_tab(s, &t.server)) {
-            let dir = if tab.server == *crate::servers::runtime::active(s) {
-                s.session(&tab.id).map(|i| i.directory.as_str()).unwrap_or(&tab.directory)
-            } else {
-                &tab.directory
-            };
-            if Path::new(dir).is_absolute() { dirs.insert(dir.to_owned()); }
-        }
-        dirs
-    });
+        activity.sessions().map(|(_, _, dir)| dir).filter(|dir| Path::new(dir).is_absolute())
+            .map(str::to_owned).collect()
+    }, || retained_dirs(s));
     let mut cell = s.kernel.slots.get(&LINK).borrow_mut();
     let link = &mut *cell;
     if subscriptions.is_empty() {

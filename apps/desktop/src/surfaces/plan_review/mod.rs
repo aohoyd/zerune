@@ -260,6 +260,15 @@ pub(crate) fn pending(app: &App, session: &str) -> bool {
         .contains_key(&key(app, session))
 }
 
+pub(crate) fn pending_on(app: &App, server: &ServerKey, session: &str) -> bool {
+    app.kernel.slots.get(&REVIEWS).sessions.contains_key(&(server.clone(), session.to_owned()))
+}
+
+pub(crate) fn providers(mut providers: Vec<crate::panels::PanelRegistration>) -> Vec<crate::panels::PanelRegistration> {
+    providers.push(crate::panels::PanelRegistration::new(PLUGIN, 11, SessionPane::Side, true));
+    providers
+}
+
 pub(crate) fn list(app: &App, session: &str) -> Vec<PanelTabDesc> {
     pending(app, session)
         .then(|| {
@@ -330,6 +339,7 @@ impl Feature<App> for PlanReviewFeature {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     ("plan-review", |app| {
         crate::open_scene(app);

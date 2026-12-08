@@ -16,8 +16,6 @@ use super::rows::{Lead, ghost_button, group_header, section_title};
 use super::*;
 
 pub(super) fn view(s: &App, p: &Pal) -> El {
-    #[cfg(not(target_arch = "wasm32"))]
-    s.kernel.slots.get(&crate::session::inbox::branches::requests::WATCHES).borrow_mut().begin_view();
     let listing = listing::Listing::read(s);
     let order = listing.uids(s);
     let listing::Listing { pins, sections, archived } = listing;

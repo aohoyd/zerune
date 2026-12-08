@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use opencode_kit::model::{Project, SessionInfo};
-#[cfg(feature = "perf-monitor")]
+#[cfg(any(feature = "perf-monitor", not(target_arch = "wasm32")))]
 use opencode_kit::servers::ServerKey;
 use rustc_hash::FxHashMap;
 
@@ -78,5 +78,23 @@ impl SidebarInboxState {
         }
         total = total.saturating_add(slots(self.asked.capacity(), size_of::<String>() + size_of::<i64>() + 1));
         self.asked.keys().fold(total, |a, k| a.saturating_add(k.capacity()))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl App {
+    /// Inbox navigation can show a session without opening a strip tab.
+    pub(crate) fn for_each_local_inbox_watch_session(&self, mut visit: impl FnMut(&ServerKey, &SessionInfo, bool)) {
+        use crate::session::agents::checkout_tabs::local_tab;
+        let here = crate::servers::runtime::active(self);
+        if local_tab(self, here) {
+            let running: std::collections::HashSet<_> = self.running.iter().map(|id| self.root_of(id)).collect();
+            for session in self.sessions.iter().filter(|i| i.archived().is_none()) {
+                let working = running.contains(session.id.as_str())
+                    && self.family_requests(&session.id) == (None, None)
+                    && !crate::surfaces::plan_review::pending(self, &session.id);
+                visit(here, session, working);
+            }
+        }
     }
 }

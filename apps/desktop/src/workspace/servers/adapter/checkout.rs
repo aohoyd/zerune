@@ -190,6 +190,7 @@ pub(super) fn visit_session_tab_snaps(
                 root_present: root_info.is_some(),
                 root_archived,
                 marks_attention: marks.attention,
+                working: !marks.attention && s.has_live_family(root),
                 marks_busy: marks.busy,
                 marks_unread: marks.unread,
                 family_busy: synced && marks_snap.family_busy(id),

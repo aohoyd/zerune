@@ -22,6 +22,7 @@ use super::host::{
 pub(super) struct Snap {
     pub(super) read_menu: Option<bool>,
     pub(super) status: Option<TabStatus>,
+    pub(super) working: bool,
     pub(super) project: Option<Arc<Project>>,
     /// Its server has its session.
     pub(super) known: bool,
@@ -47,6 +48,7 @@ impl PartialEq for Snap {
     fn eq(&self, other: &Self) -> bool {
         self.read_menu == other.read_menu
             && self.status == other.status
+            && self.working == other.working
             && self.known == other.known
             && self.busy == other.busy
             && self.archived == other.archived
@@ -253,7 +255,7 @@ fn snap_tabs(host: &mut dyn ServerRuntimeHost, key: &ServerKey) -> bool {
                 (Some(false), None)
             };
             let read_menu = (!p.marks_attention && !p.marks_busy && (p.marks_unread || p.info_idle)).then_some(p.marks_unread);
-            out.push((id, Snap { status: p.status, project, known: p.info_present, read_menu, busy: p.family_busy, archived, missing_root }));
+            out.push((id, Snap { status: p.status, project, known: p.info_present, read_menu, busy: p.family_busy, working: p.working, archived, missing_root }));
         });
         out
     };

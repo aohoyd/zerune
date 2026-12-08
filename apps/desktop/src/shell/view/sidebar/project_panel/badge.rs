@@ -35,8 +35,8 @@ pub(super) fn request_badge(s: &App, p: &Pal, info: &SessionInfo) -> Option<El> 
         #[cfg(not(target_arch = "wasm32"))]
         crate::Source::Live { server, .. } if server.is_local() => s.kernel.slots
             .get(&crate::session::inbox::branches::requests::WATCHES)
-            .borrow_mut()
-            .badge(&info.directory, s.waker.as_ref())?
+            .borrow()
+            .request(&info.directory)?
             .clone(),
         _ => return None,
     };

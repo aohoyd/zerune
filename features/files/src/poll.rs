@@ -34,6 +34,7 @@ pub fn poll_reply_links(host: &dyn FilesHost, tx: &mut Tx) -> bool {
 
 /// Lands the folder listings, file loads and finds the panel asked for.
 pub fn poll_files(host: &mut dyn FilesHost, tx: &mut Tx) -> bool {
+    watch::poll_registered(host);
     let mut changed = false;
     if opencode_code_view::any_pending_docs() {
         changed |= poll_syntax_highlights(host, tx);

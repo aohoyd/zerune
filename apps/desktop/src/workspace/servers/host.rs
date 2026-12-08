@@ -139,6 +139,7 @@ pub(crate) struct SessionTabProbe<'a> {
     pub(super) marks_attention: bool,
     pub(super) marks_busy: bool,
     pub(super) marks_unread: bool,
+    pub(super) working: bool,
     pub(super) family_busy: bool,
 }
 

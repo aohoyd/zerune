@@ -8,6 +8,7 @@ pub(crate) mod invocations;
 mod connection;
 pub(crate) mod worktrees;
 pub(crate) mod checkout_tabs;
+pub(crate) mod watch_activity;
 pub(crate) mod saved_review;
 mod review_findings;
 mod plan;
@@ -95,10 +96,12 @@ impl Feature<App> for Agents {
     fn register(&self, b: &mut KernelBuilder<App>) {
         b.register_slot(&STATE);
         b.register_slot(&checkout_tabs::LINK);
+        b.register_slot(&watch_activity::ACTIVITY);
         b.register_slot(&crate::session::inbox::branches::requests::WATCHES);
         b.register_slot(&usage::WINDOWS);
         b.schedule(crate::tick::stage::INGEST_STREAM, "local_agents.poll", poll);
-        b.schedule(crate::tick::stage::INGEST_STREAM, "local_checkouts.poll", checkout_tabs::poll);
+        b.schedule(crate::tick::stage::INGEST_STREAM, "watch_activity.poll", watch_activity::poll).after("local_agents.poll");
+        b.schedule(crate::tick::stage::INGEST_STREAM, "local_checkouts.poll", checkout_tabs::poll).after("watch_activity.poll");
     }
 }
 

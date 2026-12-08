@@ -524,6 +524,7 @@ pub struct FilesPane {
     pub(crate) downloads: download::FileDownloads,
     /// The server watches the open files hold (`watch`).
     pub watches: watch::Watches,
+    leases: watch::leases::Watches,
     /// The active file tab last transitioned to (settled immediately, even for unwatched paths).
     pub(crate) shown: Option<(String, String)>,
     /// The active file tab whose server file watch was last settled.
@@ -604,6 +605,7 @@ impl Default for FilesPane {
             auth_videos: Default::default(),
             downloads: Default::default(),
             watches: Default::default(),
+            leases: Default::default(),
             shown: None,
             shown_watched: None,
             shown_side_open: false,

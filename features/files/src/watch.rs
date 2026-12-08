@@ -10,16 +10,15 @@
 //! `(parent_dir, basename)` (`packages/server/src/handlers/fs.ts:68-108`), unlike official's
 //! `model.tsx:436-447` which skips `path.absolute`; virtual (`skill://`) and machine paths are not
 //! watched.
-
+pub(crate) mod leases;
+pub use leases::reconcile_local;
+pub(crate) use leases::poll_registered;
 use std::collections::{BTreeSet, HashMap};
-
 use opencode_kit::async_task::spawn_async;
 use opencode_kit::client::Server;
 use opencode_search::query::percent_encode;
 use serde_json::json;
-
 use crate::{FilesHost, TreeLoadEvent, TreeRefresh, TreeRefreshEvent, shrink_if_empty};
-
 /// Canonical per-server `(server_base, folder, path)` lookup key for [`Watches`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct WatchKey {
@@ -50,7 +49,6 @@ pub struct WatchEntry {
 
 /// Active server file watches keyed by canonical `(server_base, folder, path)`.
 pub type Watches = HashMap<WatchKey, WatchEntry>;
-
 pub(crate) fn normalize_server_base(base: &str) -> &str {
     base.trim_end_matches('/')
 }
@@ -77,6 +75,7 @@ pub fn holder_sessions(watches: &Watches) -> impl Iterator<Item = &str> {
 pub(crate) fn is_held(host: &dyn FilesHost, sid: &str, path: &str) -> bool {
     let Some((server, dir, rel)) = target(host, sid, path) else { return false };
     let key = WatchKey::new(&server.base, &dir, &rel);
+    if leases::managed(host, sid, path) { return leases::held(host, sid, &server, &dir, &rel); }
     let root = host.panel_root(sid);
     host.files()
         .watches
@@ -106,6 +105,7 @@ pub(crate) fn watch_shown(
 /// (its session isn't on the active server or its folder isn't known for a relative path) or at
 /// all (a fixture or virtual path).
 pub fn watch(host: &mut dyn FilesHost, sid: &str, path: &str) -> bool {
+    if leases::managed(host, sid, path) { return leases::watch(host, sid, path); }
     let Some((server, dir, rel)) = target(host, sid, path) else { return false };
     let key = WatchKey::new(&server.base, &dir, &rel);
     let holder = host.panel_root(sid).to_owned();
@@ -132,6 +132,7 @@ pub fn watch(host: &mut dyn FilesHost, sid: &str, path: &str) -> bool {
 
 /// `sid`'s tab for `path` closed: the watch stops once no session's tab holds it.
 pub fn unwatch(host: &mut dyn FilesHost, sid: &str, path: &str) {
+    if leases::managed(host, sid, path) { return leases::unwatch(host, sid, path); }
     let key = if let Some((server, dir, rel)) = target(host, sid, path) {
         WatchKey::new(&server.base, &dir, &rel)
     } else if host.is_live()
@@ -188,6 +189,7 @@ pub fn prune(host: &mut dyn FilesHost, mut keep: impl FnMut(&str) -> bool) {
 /// `sid`'s open files were dropped (its session closed): its own watches stop, while a shared
 /// panel's still-open tab (`panel_root` of a child session) keeps its watches.
 pub fn forget_session(host: &mut dyn FilesHost, sid: &str) {
+    leases::forget_session(host, sid);
     host.forget_pdf_session(sid);
     {
         let pane = host.files_mut();
@@ -210,6 +212,7 @@ pub fn forget_session(host: &mut dyn FilesHost, sid: &str) {
 /// never boot cold server locations until revisited in `shown`), retry/refresh the visible
 /// workspace tree immediately, and mark off-screen sessions on this server stale.
 pub fn connected(host: &mut dyn FilesHost) {
+    leases::renew(host);
     if let Some(base) = host.live_server().map(|s| normalize_server_base(&s.base).to_owned()) {
         opencode_kit::servers::fs::invalidate_server(&base);
         let shown = host.active_session_id().map(str::to_owned);
@@ -227,7 +230,7 @@ pub fn connected(host: &mut dyn FilesHost) {
         let active_root = host.panel_root(active_sid).to_owned();
         let mut seen = BTreeSet::new();
         for (sid, path) in open_tabs(host) {
-            if host.panel_root(&sid) == active_root && seen.insert(path.clone()) {
+            if !leases::managed(host, &sid, &path) && host.panel_root(&sid) == active_root && seen.insert(path.clone()) {
                 watch(host, active_sid, &path);
             }
         }

@@ -11,6 +11,12 @@ pub(in crate::session::inbox) fn prepare(s: &mut App, server: &ServerKey, now: f
         return (false, false);
     }
     let archive_changed = super::super::model::load_archived(s, now, tx);
+    // Local Projects rows read the checkout watch cache. Displaying an idle row
+    // must not enqueue a second filesystem read via the Inbox branch cache.
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(&*s.source, crate::Source::Live { server, .. } if server.is_local()) {
+        return (archive_changed, false);
+    }
     let stamp = (server.clone(), rune::Tracked::version(&s.sessions));
     let branches = &s.sidebar_inbox.branches;
     let branches_ready = if branches.project_sessions.as_ref() == Some(&stamp) {
