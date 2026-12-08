@@ -1,7 +1,11 @@
+pub(crate) mod excerpt;
 pub(crate) mod worktrees;
 mod findings;
 pub(crate) mod queue;
 mod lookup;
+mod titles;
+mod ownership;
+pub(crate) mod migrate;
 mod plan_review;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -39,6 +43,9 @@ impl Store {
             CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY, harness TEXT NOT NULL, cwd TEXT NOT NULL,
                 parent TEXT REFERENCES sessions(id), native TEXT);
+            CREATE TABLE IF NOT EXISTS projected_sessions (
+                id TEXT PRIMARY KEY, journal TEXT NOT NULL REFERENCES sessions(id), call TEXT NOT NULL,
+                UNIQUE(journal,call));
             CREATE TABLE IF NOT EXISTS parked_queues (session TEXT PRIMARY KEY REFERENCES sessions(id));
             CREATE TABLE IF NOT EXISTS queued_prompts (session TEXT NOT NULL REFERENCES sessions(id), message TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(session,message));
             CREATE TABLE IF NOT EXISTS review_findings (id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), args TEXT NOT NULL, answer TEXT, expires INTEGER NOT NULL);
@@ -73,6 +80,7 @@ impl Store {
             migration.execute_batch("ALTER TABLE events ADD COLUMN image_receipt TEXT")?;
         }
         migration.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS image_receipts ON events(session,image_receipt) WHERE image_receipt IS NOT NULL")?;
+        titles::initialize(&migration)?;
         migration.commit()?;
         Ok(Self(db))
     }
@@ -121,15 +129,13 @@ impl Store {
     }
 
     pub fn register_opencode(&self, id: &str, cwd: &str) -> Result<()> {
-        ensure!(
-            !id.is_empty() && !id.starts_with("ses_rune_"),
-            "invalid OpenCode parent"
-        );
-        self.0.execute(
-            "INSERT INTO sessions(id,harness,cwd) VALUES(?,'opencode-host',?)
+        ensure!(!id.is_empty(), "invalid OpenCode parent");
+        let changed = self.0.execute(
+            "INSERT INTO sessions(id,harness,cwd) SELECT ?1,'opencode-host',?2 WHERE NOT EXISTS (SELECT 1 FROM projected_sessions WHERE id=?1)
             ON CONFLICT(id) DO UPDATE SET cwd=excluded.cwd WHERE sessions.harness='opencode-host'",
             params![id, cwd],
         )?;
+        ensure!(changed == 1, "session is owned by Rune");
         Ok(())
     }
 
@@ -192,6 +198,10 @@ impl Store {
     }
 
     pub fn recover(&self) -> Result<()> {
+        // Pending replies belong to tasks in the previous manager process. A
+        // new manager holds the exclusive lock and can settle them exactly once.
+        self.0.execute("UPDATE calls SET reply=json_object('id',json_extract(body,'$.id'),'error','Session manager restarted')
+            WHERE json_extract(reply,'$.pending')=1", [])?;
         self.0.execute("DELETE FROM plan_reviews", [])?;
         self.0.execute("UPDATE events SET image_receipt=NULL WHERE image_receipt IS NOT NULL", [])?;
         self.0.execute("INSERT INTO events(session,message,body)
@@ -252,6 +262,7 @@ impl Store {
         let rows = stmt.query_map([], |r| {
             Ok(json!({
                 "id":r.get::<_,String>(0)?, "harness":r.get::<_,String>(1)?,
+                "title": titles::current(&self.0, r.get_ref(0)?.as_str()?)?.unwrap_or(r.get(1)?),
                 "cwd":r.get::<_,String>(2)?, "parent":r.get::<_,Option<String>>(3)?
             }))
         })?;
@@ -375,11 +386,18 @@ impl Store {
                 params![native, session],
             )?;
         }
+        let mut payload;
+        let body = if let Some(call) = body["parentToolUseId"].as_str().filter(|_| body["type"] == "subagent") {
+            payload = body.clone();
+            payload["projectedSession"] = ownership::projection_id(&tx, session, call)?.into();
+            &payload
+        } else { body };
         tx.execute(
             "INSERT INTO events(session,message,body,at,image_receipt) VALUES(?,?,?,unixepoch('subsec')*1000,?)",
             params![session, message, serde_json::to_string(body)?, body["imageToken"].as_str().filter(|_| body["type"] == "user")],
         )?;
         let seq = tx.last_insert_rowid();
+        if body["type"] == "user" { titles::first_prompt(&tx, session, body)?; }
         tx.commit()?;
         Ok(seq)
     }

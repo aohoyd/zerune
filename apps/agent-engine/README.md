@@ -1,8 +1,10 @@
 # Local coding agents
 
-In a desktop **New session** draft, open the model picker and choose a model under **Codex** or **Claude Code**. Rune uses the CLI installed and signed in on this machine. Its replies and tool calls appear in the timeline, and requests for input use the question dock.
+In a desktop **New session** draft, open the model picker and choose a model under **Codex** or **Claude Code**. Rune uses the CLI installed and signed in on this machine. Its replies and tool calls appear in the timeline. For questions that accept free text, type an answer in the question dock or choose a suggestion. Approvals and fixed-choice forms show their allowed answers.
 
 New local drafts start with the harness, model, and reasoning effort you last chose, even after restarting Rune. Existing drafts keep their own choices. For models with adjustable reasoning effort, hover over the model in the picker or use the effort selector in the composer. Choose **Default** to let the harness set the effort.
+
+Rune uses the first prompt as a provisional session title. It requests a short title from an available Luna model for Codex or a Haiku model for Claude Code. If generation fails, the provisional title stays in place. Choose **Rename** in the session menu to set your own title. A rename takes precedence over a title request already in progress.
 
 The agent picker lists the access modes supported by the selected harness. Choosing access in a draft saves the default for future drafts using that harness. When the harness supports **Plan mode**, you can toggle it independently of access. OpenCode chats use the server’s agents and permission settings.
 
@@ -11,6 +13,8 @@ The context indicator shows how much of this conversation’s context window is 
 While Codex or Claude Code is working, follow-up prompts appear above the composer and run in submission order. **Stop** interrupts the active turn and pauses the queue. Select **Send** on the first waiting prompt to resume. Pending prompts and their paused state survive a sidecar restart and reappear when the desktop reconnects.
 
 Attach a file, an image, a selection, or a file-review comment to a local chat. You can send a comment on its own. Rune includes its file and line context in the prompt.
+
+To refer to another chat, type `@` in the composer and select the session from the expanded results. When a local agent chat is on either end of the reference, Rune includes an excerpt of the selected conversation in the outgoing prompt. A queued prompt keeps the excerpt captured when you submitted it.
 
 When reviewing a PR or MR, Codex and Claude Code can use `add_review_comment` to leave a local finding on a diff range or on the whole request. Each finding includes a severity and appears in the owning session’s Review panel. You choose which findings to publish.
 
@@ -26,7 +30,7 @@ Creating a local session worktree makes a linked Git checkout on a new `rune/<id
 
 If a tracked file requires an external Git filter, such as Git LFS, native creation reports the affected path. If project setup fails after changing the checkout, Rune retains the directory and reports its path. After an interrupted setup, inspect that directory before running the setup command again.
 
-Rune stores these chats in its application data directory. **Keep running in the background** controls whether their active turns continue after quitting the desktop app.
+Rune stores these chats in its application data directory. On upgrade, Rune migrates older local chats to standard session IDs. Previously copied deep links containing a legacy `ses_rune_` ID expire. Open the migrated chat in Rune to copy a fresh link. **Keep running in the background** controls whether their active turns continue after quitting the desktop app.
 
 To check Codex image delivery manually, attach a red square to the first prompt and ask Codex to identify the attached image. Wait for the reply to finish. In the same chat, attach a blue circle and ask the same question. The first reply should identify the red square and the second should identify the blue circle. This checks an initial send and a follow-up. The harness fallback for a rejected active-turn steer remains unverified.
 

@@ -6,8 +6,11 @@ pub(crate) use capabilities::{
 mod catalog;
 pub(crate) mod invocations;
 mod connection;
+#[cfg(not(target_arch="wasm32"))]
+pub(crate) mod migrate;
 pub(crate) mod worktrees;
 pub(crate) mod checkout_tabs;
+pub(crate) mod startup_candidates;
 pub(crate) mod watch_activity;
 pub(crate) mod saved_review;
 mod review_findings;
@@ -19,6 +22,8 @@ mod routing;
 pub(crate) use routing::{lookup_link, offer, open_session, read_history, owns_page};
 mod options;
 mod timeline;
+mod ownership;
+pub(crate) mod references;
 pub(crate) mod subagents;
 mod subagent_scenes;
 mod activity_story;
@@ -27,6 +32,7 @@ rune_register::register!(crate::stories::STORY_LIST: crate::stories::Story = [
 ]);
 pub(crate) mod usage;
 pub use connection::shutdown;
+pub(crate) use connection::checkout_snapshot_once;
 
 use opencode_kernel::{Feature, KernelBuilder, Slot};
 use opencode_kit::model::SessionInfo;
@@ -72,6 +78,7 @@ use connection::{Link, LinkEffect, LinkEvent};
 #[derive(Default)]
 struct State {
     link: Link,
+    references: references::Preparation,
     saved_reviews: saved_review::SavedReviews,
     findings: review_findings::Delivery,
     proposals: plan::Proposals,
@@ -107,9 +114,8 @@ impl Feature<App> for Agents {
     }
 }
 
-pub fn managed(id: &str) -> bool {
-    id.starts_with("ses_rune_")
-}
+pub use ownership::managed;
+pub(crate) use ownership::{load_ownership, ownership_ready};
 pub(crate) fn local(s: &App) -> bool {
     crate::servers::runtime::active(s).is_sidecar()
         && matches!(
@@ -233,10 +239,7 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
             if h == Harness::OpenCode {
                 return false;
             }
-            (
-                format!("ses_rune_{}", opencode_kit::client::session_id()),
-                Some(h),
-            )
+            (opencode_kit::client::session_id(), Some(h))
         }
         Route::Session { id, .. } if subagents::projected(id) => return true,
         Route::Session { id, .. } if managed(id) => (id.clone(), None),
@@ -348,6 +351,9 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     for update in updates {
         if let Some(ends) = update["replayEnds"].as_object() {
+            if let Ok(snapshot) = serde_json::from_value(update["ownership"].clone()) {
+                ownership::receive(snapshot);
+            }
             s.kernel.slots.get_mut(&STATE).catch_up.step(history::JournalEvent::Connected(ends));
             continue;
         }
@@ -355,6 +361,12 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         if review_findings::receive(s, &update) { continue; }
         if saved_review::receive(s, &update, tx) || plan::receive(s, &update, tx) { continue; }
         if invocations::received(s, &update, tx) { continue; }
+        if let Some(id) = update["id"]["rename"].as_str() {
+            let error = update["error"].as_str().map(|message| opencode_kit::wire_error::WireError::new("PATCH", id,
+                opencode_kit::wire_error::WireKind::Shape(message.into())));
+            s.session_write_replied(&json!({"kind":"rename","sessionID":id,"title":update["id"]["title"],"ok":error.is_none()}), error, tx);
+            continue;
+        }
         if let Some(id)=update["id"]["delete"].as_str(){
             let error=update["error"].as_str().map(|message|opencode_kit::wire_error::WireError::new("DELETE",id,
                 opencode_kit::wire_error::WireKind::Shape(message.into())));
@@ -392,6 +404,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
                     s.suggest(crate::suggestions::machine::Event::Close, tx);
                 }
                 if let Some(id) = update["result"]["session"].as_str().filter(|id| *id != scope) {
+                    ownership::record(id);
                     if let Some(h) = s.kernel.slots.get(&STATE).drafts.get(scope).copied() {
                         crate::pickers::access::promote(s, h.id(), scope, id);
                     }
@@ -461,6 +474,17 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
             let server=crate::servers::runtime::active(s).clone();
             s.on_sessions_removed(&server,&gone,tx);
         }
+    } else if event["type"] == "titleChanged" {
+        // packages/app/src/shell/titlebar/session-rename-dialog-machine.ts confirms the
+        // editor with the write reply. The journal broadcasts the new title to every window.
+        s.apply_event("session.renamed", &json!({"sessionID":id,"title":event["title"]}));
+        let here = crate::servers::runtime::active(s).clone();
+        if let Some(info) = s.sidebar_inbox.archives.get_mut(&here).and_then(|a| a.list.iter_mut().find(|i| i.id == id))
+            && let Some(title) = event["title"].as_str()
+        {
+            info.title = title.into();
+        }
+        s.note_tab_titles();
     } else if event["type"]=="archiveChanged" {
         if event["archived"]==true {
             if let Some(info)=s.sessions.iter_mut().find(|info|info.id==id){
@@ -468,6 +492,7 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
             }
         } else {s.unarchive_session_locally(id);}
     } else if event["type"] == "created" {
+        ownership::record(id);
         let mut info = SessionInfo {
             id: id.into(),
             directory: event["cwd"].as_str().unwrap_or_default().into(),

@@ -75,6 +75,8 @@ impl App {
     /// Sends the composer's prompt with explicit [`SubmitMode`] (`Default`, `Alternate`, or
     /// `QueueFirst`).
     pub fn submit_mode(&mut self, mode: SubmitMode, tx: &mut Tx) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::references::hold(self, mode) { return; }
         let alternate = mode == SubmitMode::Alternate;
         if !self.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() && attachments::stage_incompatible_audio(self) {
             crate::status_toast::say(self, opencode_i18n::t!("rune.send.uploading.title"), opencode_i18n::t!("rune.send.uploading.description"));

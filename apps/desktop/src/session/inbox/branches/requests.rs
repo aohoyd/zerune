@@ -1,24 +1,40 @@
 //! Checkout watches for viewed, working, and cooling sessions. Each lookup owns its reply channel, so dropping a watch
 //! also discards late results after navigation or a branch change.
+mod startup;
+use startup::Startup;
 use super::forge::{Identity, Page, Request, Search};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, mpsc};
 
+const WORKERS: usize = 4;
+
 pub(crate) static WATCHES: opencode_kernel::Slot<std::cell::RefCell<Watches>> = opencode_kernel::Slot::new();
+
+/// A restored tab outside the first page receives a separate GET for its session info.
+pub(crate) fn missing_tab_info(s: &crate::App, error: &opencode_kit::wire_error::WireError) {
+    if error.method != "GET" || error.status() != Some(404) { return; }
+    let Some(segment) = error.path.strip_prefix("/api/session/").filter(|p| !p.contains(['/', '?'])) else { return };
+    let Some((id, _)) = url::form_urlencoded::parse(segment.as_bytes()).next() else { return };
+    let server = crate::servers::runtime::active(s);
+    if let Some(tab) = s.tabs.iter().find(|tab| tab.is(server, &id) && !tab.is_draft()) {
+        s.kernel.slots.get(&WATCHES).borrow_mut().startup.candidates.missing_info(tab.key());
+    }
+}
 
 /// Keep presentation data only while a local tab or Projects session can use it.
 pub(crate) fn retained_dirs(s: &crate::App) -> HashSet<String> {
     use crate::session::agents::checkout_tabs::local_tab;
     let active = crate::servers::runtime::active(s);
-    let mut dirs: HashSet<_> = s.tabs.iter().filter(|tab| !tab.is_draft() && local_tab(s, &tab.server))
-        .map(|tab| tab.directory.clone()).collect();
+    let mut dirs: HashSet<_> = s.tabs.iter()
+        .filter_map(|tab| crate::session::agents::startup_candidates::tab_directory(s, tab))
+        .map(|dir| dir.into_owned()).collect();
     if local_tab(s, active) {
-        dirs.extend(s.sessions.iter().filter(|i| i.archived.is_none()).map(|i| i.directory.clone()));
+        dirs.extend(s.sessions.iter().filter(|i| i.archived().is_none()).map(|i| i.directory.clone()));
     }
     for (server, rows) in &s.sidebar_inbox.servers {
         if server != active && local_tab(s, server) {
-            dirs.extend(rows.iter().filter(|row| row.session.archived.is_none()).map(|row| row.session.directory.clone()));
+            dirs.extend(rows.iter().filter(|row| row.session.archived().is_none()).map(|row| row.session.directory.clone()));
         }
     }
     dirs
@@ -26,17 +42,18 @@ pub(crate) fn retained_dirs(s: &crate::App) -> HashSet<String> {
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct SubscriptionInputs {
-    pub tabs: (u32, u64),
-    pub sessions: (u32, u64),
-    pub source: (u32, u64),
+    pub tabs: (u64, u64),
+    pub sessions: (u64, u64),
+    pub source: (u64, u64),
     pub server: opencode_kit::servers::ServerKey,
     pub sidecar: u64,
     pub activity: u64,
-    pub inbox: (u32, u64),
+    pub inbox: (u64, u64),
 }
 
 #[derive(Default)]
 pub(crate) struct Watches {
+    startup: Startup,
     inputs: Option<SubscriptionInputs>,
     revision: u64,
     // Last published values for directories without a fresh live subscription.
@@ -49,6 +66,13 @@ pub(crate) struct Watches {
     entries: HashMap<String, Watch>,
     // Outlive hidden or invalidated watches until their worker actually exits.
     workers: HashMap<String, Arc<()>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Startup,
+    RestoredLive,
+    Live,
 }
 
 #[derive(Default)]
@@ -117,7 +141,14 @@ impl Watches {
         }
         let before = (self.generation, self.wanted.len());
         self.wanted.retain(|d, _| dirs.contains(d));
-        self.roots.retain(|d, _| dirs.contains(d));
+        self.startup.waiting_for_live.retain(|dir| dirs.contains(dir));
+        for dir in &dirs {
+            if self.startup.dirs.remove(dir).is_some() && let Some(label) = self.label(dir) {
+                // Keep the published value until the live snapshot confirms the current identity.
+                self.idle.insert(dir.clone(), (label.to_owned(), self.request(dir).cloned()));
+            }
+        }
+        self.roots.retain(|d, _| dirs.contains(d) || self.startup.dirs.contains_key(d));
         self.prune();
         for dir in dirs {
             self.wanted.entry(dir).or_insert_with(|| {
@@ -138,7 +169,7 @@ impl Watches {
     }
 
     pub(crate) fn disconnected(&mut self) {
-        self.roots.clear();
+        self.roots.retain(|dir, _| self.startup.dirs.contains_key(dir));
         self.prune();
     }
 
@@ -146,11 +177,15 @@ impl Watches {
         let (Some(dir), Some(generation)) = (message["directory"].as_str(), message["generation"].as_u64()) else { return false };
         if self.wanted.get(dir) != Some(&generation) { return false; }
         let was_idle = self.idle.remove(dir).is_some();
-        let snapshot = &message["checkout"];
+        let first = self.startup.waiting_for_live.remove(dir);
+        self.observe(dir, &message["checkout"], if first { Source::RestoredLive } else { Source::Live }) || was_idle
+    }
+
+    fn observe(&mut self, dir: &str, snapshot: &Value, source: Source) -> bool {
         let Some(root) = snapshot["root"].as_str() else {
             let removed = self.roots.remove(dir).is_some();
             self.prune();
-            return removed || was_idle;
+            return removed;
         };
         let display = &snapshot["display"];
         let text = match display["kind"].as_str() {
@@ -163,17 +198,25 @@ impl Watches {
         let identity = Identity::from_snapshot(&snapshot["review"]);
         let value = (label.to_owned(), identity);
         let moved = self.roots.insert(dir.into(), root.into()).as_deref() != Some(root);
-        let changed = self.snapshots.get(root) != Some(&value);
+        // An asynchronous one-shot read can arrive after a newer live observation of the same root.
+        let changed = self.snapshots.get(root) != Some(&value) && (source != Source::Startup
+            || !self.roots.iter().any(|(dir, observed)| observed == root && self.wanted.contains_key(dir)));
         if changed {
             self.entries.remove(root);
+            if source == Source::Live {
+                self.startup.settled.remove(root);
+            } else if let Some((id, request)) = self.startup.settled.get(root)
+                && value.1.as_ref() == Some(id)
+            {
+                self.entries.insert(root.into(), Watch::Settled(request.clone()));
+            }
             self.snapshots.insert(root.into(), value);
         }
         if moved { self.prune(); }
-        changed || moved || was_idle
+        changed || moved
     }
 
-    pub(crate) fn poll(&mut self, wake: Option<&rune::Waker>) -> bool {
-        self.workers.retain(|_, token| Arc::strong_count(token) > 1);
+    fn poll_requests(&mut self, wake: Option<&rune::Waker>) -> bool {
         let mut changed = false;
         for (key, (_, id)) in &self.snapshots {
             let Some(id) = id else { continue };
@@ -186,7 +229,7 @@ impl Watches {
                 };
                 changed |= watch.step(event);
             }
-            if self.workers.len() >= 4 || self.workers.contains_key(key) { continue; }
+            if self.workers.len() + self.startup.running() >= WORKERS || self.workers.contains_key(key) { continue; }
             if !matches!(watch, Watch::Due | Watch::NextPage(_)) { continue; }
             let mut search = match std::mem::take(watch) {
                 Watch::NextPage(search) => search,

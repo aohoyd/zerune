@@ -10,9 +10,9 @@ fn subagent(s: &mut App) {
     for event in [
         json!({"type":"user","text":"Review the build configuration."}),
         json!({"type":"toolCall","id":"review","call":{"kind":"unknown","name":"Agent: Review build profiles","input":{"subagent_type":"explore","model":"openai/gpt-5","reasoningEffort":"high"}}}),
-        json!({"type":"subagent","parentToolUseId":"review","event":{"type":"userMessage","text":"Check the release profile."}}),
-        json!({"type":"subagent","parentToolUseId":"review","event":{"type":"textDelta","text":"The release profile enables LTO."}}),
-        json!({"type":"subagent","parentToolUseId":"review","event":{"type":"done","status":"completed"}}),
+        json!({"type":"subagent","parentToolUseId":"review","projectedSession":"ses_profileReviewChild","event":{"type":"userMessage","text":"Check the release profile."}}),
+        json!({"type":"subagent","parentToolUseId":"review","projectedSession":"ses_profileReviewChild","event":{"type":"textDelta","text":"The release profile enables LTO."}}),
+        json!({"type":"subagent","parentToolUseId":"review","projectedSession":"ses_profileReviewChild","event":{"type":"done","status":"completed"}}),
         json!({"type":"toolResult","id":"review","isError":false}),
         json!({"type":"done","status":"completed"}),
     ] {
@@ -28,7 +28,7 @@ fn steered_subagent(s: &mut App) {
         json!({"type":"steered"}),
         json!({"type":"textDelta","text":"Checking the debug profile next."}),
     ] {
-        let nested = json!({"type":"subagent","parentToolUseId":"review","event":event});
+        let nested = json!({"type":"subagent","parentToolUseId":"review","projectedSession":"ses_profileReviewChild","event":event});
         super::timeline::apply(s, &session, "profile_review", &nested, now);
     }
 }
@@ -36,7 +36,7 @@ fn steered_subagent(s: &mut App) {
 fn interrupted_subagent(s: &mut App) {
     steered_subagent(s);
     let session = sid(s);
-    let stopped = json!({"type":"subagent","parentToolUseId":"review","event":{"type":"done","status":"interrupted"}});
+    let stopped = json!({"type":"subagent","parentToolUseId":"review","projectedSession":"ses_profileReviewChild","event":{"type":"done","status":"interrupted"}});
     super::timeline::apply(s, &session, "profile_review", &stopped, *s.now_ms);
 }
 

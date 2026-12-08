@@ -5,6 +5,8 @@ pub(crate) mod badge;
 mod pinned;
 mod listing;
 pub(crate) use listing::visible_uids;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use listing::visible_checkout_dirs;
 mod session_row;
 
 pub(super) use pinned::pinned_item;
@@ -51,6 +53,7 @@ pub(super) fn view(s: &App, p: &Pal) -> El {
             section.collapsed,
             section.total,
             project.map(|p| (p.directory.clone(), server.clone())),
+            None,
         );
         let header = if let Some(project) = project {
             let id = project.id.clone();

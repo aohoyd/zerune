@@ -16,6 +16,7 @@ impl App {
         self.tabs[idx] = Tab::session(id, "", directory);
         self.promote_draft_blobs(draft, id);
         self.forget_draft_history(draft);
+        crate::view::forget_editor_scroll(self, draft);
         self.save_tabs();
         true
     }

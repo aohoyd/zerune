@@ -267,6 +267,8 @@ fn message(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
 /// A read or write that failed: the link hears it, a reply's dock takes its own, and the rest
 /// is the toast for a failed write (a read stays in the debug bar: the app retries those).
 fn failed(s: &mut App, e: opencode_kit::wire_error::WireError, tx: &mut Tx) {
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::session::inbox::branches::requests::missing_tab_info(s, &e);
     reconnect::call_failed(s, &e, tx);
     if reconnect::shared_failed(s, &e, tx) || permission::failed(s, &e) {
         return;

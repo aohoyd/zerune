@@ -13,6 +13,20 @@ use zeron_proto::{AccessMode, RunRequest};
 pub const GATE: &str = "RUNE_PLAN_GATE";
 const BINARY: &str = "RUNE_PLAN_PROVIDER_BINARY";
 const AFTER: &str = "RUNE_PLAN_AFTER_MODE";
+// UserInputQuestion drops the Codex RPC method. Carry its free-text capability through
+// the normalized header until the sidecar serializes the question for the desktop.
+const CUSTOM_ANSWER: &str = "\u{1e}rune-custom-answer\u{1f}";
+
+pub fn question_json(q: &zeron_proto::UserInputQuestion, claude_question: bool) -> Value {
+    let mut field = json!(q);
+    let header = q.header.strip_suffix(CUSTOM_ANSWER);
+    if let Some(header) = header {
+        field["header"] = header.into();
+    }
+    field["allowCustom"] = (q.options.is_empty() || header.is_some() || claude_question).into();
+    field
+}
+
 const NATIVE_PLAN: &str = "\u{1e}rune-codex-plan\u{1f}";
 
 pub fn adapt(
@@ -140,6 +154,16 @@ struct Gates(HashMap<String, Value>);
 
 impl Gates {
     fn review_request(&mut self, frame: &mut Value, gate: Option<&str>) -> bool {
+        if frame["method"] == "item/tool/requestUserInput"
+            && let Some(questions) = frame["params"]["questions"].as_array_mut()
+        {
+            for q in questions.iter_mut().filter(|q| q.is_object()) {
+                let header = ["header", "title", "label"].iter().find_map(|key| q[*key].as_str())
+                    .filter(|s| !s.is_empty()).unwrap_or("Codex question");
+                q["header"] = format!("{header}{CUSTOM_ANSWER}").into();
+            }
+            return true;
+        }
         if frame["method"] == "item/completed"
             && frame["params"]["item"]["type"] == "plan"
             && let Some(text) = frame["params"]["item"]["text"]
@@ -252,7 +276,7 @@ pub async fn run() -> Result<()> {
                 {
                     source.replied(&frame);
                 }
-                let line = if line.contains("item/completed") || line.contains("ExitPlanMode") {
+                let line = if line.contains("item/completed") || line.contains("ExitPlanMode") || line.contains("requestUserInput") {
                     rewrite(line, |frame| gates.review_request(frame, gate.as_deref()))
                 } else { line };
                 to_host.write_all(line.as_bytes()).await?;

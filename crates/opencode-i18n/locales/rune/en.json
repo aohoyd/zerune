@@ -1,4 +1,6 @@
 {
+  "rune.settings.chatFont.title": "Chat font",
+  "rune.settings.chatFont.description": "Font for messages and the chat input. Leave blank to use the interface font.",
   "command.quickOpen": "Open project or session",
   "command.tab.closeSession": "Close session tab",
   "palette.group.projects": "Projects",

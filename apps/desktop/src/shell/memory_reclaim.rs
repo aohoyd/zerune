@@ -14,7 +14,6 @@ use std::collections::HashSet;
 
 use opencode_kit::servers::ServerKey;
 use rune::Tracked;
-
 use self::keep::{
     UserRetainEvent, UserRetainState, collect_active_candidates, hash_transcript_key,
     retain_global_user_messages, run_user_retain, step_user_retain,
@@ -528,8 +527,8 @@ pub(crate) fn on_tab_closed(
             };
             // The parent journal rebuilds its child transcripts together.
             #[cfg(not(target_arch = "wasm32"))]
-            if crate::session::agents::subagents::journal(&id).is_some_and(|parent| s.transcripts.contains_key(parent))
-                || s.transcripts.keys().any(|child| crate::session::agents::subagents::journal(child) == Some(id.as_str()) && kept_here(child))
+            if crate::session::agents::subagents::journal(&id).is_some_and(|parent| s.transcripts.contains_key(&parent))
+                || s.transcripts.keys().any(|child| crate::session::agents::subagents::journal(child).as_deref() == Some(id.as_str()) && kept_here(child))
             {
                 return;
             }

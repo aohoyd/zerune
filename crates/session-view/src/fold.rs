@@ -72,7 +72,7 @@ pub(crate) fn needs_viewport_scan(
     if scan.is_active() {
         return len > 80;
     }
-    !scan.has_over_lines() && scan.plain_needs_viewport()
+    !scan.has_over_lines() && (opencode_ui::readability::chat_family() != rune::Family::Sans || scan.plain_needs_viewport())
 }
 
 /// Whether `text` can change fold state with viewport width (`lines` skips measuring when
@@ -89,7 +89,7 @@ pub fn viewport<S: TimelineHost>(s: &S, session: &str) -> f32 {
 }
 
 const FOLD_THRESHOLD_KEPT: usize = 256;
-type FoldThresholdKey = (u64, usize, [u32; 3], u16, u64, bool);
+type FoldThresholdKey = (u64, usize, [u32; 3], (u16, rune::Family, u64), u64, bool);
 
 thread_local! {
     static FOLD_THRESHOLDS: std::cell::RefCell<crate::timeline::lru::SessionLru<FoldThresholdKey, Option<(f32, f32)>, FOLD_THRESHOLD_KEPT>> =
@@ -141,7 +141,7 @@ fn fold_bracket_cached_impl(
         hash,
         len,
         geom,
-        opencode_ui::readability::stamp(),
+        opencode_ui::readability::chat_stamp(),
         rune::text::font_epoch(),
         wrap_code,
     );
@@ -406,7 +406,7 @@ fn plain_fold_check(text: &str, width: f32, max_h: f32) -> (usize, f32) {
     let lh = crate::style::bubble_font(true).line_px().max(1.0);
     let trimmed = text.trim_end();
     // At 14 pt a line holds 30 characters or more in any bubble; shorter text can't pass 12.
-    if trimmed.len() <= 30 * OVER {
+    if opencode_ui::readability::chat_family() == rune::Family::Sans && trimmed.len() <= 30 * OVER {
         let hard = trimmed.split('\n').count();
         return (hard, (hard as f32 * lh).min(max_h));
     }

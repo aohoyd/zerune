@@ -110,6 +110,7 @@ impl LookSource {
 }
 
 thread_local! {
+    static CHAT_FAMILY: Cell<rune::Family> = const { Cell::new(rune::Family::Sans) };
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
     /// Whether the active text renderer dilates light stems (e.g. `FontSmoothing::On` / `Windfoil`).
     static DILATED: Cell<bool> = const { Cell::new(false) };
@@ -206,6 +207,14 @@ pub fn user_markdown() -> bool {
     USER_MARKDOWN.get()
 }
 
+pub fn set_chat_family(family: rune::Family) {
+    CHAT_FAMILY.set(family);
+}
+
+pub fn chat_family() -> rune::Family {
+    CHAT_FAMILY.get()
+}
+
 /// Compact stamp for memoization tuples (`timeline/mod.rs`, `session.rs`, `composer.rs`).
 pub fn stamp() -> u16 {
     u16::from(ACTIVE.get())
@@ -216,4 +225,8 @@ pub fn stamp() -> u16 {
         | ((TABLE_FADE.get() as u16) << 8)
         | (u16::from(USER_MARKDOWN.get()) << 10)
         | ((TABLE_COLUMNS.get() as u16) << 11)
+}
+
+pub fn chat_stamp() -> (u16, rune::Family, u64) {
+    (stamp(), chat_family(), rune::text::font_epoch())
 }

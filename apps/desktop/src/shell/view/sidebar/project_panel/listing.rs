@@ -72,6 +72,15 @@ impl<'a> Listing<'a> {
     }
 }
 
+/// Checkout candidates follow the same pin order, folds and pagination as the rendered rows.
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn visible_checkout_dirs(s: &App) -> HashSet<String> {
+    let list = Listing::read(s);
+    list.pins.into_iter().chain(list.sections.into_iter().flat_map(|group| group.visible))
+        .filter(|info| std::path::Path::new(&info.directory).is_absolute())
+        .map(|info| info.directory.clone()).collect()
+}
+
 pub(crate) fn visible_uids(s: &App) -> Vec<String> {
     Listing::read(s).uids(s)
 }

@@ -15,7 +15,8 @@ use crate::{App, Route};
 
 mod archived;
 
-use self::archived::{load_archived, needs_archived};
+pub(super) use self::archived::load_archived;
+use self::archived::needs_archived;
 pub(crate) use self::archived::{ARCHIVED_LIMIT, Archive, parked_archived_readiness, reset_archived, retry_failed_archived};
 
 /// What a root session needs from a person, across its subagent family.
@@ -90,6 +91,11 @@ impl App {
         list
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn saved_inbox_session(&self, server: &ServerKey, id: &str) -> Option<&SessionInfo> {
+        self.inbox_entry_of(server, id).map(|row| row.session)
+    }
+
     /// The row of root session `id` on `server` as it stands now (a row of `inbox_order`): one
     /// lookup, not the whole list.
     pub fn inbox_entry_of<'a>(&'a self, server: &ServerKey, id: &str) -> Option<Entry<'a>> {
@@ -125,6 +131,14 @@ impl App {
     /// A root session's state and when its age counts from, on the server the window works
     /// against.
     pub(crate) fn inbox_status(&self, session: &SessionInfo) -> (InboxStatus, Option<i64>) {
+        self.inbox_status_with(session, None)
+    }
+
+    fn inbox_status_with(
+        &self,
+        session: &SessionInfo,
+        marks: Option<&crate::session::meta::status::MarksSnapshot<'_>>,
+    ) -> (InboxStatus, Option<i64>) {
         let root = session.id.as_str();
         let (permission, form) = marks.map_or_else(|| self.family_requests(root), |m| m.family_requests(root));
         let busy = || marks.map_or_else(|| self.family_busy(root), |m| m.family_busy(root));
@@ -352,7 +366,10 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     prune_stale_asked(s);
     let (has_candidate, draft_dir, to_observe) = collect_branch_work(s);
     let archived = needs_archived(s) && load_archived(s, now, tx);
-    if !has_candidate {
+    let server = crate::servers::runtime::active(s).clone();
+    let (panel_changed, branches) = super::branches::project_panel::prepare(s, &server, now, tx);
+    let archived = archived || panel_changed;
+    if !has_candidate && !branches {
         super::branches::sync_wake(&mut s.kernel.slots, None, now, tx);
         return archived;
     }

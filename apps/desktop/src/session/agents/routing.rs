@@ -20,7 +20,7 @@ pub(crate) fn read_history(app: &mut App, session: &str) -> bool {
     if !owns(app, session) {
         return false;
     }
-    history::open(app, super::subagents::journal(session).unwrap_or(session));
+    history::open(app, super::subagents::journal(session).as_deref().unwrap_or(session));
     true
 }
 
@@ -28,17 +28,15 @@ pub(crate) fn read_history(app: &mut App, session: &str) -> bool {
 pub(crate) fn lookup_link(id: &str) -> Option<Vec<opencode_kit::model::SessionInfo>> {
     let path = super::connection::database()?;
     if !path.is_file() { return None; }
-    let mut lookup = std::process::Command::new(super::connection::executable()?);
-    lookup.arg("lookup").arg(path);
-    if super::subagents::projected(id) {
-        let (parent, call) = super::subagents::projection(id)?;
-        lookup.arg(parent).arg(call);
-    } else {
-        lookup.arg(id);
+    let data = super::connection::query(&["lookup".as_ref(), path.as_os_str(), id.as_ref()], std::time::Duration::from_secs(5))?;
+    for row in data.as_array()? {
+        let session = row["id"].as_str()?;
+        if let Some(parent) = row["projectionJournal"].as_str() {
+            super::ownership::record_child(session, parent);
+        } else {
+            super::ownership::record(session);
+        }
     }
-    let output = lookup.output().ok()?;
-    if !output.status.success() { return None; }
-    let data = serde_json::from_slice(&output.stdout).ok()?;
     let rows = opencode_kit::model::parse_sessions(&data);
     rows.iter().any(|info| info.id == id).then_some(rows)
 }
@@ -55,10 +53,15 @@ pub(crate) fn owns_page(app: &App, result: &PageOutcome) -> bool {
 /// Returns the dispatch outcome for agent-owned sessions. Other writes use the server writer.
 pub(crate) fn offer(app: &mut App, write: &Write) -> Option<bool> {
     let session = write.session()?;
+    if super::local(app) && !super::ownership_ready() && !super::managed(session) {
+        crate::status_toast::fail(app, "Session ownership unavailable", "The local agent journal could not be read.");
+        return Some(false);
+    }
     if !owns(app, session) {
         return None;
     }
     let request = match write {
+        Write::Rename { title, .. } => json!({"op":"rename","session":session,"title":title,"id":{"rename":session,"title":title}}),
         Write::Delete(_) => json!({"op":"delete","session":session,"id":{"delete":session}}),
         Write::Archive(_) | Write::Unarchive(_) => {
             let archived = matches!(write, Write::Archive(_));

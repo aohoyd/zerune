@@ -16,6 +16,7 @@ thread_local! {
 #[derive(Default)]
 pub(super) enum CatchUp {
     #[default]
+    AwaitingSnapshot,
     Live,
     Reading(HashMap<String, PendingRows>),
 }
@@ -39,11 +40,12 @@ impl CatchUp {
         match event {
             JournalEvent::Connected(ends) => {
                 if ends.is_empty() {
+                    if matches!(self, Self::AwaitingSnapshot) { *self = Self::Live; }
                     return Vec::new();
                 }
                 let mut pending = match std::mem::take(self) {
                     Self::Reading(pending) => pending,
-                    Self::Live => HashMap::new(),
+                    Self::Live | Self::AwaitingSnapshot => HashMap::new(),
                 };
                 for (session, through) in ends
                     .iter()
@@ -199,7 +201,7 @@ fn apply(s: &mut App, session: &str, row: &Value) {
     let event = &row["event"];
     if matches!(
         event["type"].as_str(),
-        Some("created" | "archiveChanged" | "deleted")
+        Some("created" | "archiveChanged" | "deleted" | "titleChanged")
     ) {
         return;
     }

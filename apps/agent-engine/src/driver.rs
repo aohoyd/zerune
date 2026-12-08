@@ -127,6 +127,7 @@ pub struct Signal {
 }
 
 pub struct Run {
+    pub title: crate::titles::AfterOutput,
     pub control: TurnControl,
     pub steering: mpsc::Receiver<SteerMessage>,
     pub session: String,
@@ -136,7 +137,7 @@ pub struct Run {
 }
 
 impl Run {
-    pub async fn drive(self, interrupt: CancellationToken, signals: mpsc::UnboundedSender<Signal>) {
+    pub async fn drive(mut self, interrupt: CancellationToken, signals: mpsc::UnboundedSender<Signal>) {
         let publish = move |update| {
             signals
                 .send(Signal {
@@ -172,6 +173,9 @@ impl Run {
                     }
                     event => event?,
                 };
+                if matches!(event, AgentEvent::TextDelta { .. } | AgentEvent::ToolCall { .. } | AgentEvent::Done { .. }) {
+                    crate::titles::launch(self.title.step(crate::titles::Trigger::Output));
+                }
                 let retire = matches!(
                     event,
                     AgentEvent::Done {
@@ -190,6 +194,7 @@ impl Run {
             bail!("agent stream ended before it reported a turn outcome")
         }
         .await;
+        crate::titles::launch(self.title.step(crate::titles::Trigger::End));
         publish(Update::Closed(result));
     }
 }

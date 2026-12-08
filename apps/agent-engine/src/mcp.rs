@@ -67,8 +67,7 @@ async fn create(db: &Path, store: &mut Store, origin: &str, args: &Value, plan: 
         "delegation is limited to one level"
     );
     let (_, dir, _) = store.session(origin)?;
-    let id = Uuid::new_v4().simple().to_string();
-    let session = format!("ses_rune_{id}");
+    let session = format!("ses_{}", Uuid::new_v4().simple());
     // The MCP binary and the session manager can span an app upgrade. Make a requested
     // checkout with this executable; an older manager can start a chat in any supplied cwd.
     let prepared = if args["worktree"].as_bool() == Some(true) {

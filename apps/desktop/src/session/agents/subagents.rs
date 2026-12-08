@@ -7,14 +7,8 @@ pub(crate) fn projected(id: &str) -> bool {
     id.starts_with("ses_rune_child_")
 }
 
-pub(crate) fn journal(id: &str) -> Option<&str> {
-    projection(id).map(|(parent, _)| parent)
-}
-
-pub(super) fn projection(id: &str) -> Option<(&str, &str)> {
-    let (length, rest) = id.strip_prefix("ses_rune_child_")?.split_once('_')?;
-    let (parent, call) = rest.split_at_checked(length.parse().ok()?)?;
-    Some((parent, call.strip_prefix('_')?))
+pub(crate) fn journal(id: &str) -> Option<String> {
+    super::ownership::journal(id)
 }
 
 #[derive(Default, serde::Serialize, serde::Deserialize)]
@@ -65,7 +59,7 @@ pub(super) fn finish_children(s: &mut App, parent: &str, done: &Value, now: i64)
             if name != "subagent" { return false; }
             if metadata["sessionID"].is_string() {
                 if metadata["status"] == "running" {
-                    calls.push(id.clone());
+                    calls.push((id.clone(), metadata["sessionID"].as_str().unwrap().to_owned()));
                 }
             } else if *status != ToolStatus::Error {
                 // A successful spawn acknowledgement can precede all child activity.
@@ -82,14 +76,14 @@ pub(super) fn finish_children(s: &mut App, parent: &str, done: &Value, now: i64)
             false
         });
     }
-    for call in calls {
-        apply(s, parent, &call, done, now);
+    for (call, child) in calls {
+        apply(s, parent, &call, &child, done, now);
     }
 }
 
 pub(super) fn activity(s: &mut App, parent: &str, envelope: &Value, now: i64) {
-    if let Some(call) = envelope["parentToolUseId"].as_str() {
-        apply(s, parent, call, &envelope["event"], now);
+    if let (Some(call), Some(child)) = (envelope["parentToolUseId"].as_str(), envelope["projectedSession"].as_str()) {
+        apply(s, parent, call, child, &envelope["event"], now);
     }
 }
 
@@ -103,7 +97,7 @@ fn spawn_model(input: &Value) -> Option<ModelRef> {
     Some(ModelRef { id: id.into(), variant: effort.into(), ..Default::default() })
 }
 
-fn apply(s: &mut App, parent: &str, call: &str, event: &Value, now: i64) {
+fn apply(s: &mut App, parent: &str, call: &str, child: &str, event: &Value, now: i64) {
     let kind = event["type"].as_str().unwrap_or_default();
     let transition = match kind {
         "steered" => Event::Steer,
@@ -114,7 +108,7 @@ fn apply(s: &mut App, parent: &str, call: &str, event: &Value, now: i64) {
         }
         _ => return,
     };
-    let child = format!("ses_rune_child_{}_{parent}_{call}", parent.len());
+    let child = child.to_owned();
     let Some(transcript) = s.transcripts.get_mut(parent) else {
         return;
     };
@@ -174,6 +168,7 @@ fn apply(s: &mut App, parent: &str, call: &str, event: &Value, now: i64) {
         Some((effect, first, title, role, model))
     }).flatten() else { return };
     if first {
+        super::ownership::record_child(&child, parent);
         // Replaying the parent's journal rebuilds its children from the same boundary.
         s.transcripts.remove(&child);
         if s.session(&child).is_none() {

@@ -1,3 +1,4 @@
+mod discovery;
 use std::collections::HashMap;
 
 use std::path::{Path, PathBuf};
@@ -83,6 +84,7 @@ enum Command {
     Delete {
         session: String,
     },
+    Rename { session: String, title: String },
     SetArchived {
         session: String,
         archived: bool,
@@ -242,43 +244,12 @@ impl Manager {
                 break;
             };
             let response = match serde_json::from_str::<Envelope>(&line) {
-                Ok(Envelope {
-                    id,
-                    command: query @ (Command::Options { .. } | Command::Invocations { .. }),
-                    ..
-                }) => {
-                    self.store.replied(key, json!({"pending":true}))?;
-                    let path = self.path.clone();
-                    tokio::spawn(async move {
-                        let result = match query {
-                            Command::Options { harness } => driver::catalog(&harness).await,
-                            Command::Invocations {
-                                harness,
-                                cwd,
-                                session,
-                                skills,
-                            } => {
-                                let target = match session {
-                                    Some(id) => Store::open(&path)
-                                        .and_then(|store| store.session(&id))
-                                        .map(|(h, dir, _)| (h, PathBuf::from(dir))),
-                                    None => Ok((harness, cwd)),
-                                };
-                                match target {
-                                    Ok((h, dir)) => driver::invocations(&h, &dir, skills).await,
-                                    Err(error) => Err(error),
-                                }
-                            }
-                            _ => unreachable!(),
-                        };
-                        if let Ok(store) = Store::open(&path) {
-                            let response = match result {
-                                Ok(result) => json!({"id":id,"result":result}),
-                                Err(e) => json!({"id":id,"error":e.to_string()}),
-                            };
-                            let _ = store.replied(key, response);
-                        }
-                    });
+                Ok(Envelope { id, command: Command::Rename { session, title }, .. }) if title.is_empty() => {
+                    crate::titles::regenerate(&self.path, &self.store, &session, key, &id)?;
+                    continue;
+                }
+                Ok(Envelope { id, command: query @ (Command::Options { .. } | Command::Invocations { .. }), .. }) => {
+                    self.discover(key, id, query)?;
                     continue;
                 }
                 Ok(Envelope {
@@ -429,10 +400,7 @@ impl Manager {
                 unreachable!()
             }
             Command::Delete { session } => {
-                ensure!(
-                    session.starts_with("ses_rune_"),
-                    "expected a Rune-owned session"
-                );
+                self.store.require_owned(&session)?;
                 let ids = self.store.family(&session)?;
                 self.store.delete_family(&ids)?;
                 for id in ids {
@@ -449,8 +417,9 @@ impl Manager {
                 }
                 Ok(Value::Null)
             }
+            Command::Rename { session, title } => self.store.rename(&session, &title),
             Command::SetArchived { session, archived } => {
-                self.store.session(&session)?;
+                self.store.require_owned(&session)?;
                 ensure!(
                     !archived
                         || self
@@ -518,6 +487,7 @@ impl Manager {
                     [prompt, extras.context].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
                 };
                 let mut request = driver::request(prompt, cwd, model, resume)?;
+                request.harness = Some(harness.id());
                 request.attachments = extras.images;
                 request.reasoning = reasoning;
                 request.plan = plan.unwrap_or(false);
@@ -615,7 +585,8 @@ impl Manager {
                     cancel: CancellationToken::new(),
                     state: Turn::Running,
                 };
-                let run = Run { control, steering, session: session.clone(), message, harness, request };
+                let title = crate::titles::AfterOutput::for_turn(&self.store, &self.path, &session, &message);
+                let run = Run { control, steering, session: session.clone(), message, harness, request, title };
                 if let Some(prev) = self.live.get_mut(&session) {
                     self.store.close_children(Some(&session))?;
                     if id == "codex" {
@@ -731,7 +702,12 @@ impl Manager {
                 (
                     match plan {
                         Some(q) => json!({"type":"planGate","request":request,"questionId":q.id,"plan":q.question}),
-                        None => json!({"type":"awaitingInput","request":request,"questions":questions}),
+                        None => {
+                            let claude_question = live.request.harness == Some(zeron_proto::HarnessId::ClaudeCode)
+                                && !zeron_proto::is_approval(&questions);
+                            let fields: Vec<_> = questions.iter().map(|q| crate::plan_wire::question_json(q, claude_question)).collect();
+                            json!({"type":"awaitingInput","request":request,"questions":fields})
+                        }
                     },
                     None,
                 )
@@ -772,6 +748,7 @@ pub async fn serve(path: &Path) -> Result<()> {
         live: HashMap::new(),
         signals,
     };
+    crate::store::migrate::before_daemon(&manager.store, path)?;
     manager.store.recover()?;
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
     loop {

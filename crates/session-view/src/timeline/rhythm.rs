@@ -190,13 +190,14 @@ fn script_tag(id: &str) -> u32 {
 /// A 28 pt trigger around a 16 pt line.
 pub(super) const LINE_INSET: f32 = 6.0;
 /// Half-leading over and under `md` in points, as Desktop trims it (`timeline-next.css:449-452`,
-/// `text-box: trim-both text`): Inter's ascent (1984/2048 em) and descent (494/2048) rounded to
+/// `text-box: trim-both text`): the active font's ascent and descent rounded to
 /// device pixels, the leading floored above them and the rest below, as Blink splits it and Rune
 /// lays the line out.
 fn line_insets(md: rune::TextStyle) -> (f32, f32) {
     let s = crate::scroller::device_scale();
     let line = (md.line_px() * s * 64.0).round() / 64.0;
-    let text = (md.size * s * 1984.0 / 2048.0).round() + (md.size * s * 494.0 / 2048.0).round();
+    let (ascent, descent) = crate::style::cached_extents(md.family(opencode_ui::readability::chat_family()));
+    let text = (md.size * s * ascent).round() + (md.size * s * descent.abs()).round();
     let over = ((line - text) / 2.0).floor();
     (over / s, (line - text - over) / s)
 }

@@ -63,7 +63,7 @@ impl Activity {
     pub(crate) fn revision(&self) -> u64 { self.revision }
 }
 
-type Stamp = (u32, u64);
+type Stamp = (u64, u64);
 fn stamp<T>(cell: &Tracked<T>) -> Stamp { (Tracked::id(cell), Tracked::version(cell)) }
 
 #[derive(PartialEq)]
@@ -134,19 +134,15 @@ pub(super) fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             next.entry(server.clone()).or_default().insert(id.to_owned(), (state, dir.to_owned()));
         }
     };
-    for tab in s.tabs.iter().filter(|tab| !tab.is_draft() && super::checkout_tabs::local_tab(s, &tab.server)) {
-        let session = (&tab.server == here).then(|| s.session(&tab.id)).flatten();
-        if session.is_some_and(|i| i.archived.is_some())
-            || s.sidebar_inbox.archives.get(&tab.server).is_some_and(|a| a.list.iter().any(|i| i.id == tab.id)) {
-            continue;
-        }
+    for tab in s.tabs.iter() {
+        let Some(dir) = super::startup_candidates::tab_directory(s, tab) else { continue };
         let working = if &tab.server == here {
             let root = s.root_of(&tab.id);
             s.has_live_family(root) && s.family_requests(root) == (None, None)
         } else {
             s.checkout.watch_working(&tab.server, &tab.id)
         } && !crate::surfaces::plan_review::pending_on(s, &tab.server, &tab.id);
-        observe(&tab.server, &tab.id, session.map_or(&tab.directory, |i| &i.directory), working);
+        observe(&tab.server, &tab.id, &dir, working);
     }
     // Inbox navigation opens pages without adding strip tabs (inbox-model.ts:407-409).
     if inputs.layout == TabLayout::Inbox {

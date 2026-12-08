@@ -1,5 +1,6 @@
 //! Per-server liveness predicate and candidate-collection helpers for `memory_reclaim`.
 
+use std::borrow::Cow;
 use std::cell::{OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hasher;
@@ -201,7 +202,7 @@ impl ParentScratch {
 /// packing are owned separately by `tab_hibernate.rs`).
 pub(super) struct ServerKeep<'a> {
     srv: &'a ServerKey,
-    shown: FxHashSet<&'a str>,
+    shown: FxHashSet<Cow<'a, str>>,
     starts: &'a crate::new_session::Starts,
     sessions_tracked: &'a Tracked<Vec<SessionInfo>>,
     sessions: &'a [SessionInfo],
@@ -223,17 +224,19 @@ impl<'a> ServerKeep<'a> {
         let same = |k: &ServerKey| crate::servers::runtime::same_peer_key(k, srv);
         let route_id = match route { Route::Session { server, id } if same(server) => Some(id.as_str()), _ => None };
         let open_id = opening.and_then(|o| match &o.from { Route::Session { server, id } if same(server) => Some(id.as_str()), _ => None });
-        let shown: FxHashSet<&str> = tabs.iter().filter(|t| !t.is_draft() && same(&t.server)).map(|t| t.id.as_str())
+        let shown: FxHashSet<Cow<'a, str>> = tabs.iter().filter(|t| !t.is_draft() && same(&t.server)).map(|t| t.id.as_str())
             .chain(route_id).chain(open_id)
             .chain(running.iter().map(String::as_str))
             .chain(other_shown.iter().map(String::as_str))
-            .collect();
+            .map(Cow::Borrowed).collect();
         #[cfg(not(target_arch = "wasm32"))]
-        let shown = shown.iter().copied().chain(shown.iter().filter_map(|id| crate::session::agents::subagents::journal(id))).collect();
-        Self {
-            srv, shown, starts, sessions_tracked, sessions: Tracked::untracked(sessions_tracked),
-            catalog, lineage, parents, parents_ready: OnceCell::new(),
-        }
+        let shown = {
+            let journals: Vec<_> = shown.iter().filter_map(|id| crate::session::agents::subagents::journal(id)).map(Cow::Owned).collect();
+            let mut shown = shown;
+            shown.extend(journals);
+            shown
+        };
+        Self { srv, shown, starts, sessions_tracked, sessions: Tracked::untracked(sessions_tracked), catalog, lineage, parents, parents_ready: OnceCell::new() }
     }
 
     fn parent_of(&self, id: &str) -> Option<&'a str> {
@@ -276,7 +279,7 @@ impl<'a> ServerKeep<'a> {
 
     pub(super) fn extend_all(&self, kept_ids: &mut HashSet<String>, mut keep_dirs: Option<&mut HashSet<String>>) {
         if self.shown.is_empty() && self.starts.is_empty() { return; }
-        for &id in &self.shown {
+        for id in self.shown.iter().map(|id| id.as_ref()) {
             if !kept_ids.contains(id) { kept_ids.insert(id.to_owned()); }
         }
         let mut seen_raw_dirs: FxHashSet<&str> = FxHashSet::default();

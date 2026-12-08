@@ -353,6 +353,18 @@ impl crate::App {
                     started = Some(Instant::now());
                 }
                 seen += 1;
+                #[cfg(not(target_arch = "wasm32"))]
+                if crate::session::agents::owns(self, match &outcome {
+                    DeliveredOutcome::Direct(owned) => &owned.page.key.id,
+                    DeliveredOutcome::Ready { key, .. } | DeliveredOutcome::Err((key, ..)) => &key.id,
+                }) {
+                    if let DeliveredOutcome::Ready { slot_id, .. } = outcome
+                        && let Some(pool) = &self.pages.pool
+                    {
+                        pool.settle_unadopted_delivery(slot_id);
+                    }
+                    continue;
+                }
                 if epoch != current_epoch {
                     changed |= self.discard_obsolete_delivered(outcome, tx);
                     continue;

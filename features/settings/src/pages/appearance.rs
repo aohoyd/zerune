@@ -1,5 +1,5 @@
 //! Settings › Appearance (`settings/appearance/appearance.tsx`): Color scheme, Theme (with Learn
-//! more), the UI, Code and Terminal fonts as 220 pt fields in their own faces, Zoom, Reduce
+//! more), the UI, Chat, Code and Terminal fonts as 220 pt fields in their own faces, Zoom, Reduce
 //! motion, Smooth timeline, Text rendering, and Renderer.
 
 use std::rc::Rc;
@@ -16,7 +16,7 @@ use super::{BODY, header, page, select, select_some, text_field, text_field_with
 use crate::host::SettingsHost;
 use crate::preferences::{self, ChoiceCurrent, ChoiceWrite, PreferenceKey, PreferencePage, PreferenceRow, RowDescription, map_options};
 use crate::types::{
-    CODE_FONTS, Font, ReduceMotion, Renderer, RendererOverride, Scheme, ScreenReaderMode, TERMINAL_FONTS, TextRenderer, UI_FONTS, ZOOM_LEVELS, custom_name, font_index, matches_font_name,
+    CODE_FONTS, Font, ReduceMotion, Renderer, RendererOverride, Scheme, ScreenReaderMode, TERMINAL_FONTS, TextRenderer, UI_FONTS, ZOOM_LEVELS, custom_name, font_index,
 };
 use crate::{Settings, list, setting, setting_with};
 
@@ -91,6 +91,7 @@ fn step_terminal_edit(
 #[derive(Default)]
 pub struct Fields {
     pub ui: TextEdit,
+    pub chat: TextEdit,
     pub code: TextEdit,
     pub terminal: TextEdit,
     terminal_edit: TerminalFontEdit,
@@ -101,6 +102,7 @@ impl Fields {
     pub fn from(s: &Settings) -> Fields {
         let named = |custom: &str, name: &str, default: bool| TextEdit::new(if !custom.is_empty() { custom } else if default { "" } else { name });
         Fields {
+            chat: TextEdit::new(&s.chat_font_name),
             ui: named(&s.ui_font_name, UI_FONTS[s.ui_font.min(UI_FONTS.len() - 1)].name, s.ui_font == 0),
             code: named(&s.code_font_name, CODE_FONTS[s.code_font.min(CODE_FONTS.len() - 1)].name, s.code_font == 0),
             terminal: named(&s.terminal_font_name, TERMINAL_FONTS[s.terminal_font.min(TERMINAL_FONTS.len() - 1)], s.terminal_font == 3),
@@ -110,6 +112,7 @@ impl Fields {
 
     pub fn blur(&mut self) {
         self.ui.focused = false;
+        self.chat.focused = false;
         self.code.focused = false;
         self.terminal.focused = false;
     }
@@ -117,7 +120,7 @@ impl Fields {
 
 /// The bundled face a typed name is: matched without case or spaces.
 fn find(names: &[&str], typed: &str) -> Option<usize> {
-    names.iter().position(|n| matches_font_name(n, typed))
+    names.iter().position(|name| crate::types::same_font_name(name, typed))
 }
 
 fn resolve_bundled_font(fonts: &[Font], typed: &str) -> (usize, String) {
@@ -127,6 +130,12 @@ fn resolve_bundled_font(fonts: &[Font], typed: &str) -> (usize, String) {
 fn ui_changed(s: &mut dyn SettingsHost, tx: &mut Tx) {
     let (index, custom) = resolve_bundled_font(&UI_FONTS, s.settings_pages().fonts.ui.text.trim());
     s.set_ui_font(index, &custom, tx);
+}
+
+fn chat_changed(s: &mut dyn SettingsHost, tx: &mut Tx) {
+    tx.instant();
+    let name = s.settings_pages().fonts.chat.text.trim().to_owned();
+    crate::change_settings(s, |settings| settings.chat_font_name = name);
 }
 
 fn code_changed(s: &mut dyn SettingsHost, tx: &mut Tx) {
@@ -387,6 +396,26 @@ fn view_inner(s: &dyn SettingsHost, ops: &dyn AppearanceOps, p: &Pal) -> El {
                     style: face(Family::Sans),
                     field: |st| &mut st.fonts.ui,
                     change: ui_changed,
+                    commit: None,
+                }),
+            ),
+        ),
+        // Rune extends the font rows in packages/app/src/settings/appearance/appearance.tsx.
+        (
+            "settings-chat-font",
+            setting(
+                p,
+                "settings-chat-font",
+                t!("rune.settings.chatFont.title"),
+                t!("rune.settings.chatFont.description"),
+                ops.font_field(p, FontFieldSpec {
+                    key: "settings-chat-font-input",
+                    label: t!("rune.settings.chatFont.title"),
+                    placeholder: t!("settings.general.row.uiFont.title"),
+                    edit: &f.chat,
+                    style: face(opencode_ui::readability::chat_family()),
+                    field: |st| &mut st.fonts.chat,
+                    change: chat_changed,
                     commit: None,
                 }),
             ),

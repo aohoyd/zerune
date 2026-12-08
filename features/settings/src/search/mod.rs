@@ -484,6 +484,7 @@ const CUSTOM_ROWS: &[Row] = &[
     (Page::General, "settings-timeline-detail", key!("settings.timeline.detail"), TIMELINE, None, "thinking reasoning tools timeline summary detailed"),
     (Page::Appearance, "settings-theme", key!("settings.general.row.theme.title"), None, None, ""),
     (Page::Appearance, "settings-ui-font", key!("settings.general.row.uiFont.title"), None, None, "interface typeface"),
+    (Page::Appearance, "settings-chat-font", key!("rune.settings.chatFont.title"), None, None, "conversation message typeface"),
     (Page::Appearance, "settings-code-font", key!("settings.general.row.font.title"), None, None, "code typeface"),
     (Page::Appearance, "settings-terminal-font", key!("settings.general.row.terminalFont.title"), None, None, "terminal typeface"),
     (Page::Appearance, "settings-zoom", key!("settings.appearance.row.zoom.title"), None, None, "scale size text font larger bigger accessibility"),

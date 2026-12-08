@@ -41,34 +41,38 @@ pub(super) fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     let link = &mut *cell;
     if subscriptions.is_empty() {
         *link = Link::Initial;
-        return false;
-    }
-    match link.poll(now) {
-        LinkEffect::Probe => match connection::watch((*s.waker).clone()) {
-            Ok(c) => link.step(LinkEvent::Connected(c)),
-            Err(_) => {
-                link.step(LinkEvent::Retry(now + 5.0));
-                tx.wake_after(Duration::from_secs(5));
-            }
-        },
-        LinkEffect::Wait(at) => tx.wake_after(Duration::from_secs_f64(at - now)),
-        LinkEffect::None => {}
-    }
-    let Link::Online(c) = link else { return false };
-    c.watch_checkouts(revision, subscriptions);
-    let mut changed = false;
-    for msg in c.events.try_iter().take(512) {
-        if msg["disconnected"] == true {
-            watches.disconnected();
-            link.step(LinkEvent::Retry(now + 1.0));
-            tx.wake_after(Duration::from_secs(1));
-            s.kernel.slots.touch(&WATCHES);
-            return true;
+    } else {
+        match link.poll(now) {
+            LinkEffect::Probe => match connection::watch((*s.waker).clone()) {
+                Ok(c) => link.step(LinkEvent::Connected(c)),
+                Err(_) => {
+                    link.step(LinkEvent::Retry(now + 5.0));
+                    tx.wake_after(Duration::from_secs(5));
+                }
+            },
+            LinkEffect::Wait(at) => tx.wake_after(Duration::from_secs_f64(at - now)),
+            LinkEffect::None => {}
         }
-        changed |= watches.received(&msg["checkoutSnapshot"]);
-        tx.wake_after(Duration::ZERO);
+        if let Link::Online(c) = link {
+            c.watch_checkouts(revision, subscriptions);
+        }
     }
-    changed |= watches.poll(s.waker.as_ref());
+
+    let mut changed = false;
+    if let Link::Online(c) = link {
+        for msg in c.events.try_iter().take(512) {
+            if msg["disconnected"] == true {
+                watches.disconnected();
+                link.step(LinkEvent::Retry(now + 1.0));
+                tx.wake_after(Duration::from_secs(1));
+                changed = true;
+                break;
+            }
+            changed |= watches.received(&msg["checkoutSnapshot"]);
+            tx.wake_after(Duration::ZERO);
+        }
+    }
+    changed |= watches.poll(s);
     drop(watches);
     if changed { s.kernel.slots.touch(&WATCHES); }
     changed

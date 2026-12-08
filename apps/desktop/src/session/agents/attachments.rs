@@ -141,6 +141,7 @@ pub(super) struct Payload {
     directory: String,
     server: Option<Server>,
     mentions: Vec<PathAttachment>,
+    chat_context: Option<String>,
     comment_sources: Vec<Option<String>>,
     review: Option<String>,
 }
@@ -184,6 +185,7 @@ impl Payload {
             directory,
             server,
             mentions,
+            chat_context: super::references::ready(s).map(str::to_owned),
             review: crate::plugin_host::services::comments::reviews::prompt(s),
             comment_sources,
         }
@@ -193,12 +195,25 @@ impl Payload {
         if let Some(server) = self.server.as_ref().filter(|srv| srv.is_local()) {
             super::worktrees::add_project_setup(server, cmd)?;
         }
-        if !self.draft.has_extras() && self.mentions.is_empty() && self.review.is_none() {
+        if !self.draft.has_extras() && self.mentions.is_empty() && self.review.is_none() && self.chat_context.is_none() {
             return Ok(());
         }
         let mut paths = self.draft.paths;
         paths.extend(self.mentions);
         let mut context: Vec<_> = self.review.into_iter().collect();
+        let mut chat_refs = Vec::new();
+        if let Some(excerpt) = self.chat_context {
+            context.push(excerpt);
+            chat_refs = super::references::selected(&self.draft.entry).iter().map(|r| r.metadata()).collect();
+            // The journal and transcript retain the actual target ID even if the chat is renamed.
+            let mut text = self.draft.entry.text.clone();
+            for (range, key) in self.draft.entry.pills.iter().rev() {
+                if let Some(id) = key.strip_prefix("session:").filter(|id| crate::mentions::wire::session_id_ok(id)) {
+                    text.replace_range(range.clone(), &format!("@session:{id}"));
+                }
+            }
+            cmd["text"] = text.into();
+        }
         let mut images = Vec::new();
         for r in &mut paths {
             r.path = opencode_kit::path::absolute(&self.directory, &r.path);
@@ -287,7 +302,7 @@ impl Payload {
             .map(PromptComment::json)
             .collect();
         cmd["extras"] = json!({"context":context.join("\n\n"), "images":images,
-            "metadata":{"attachments":paths,"comments":comments}});
+            "metadata":{"attachments":paths,"comments":comments,"sessionReferences":chat_refs}});
         Ok(())
     }
 }

@@ -3,8 +3,11 @@ use super::{Connection, OptionalExtension, Path, Result, Store, Value, json};
 use rusqlite::OpenFlags;
 
 impl Store {
-    pub fn lookup(path: &Path, journal: &str, call: Option<&str>) -> Result<Vec<Value>> {
+    pub fn lookup(path: &Path, id: &str) -> Result<Vec<Value>> {
         let db = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        let projection = db.query_row("SELECT journal,call FROM projected_sessions WHERE id=?", [id],
+            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))).optional()?;
+        let journal = projection.as_ref().map_or(id, |p| p.0.as_str());
         let mut query = db.prepare(
             "WITH RECURSIVE ancestors(id) AS (
                 SELECT id FROM live_sessions WHERE id=?1 AND harness!='opencode-host'
@@ -16,10 +19,11 @@ impl Store {
         let mut rows = query.query_map([journal], |row| {
             let harness = row.get::<_, String>(1)?;
             let created = row.get::<_, Option<i64>>(4)?.unwrap_or_default();
-            Ok(json!({"time":{"created":created,"updated":created},"id":row.get::<_,String>(0)?, "agent":harness, "title":harness,
+            let title = super::titles::current(&db, &row.get::<_, String>(0)?)?.unwrap_or_else(|| harness.clone());
+            Ok(json!({"time":{"created":created,"updated":created},"id":row.get::<_,String>(0)?, "agent":harness, "title":title,
                 "location":{"directory":row.get::<_,String>(2)?}, "parentID":row.get::<_,Option<String>>(3)?}))
         })?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let Some(call) = call else { return Ok(rows) };
+        let Some((_, call)) = &projection else { return Ok(rows) };
         let Some(parent) = rows.iter().find(|row| row["id"] == journal) else { return Ok(Vec::new()) };
         let spawn: Option<(String, i64)> = db.query_row(
             "SELECT spawn.body, CAST(child.at AS INTEGER) FROM events child JOIN events spawn
@@ -27,7 +31,7 @@ impl Store {
              WHERE child.session=?1 AND json_extract(child.body,'$.type')='subagent'
                AND json_extract(child.body,'$.parentToolUseId')=?2
                AND json_extract(spawn.body,'$.type')='toolCall' AND json_extract(spawn.body,'$.id')=?2
-             ORDER BY child.seq, spawn.seq DESC LIMIT 1", [journal, call], |r| Ok((r.get(0)?, r.get(1)?)),
+             ORDER BY child.seq, spawn.seq DESC LIMIT 1", [journal, call.as_str()], |r| Ok((r.get(0)?, r.get(1)?)),
         ).optional()?;
         let Some((spawn, created)) = spawn else { return Ok(Vec::new()) };
         let spawn: Value = serde_json::from_str(&spawn)?;
@@ -37,7 +41,7 @@ impl Store {
         let title = input["description"].as_str()
             .or_else(|| name.strip_prefix("Agent: "))
             .or_else(|| input["prompt"].as_str()).unwrap_or_default();
-        rows.push(json!({"time":{"created":created,"updated":created},"id":format!("ses_rune_child_{}_{journal}_{call}", journal.len()), "parentID":journal,
+        rows.push(json!({"time":{"created":created,"updated":created},"id":id, "parentID":journal, "projectionJournal":journal,
             "location":parent["location"], "title":title,"agent":input["subagent_type"].as_str().unwrap_or_default()}));
         Ok(rows)
     }

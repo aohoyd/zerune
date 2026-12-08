@@ -30,18 +30,15 @@ use std::collections::{BTreeMap, HashSet};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-
 use opencode_feature_panels::persist::SideSnapshot;
 use opencode_kernel::{Feature, KernelBuilder, Slot};
 use opencode_kit::{client::PathAttachment, model::{Attachment, PromptComment, Transcript}, servers::{ServerKey, TabKey}};
-use opencode_kit::servers::{ServerKey, TabKey};
 use opencode_runtime::composer_mode::Mode;
 use opencode_servers::tabs::{ClosedTab, WindowDoc};
 use opencode_storage::{FlushReason, Lookup, Storage};
 use opencode_ui::scroller::Place;
 use rune::Tx;
 use serde_json::{Map, Value};
-
 use crate::{App, Route};
 
 pub(crate) static RESTORE: Slot<Restore> = Slot::new_untracked_mut();
@@ -214,7 +211,7 @@ pub fn draft_key(route: &Route) -> Option<String> {
 }
 
 pub(crate) fn draft_key_ref(route: &Route) -> Option<&str> {
-    match route { Route::Session { id, .. } | Route::Draft(id) => Some(id), Route::Home | Route::Automations => None }
+    match route { Route::Session { id, .. } | Route::Draft(id) => Some(id), Route::Home | Route::Automations | Route::PullRequests { .. } => None }
 }
 
 fn to_restore_route(route: &Route) -> RestoreRoute {
@@ -366,7 +363,15 @@ impl RestoreHost for App {
     fn composer_version(&self) -> u64 { rune::Tracked::version(&self.composer) }
     fn composer_mode(&self) -> Mode { self.kernel.slots.get(&crate::add_menu::ADD_MENU).mode }
     fn park_composer_mode(&mut self, key: String, mode: Mode) { self.kernel.slots.get_mut(&crate::add_menu::ADD_MENU).park(key, mode); }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn uses_transcript_cache(&self, server: &ServerKey, session: &str) -> bool {
+        !server.is_sidecar() || (crate::session::agents::ownership_ready() && !crate::session::agents::managed(session))
+    }
     fn swap_composer_mode_draft(&mut self, from: Option<&str>, to: Option<&str>) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(draft) = to.filter(|id| matches!(&*self.route, Route::Draft(active) if active == id)) {
+            crate::session::agents::restore_draft_pick(self, draft);
+        }
         let add = self.kernel.slots.untracked(&crate::add_menu::ADD_MENU);
         if add.mode != Mode::default() || add.parked().any(|(k, _)| from == Some(k) || to == Some(k)) {
             self.kernel.slots.get_mut(&crate::add_menu::ADD_MENU).swap_draft(from, to);

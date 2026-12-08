@@ -418,11 +418,9 @@ pub(crate) const UNFOCUSED_FPS: f32 = 30.0;
 /// Frame cap (Hz) for visible unfocused utility/Settings windows.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const SETTINGS_UNFOCUSED_FPS: f32 = 15.0;
-
 /// Native `VirtualList` cold-memo budget (4 MiB / 2,048) shared by `rune_app`, `tab_profile`, and `drive`.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) const NATIVE_VIRTUAL_ROW_COLD_BUDGET: (u64, usize) = (4 << 20, 2048);
-
 /// The app as it runs: its history, its storybook (⌘⇧D), its window chrome, and Rune's native
 /// Metal backend (`RUNE_GPU_BACKEND=wgpu` draws with wgpu again, no rebuild).
 pub(crate) fn rune_app(spec: AppSpec<App>) -> rune::App<App> {
@@ -560,6 +558,7 @@ pub fn run_native() {
         #[allow(unsafe_code)]
         unsafe { std::env::set_var("RUNE_DIRS_ROOT", root) };
     }
+    if session::agents::migrate::recover_drafts() { return; }
     launch::trace::begin();
     telemetry::launched();
     init_features();
@@ -600,13 +599,15 @@ pub fn run_native() {
     }
     // The app's state, read on its own thread beside the instance claim (`storage::start`). A
     // launch while the app runs hands its links (`deep_links`) to it and ends here.
-    storage::start();
+    let upgrade = session::agents::migrate::pending();
+    if upgrade.is_none() { storage::start(); }
     // Only an argument on the app's own scheme is a link (`deep_links`): the value of
     // `--server http://…` isn't one, and a second launch with it still brings the window forward.
     rune::url_schemes([launch::product().scheme()]);
     if !headless() && !drive && !rune::single_instance(&launch::instance_id()) {
         return launch::trace::finish(0);
     }
+    if !session::agents::migrate::finish(upgrade) { return; }
     storage::claimed();
     #[cfg(feature = "frame-profile")]
     if flag("--profile-tabs") {

@@ -40,19 +40,6 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
             info.updated = now;
             info.busy = Some(now);
             info.outcome = None;
-            if info.title == info.agent
-                && let Some(text) = event["text"].as_str()
-            {
-                let title = text
-                    .lines()
-                    .find(|line| !line.is_empty() && !line.starts_with("[Message from Rune chat"))
-                    .unwrap_or(text);
-                let title = (!title.trim().is_empty()).then_some(title)
-                    .or_else(|| event["metadata"]["comments"][0]["comment"].as_str())
-                    .or_else(|| event["metadata"]["comments"][0]["text"].as_str())
-                    .or_else(|| event["metadata"]["attachments"][0]["name"].as_str());
-                if let Some(title) = title { info.title = title.chars().take(72).collect(); }
-            }
         }
         s.running.insert(id.into());
         return;
@@ -204,7 +191,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                         key: q["id"].as_str().unwrap_or_default().into(),
                         title: q["header"].as_str().unwrap_or_default().into(),
                         description: q["question"].as_str().unwrap_or_default().into(),
-                        custom: options.is_empty(),
+                        custom: q["allowCustom"].as_bool().unwrap_or(options.is_empty()),
                         required: true,
                         min_items: None,
                         max_items: None,

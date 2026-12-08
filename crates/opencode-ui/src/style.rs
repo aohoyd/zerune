@@ -89,7 +89,7 @@ pub const TOOL_CODE: TextStyle = TextStyle::new(13.0, 440.0).mono().lh(20.0).tra
 
 /// Cached primary-font `(ascent, descent)` per em, reset when Rune's font epoch changes so
 /// per-frame callers (live tools, notices, event rows) avoid repeated fontique queries.
-fn cached_extents(s: TextStyle) -> (f32, f32) {
+pub fn cached_extents(s: TextStyle) -> (f32, f32) {
     type Key = (rune::Family, u32, bool);
     thread_local! {
         static CACHE: std::cell::RefCell<(u64, std::collections::HashMap<Key, (f32, f32)>)> =
@@ -478,10 +478,12 @@ fn hit_bg(p: &Pal) -> Color {
 /// 8 pt past a hairline rule (`markdown.css:258-265`).
 /// Selected text, and a quote's source while its comment is written, takes the timeline's
 /// selection colour (`quote-highlight.css`).
-pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
+pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle { markdown_style_with_family(p, color, width, rune::Family::Sans) }
+
+pub fn markdown_style_with_family(p: &Pal, color: Color, width: f32, family: rune::Family) -> MarkdownStyle {
     let k = &crate::palette::kit(p);
     let readable = p.readable;
-    let [h1, h2, h3, h4] = md_headings();
+    let [h1, h2, h3, h4] = md_headings().map(|font| font.family(family));
     let md = MarkdownStyle::from_kit(k)
         .text(color)
         .muted(p.muted)
@@ -505,7 +507,7 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         // heading after it keeps its own top margin (collapsed to the larger of the two).
         .rule(p.border_muted)
         .rule_margin(20.0, 20.0)
-        .body_font(md_font(p.dark))
+        .body_font(md_font(p.dark).family(family))
         .heading_font(1, h1)
         .heading_font(2, h2)
         .heading_font(3, h3)
@@ -518,7 +520,7 @@ pub fn markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
         .text_width(width)
         .code_scroll_bar(rune_kit::ScrollBarStyle::table_overlay(p.border_muted, p.q.border_strong))
         .table_scroll_bar(p.border_muted, p.q.border_strong);
-    let md = apply_table_look(md, p, k)
+    let md = apply_table_look(md, p, k, family)
         .link_icons(14.0, 4.0)
         .code_block_font(CODE)
         .selection(p.timeline_selection)
@@ -581,9 +583,9 @@ pub fn user_markdown_style(p: &Pal, color: Color, width: f32) -> MarkdownStyle {
 /// [`crate::readability::TableColumns`], letting narrow tables hug their content, respecting
 /// column alignment, fading scrolling edges softly (`56 pt`), and leaving row hover off for
 /// read-only text.
-fn apply_table_look(md: MarkdownStyle, p: &Pal, k: &rune_kit::Kit) -> MarkdownStyle {
+fn apply_table_look(md: MarkdownStyle, p: &Pal, k: &rune_kit::Kit, family: rune::Family) -> MarkdownStyle {
     use crate::readability::{TableColumns, TableLook};
-    let body_font = TextStyle { weight: 440.0, tracking: -0.04, ..k.ty.ui_compact }.lh(18.0);
+    let body_font = TextStyle { weight: 440.0, tracking: -0.04, ..k.ty.ui_compact }.lh(18.0).family(family);
     let hug = crate::readability::table_hug();
     let fade = crate::readability::table_fade().points();
     let shrink = match crate::readability::table_columns() {

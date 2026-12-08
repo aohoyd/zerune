@@ -3,7 +3,6 @@
 //! beside a 720 pt column with the open page, the whole screen scrolling under each page's
 //! sticky header. Preferences persist through host-configured storage in Desktop's `settings.v3`
 //! shape where they share a name.
-//!
 //! All state transitions, search indexing, key handlers, job execution, and poll loops operate on
 //! non-generic `&dyn SettingsHost` / `&mut dyn SettingsHost`. Generic bounds appear strictly on
 //! thin `rune::El` view callbacks delegating in one line to non-generic functions.
@@ -26,7 +25,6 @@ pub mod stored;
 pub mod types;
 
 use std::collections::BTreeMap;
-
 use rune::{Color, Key, KeyEvent, Tx};
 use serde_json::{Map, Value, json};
 
@@ -85,8 +83,7 @@ pub struct Settings {
     /// Indexes into [`UI_FONTS`] and [`CODE_FONTS`], saved by name.
     pub ui_font: usize,
     pub code_font: usize,
-    /// An installed family typed into a font field that none of its choices is (Desktop's font
-    /// rows take any name), which then stands before the default; empty for a choice.
+    pub chat_font_name: String,
     pub ui_font_name: String,
     pub code_font_name: String,
     pub terminal_font_name: String,
@@ -209,6 +206,7 @@ impl Default for Settings {
             terminal_font: 3,
             ui_font: 0,
             code_font: 0,
+            chat_font_name: String::new(),
             ui_font_name: String::new(),
             code_font_name: String::new(),
             terminal_font_name: String::new(),
@@ -264,6 +262,7 @@ impl Settings {
     pub fn to_json(&self) -> Value {
         let mut v = self.to_json_base();
         if let Some(m) = v.as_object_mut() {
+            m.insert("chatFont".into(), json!(self.chat_font_name));
             m.insert("closeToTray".into(), json!(self.close_to_tray));
             m.insert("keepServiceRunning".into(), json!(self.keep_service_running));
             m.insert("backgroundNoticeShown".into(), json!(self.background_notice_shown));
@@ -361,6 +360,7 @@ impl Settings {
             terminal_font: v["terminalFont"].as_u64().map_or(3, |i| (i as usize).min(TERMINAL_FONTS.len() - 1)),
             ui_font: font_index(&UI_FONTS, ui_font),
             code_font: font_index(&CODE_FONTS, code_font),
+            chat_font_name: v["chatFont"].as_str().unwrap_or_default().to_owned(),
             ui_font_name: custom_name(&UI_FONTS, ui_font),
             code_font_name: custom_name(&CODE_FONTS, code_font),
             terminal_font_name: v["terminalFontName"].as_str().map(str::trim).filter(|&s| s != "JetBrainsMono Nerd Font Mono").unwrap_or("").to_owned(),
@@ -426,7 +426,7 @@ impl Settings {
             wrap_code_blocks: v["wrapCodeBlocks"].as_bool().unwrap_or(false),
             scroll_to_bottom_on_submit: v["scrollToBottomOnSubmit"].as_bool().unwrap_or(d.scroll_to_bottom_on_submit),
             file_links: FileLinks::parse(v["fileLinks"].as_str()),
-            new_navigation: new_navigation::NavigationSettings::from_json(&v["newNavigation"]),
+            new_navigation: new_navigation::NavigationSettings::from_saved(v),
         }
     }
 
@@ -440,7 +440,7 @@ impl Settings {
     pub fn effective_tab_layout(&self) -> TabLayout {
         match self.new_navigation.mode {
             new_navigation::NavMode::Tabs => TabLayout::Horizontal,
-            new_navigation::NavMode::Sessions => TabLayout::Vertical,
+            new_navigation::NavMode::Sessions | new_navigation::NavMode::Projects => TabLayout::Vertical,
         }
     }
 

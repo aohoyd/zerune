@@ -21,6 +21,8 @@ use crate::palette::Pal;
 
 pub(crate) mod diff;
 mod heading;
+mod chat_font;
+pub use chat_font::{bubble_font, markdown_style};
 mod outline;
 mod reasoning;
 mod wrap;
@@ -264,7 +266,7 @@ fn apply_markdown_core(pal: &Pal, md: Markdown, style: MarkdownStyle, spec: Mark
         .wrap_code(spec.wrap_default)
         .code_frame_key((
             (pal.theme, pal.generation, pal.dark, pal.forced, pal.readable),
-            opencode_ui::readability::stamp(),
+            opencode_ui::readability::chat_stamp(),
             opencode_i18n::locale().id(),
             spec.copied,
             spec.wrap_default,
@@ -404,7 +406,7 @@ fn configure_markdown_inner(
     if let Some(full) = full {
         md = (hooks.diagram_frame)(md, pal, full, Rc::clone(&wrap_scope), code_index_offset, streaming).diagram_frame_key((
             pal.theme, pal.generation, pal.dark, pal.forced, pal.readable,
-            opencode_ui::readability::stamp(), opencode_i18n::locale().id(), crate::diagram::shown_id(),
+            opencode_ui::readability::chat_stamp(), opencode_i18n::locale().id(), crate::diagram::shown_id(),
             cbv, (cbv != 0).then_some((&wrap_scope, code_index_offset, streaming)),
         ));
     }

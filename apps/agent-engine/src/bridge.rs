@@ -12,9 +12,12 @@ pub fn running(path: &Path) -> Result<bool> {
     let lock = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
+        .read(true)
         .write(true)
         .open(path.with_added_extension("lock"))?;
-    match lock.try_lock() {
+    // The manager owns an exclusive lock. Concurrent readiness probes can share a lock
+    // so one bridge never mistakes another bridge's probe for a running manager.
+    match lock.try_lock_shared() {
         Ok(()) => Ok(false),
         Err(std::fs::TryLockError::WouldBlock) => Ok(true),
         Err(std::fs::TryLockError::Error(e)) => Err(e.into()),
@@ -65,7 +68,7 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
         }
         let ends = store.replay_ends(cursor)?;
         let mut out = io::stdout().lock();
-        writeln!(out, "{}", serde_json::json!({"replayEnds": ends}))?;
+        writeln!(out, "{}", serde_json::json!({"replayEnds": ends, "ownership": store.ownership()?}))?;
         out.flush()?;
     }
     let mut checkouts = crate::checkout_watch::Subscriptions::default();

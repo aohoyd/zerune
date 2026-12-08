@@ -9,9 +9,10 @@ mod mcp;
 mod service;
 mod store;
 mod usage;
+mod titles;
 mod worktrees;
 
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use serde_json::json;
 use zeron_harness::{ClaudeHarness, CodexHarness, Harness};
 
@@ -24,6 +25,14 @@ async fn main() -> Result<()> {
             worktrees::run(std::path::Path::new(&db))
         }
         Some("watch-checkouts") => checkout_watch::serve().await,
+        Some("checkout-snapshot") => {
+            let directory = std::env::args_os().nth(2)
+                .ok_or_else(|| anyhow::anyhow!("missing checkout directory"))?;
+            let checkout = rune_vcs::inspect(std::path::Path::new(&directory))?
+                .map(|inspection| inspection.checkout);
+            println!("{}", serde_json::to_string(&checkout)?);
+            Ok(())
+        }
         Some("serve" | "daemon") => {
             let arg = &std::env::args_os()
                 .nth(2)
@@ -88,12 +97,28 @@ async fn main() -> Result<()> {
             )
             .await
         }
+        Some("migrate-session-ids") => {
+            let path = std::env::args_os().nth(2).context("missing journal path")?;
+            let recover = std::env::args_os().nth(3).map(std::path::PathBuf::from);
+            store::migrate::run(std::path::Path::new(&path), recover.as_deref())
+        }
+        Some("ownership") => {
+            let path = std::env::args_os().nth(2).context("missing database path")?;
+            println!("{}", store::Store::cold_ownership(std::path::Path::new(&path))?);
+            Ok(())
+        }
+        Some("chat-excerpts") => {
+            let path = std::env::args_os().nth(2).context("missing database path")?;
+            let limit = std::env::args().nth(3).context("missing excerpt size")?.parse()?;
+            let ids = std::env::args().skip(4).collect::<Vec<_>>();
+            println!("{}", store::excerpt::command(std::path::Path::new(&path), &ids, limit)?);
+            Ok(())
+        }
         Some("lookup") => {
             let mut args = std::env::args_os().skip(2);
             let path = args.next().ok_or_else(|| anyhow::anyhow!("missing database path"))?;
             let journal = args.next().and_then(|s| s.into_string().ok()).ok_or_else(|| anyhow::anyhow!("missing session"))?;
-            let call = args.next().and_then(|s| s.into_string().ok());
-            let rows = store::Store::lookup(std::path::Path::new(&path), &journal, call.as_deref())?;
+            let rows = store::Store::lookup(std::path::Path::new(&path), &journal)?;
             println!("{}", json!(rows));
             Ok(())
         }

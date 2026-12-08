@@ -25,10 +25,10 @@ use std::rc::Rc;
 #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
 use opencode_feature_mentions::Skill;
 use opencode_feature_mentions::{
-    AttachedItem, ContextMenuPick, ContextMenuSpec, Mentions, SessionsStamp, Wire, title_of,
+    AttachedItem, ContextMenuPick, ContextMenuSpec, Mentions, SessionsStamp, title_of,
 };
 pub use opencode_feature_mentions::{
-    Item, Kind, MentionsHost, active_mention_range, attachment_mention_labels, context_input,
+    Item, Kind, MentionsHost, Wire, active_mention_range, attachment_mention_labels, context_input,
     insert_attachment_mention, remove_attachment_pills, search, shown_path, whole_file_input,
 };
 use opencode_kernel::{AppEnv, Feature, KernelBuilder, OverlayRegistration, Slot};
@@ -654,7 +654,16 @@ impl App {
     /// The prompt's text and mentions for what's in the composer.
     pub fn mention_wire(&self) -> Wire {
         #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
-        { (split::eager_module().mention_wire)(self) }
+        {
+            let wire = (split::eager_module().mention_wire)(self);
+            #[cfg(not(target_arch = "wasm32"))]
+            let wire = {
+                let mut wire = wire;
+                crate::session::agents::references::include(self, &mut wire);
+                wire
+            };
+            wire
+        }
         #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
         split::ready_module(self).map_or_else(|| mention_wire_unloaded(self), |m| (m.mention_wire)(self))
     }

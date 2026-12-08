@@ -105,6 +105,34 @@ pub(super) fn executable() -> Option<PathBuf> {
     None
 }
 
+/// Cold journal reads run on workers. Drain stdout as the child writes so a large
+/// ownership snapshot can fill a pipe without delaying the deadline or exit.
+pub(super) fn query(args: &[&std::ffi::OsStr], timeout: std::time::Duration) -> Option<Value> {
+    use std::io::Read;
+    let mut command = Command::new(executable()?);
+    #[cfg(windows)]
+    std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
+    let mut child = command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let output = std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        stdout.read_to_end(&mut bytes).ok()?;
+        serde_json::from_slice(&bytes).ok()
+    });
+    let deadline = std::time::Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success().then(|| output.join().ok().flatten()).flatten(),
+            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(10)),
+            _ => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return None;
+            }
+        }
+    }
+}
+
 pub fn start(wake: Option<rune::Waker>, cursor: i64) -> Result<Connection, String> {
     let exe = executable().ok_or("The Rune agent engine is missing from this installation.")?;
     let db = database().ok_or("Rune's data directory is unavailable.")?;
@@ -125,6 +153,20 @@ pub(super) fn watch(wake: Option<rune::Waker>) -> Result<Connection, String> {
     let mut cmd = Command::new(exe);
     cmd.arg("watch-checkouts");
     connect(cmd, PathBuf::new(), wake)
+}
+
+/// Read a checkout on a background worker without creating a watch connection.
+pub(crate) fn checkout_snapshot_once(directory: &str) -> Option<Value> {
+    let mut command = Command::new(executable()?);
+    command.arg("checkout-snapshot").arg(directory);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let output = command.output().ok()?;
+    if !output.status.success() { return None; }
+    serde_json::from_slice::<Option<Value>>(&output.stdout).ok().flatten()
 }
 
 fn connect(mut cmd: Command, data: PathBuf, wake: Option<rune::Waker>) -> Result<Connection, String> {

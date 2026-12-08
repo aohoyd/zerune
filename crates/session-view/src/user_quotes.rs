@@ -198,7 +198,7 @@ fn quotes_version(s: &dyn ops::QuotesOps, p: &Pal, ctx: &QuoteCtx<'_>, stamp: (u
     let mut h = DefaultHasher::new();
     let (geom, _) = quote_geom();
     (s.host_type(), ctx.frame, ctx.session, ctx.id, ctx.pending, s.quotes_disclosure_stamp(ctx.id)).hash(&mut h);
-    (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp(), bubble_font(p.dark), crate::themes::raised_contrast(), rune::theme::blends_srgb()).hash(&mut h);
+    (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp(), bubble_font(p.dark).family(opencode_ui::readability::chat_family()), crate::themes::raised_contrast(), rune::theme::blends_srgb()).hash(&mut h);
     [p.text, p.muted, p.faint, p.accent, p.icon_muted, p.border, p.q.border_strong, p.timeline_selection].map(color_bits).hash(&mut h);
     (
         stamp, rune::text::font_epoch(), rune::text::system_fonts_enabled(), geom,
@@ -295,7 +295,7 @@ fn quote(s: &dyn ops::QuotesOps, p: &Pal, ctx: &QuoteCtx<'_>, i: usize, q: &Quot
     // (`user-message-quotes.tsx:76`, `message-part.css:2058` `user-message-quote-icon`: 14 px in
     // icon-muted, 6 before the words). The clamp counts the lines with the icon's room taken.
     let glyph = crate::user_parts::source_glyph(q);
-    let font = bubble_font(p.dark);
+    let font = bubble_font(p.dark).family(opencode_ui::readability::chat_family());
     let tier = quote_tier(ctx, quoted, glyph.is_some(), font);
     // Shutting, it stays a button under the pointer so a press mid-fold springs it back open.
     let expandable = open || shutting || tier >= 2;
@@ -440,7 +440,7 @@ fn file(p: &Pal, f: &FileComment) -> El {
         (label, full)
     };
     let label = label
-        .font(bubble_font(p.dark))
+        .font(bubble_font(p.dark).family(opencode_ui::readability::chat_family()))
         .color(p.muted)
         .dir(rune::Direction::Ltr)
         .truncate()
@@ -474,7 +474,7 @@ fn note(p: &Pal, n: &NoteComment) -> El {
         .child(icon(glyph, 14.0).color(p.muted))
         .child(
             text(title)
-                .font(bubble_font(p.dark))
+                .font(bubble_font(p.dark).family(opencode_ui::readability::chat_family()))
                 .color(p.muted)
                 .dir(rune::Direction::Ltr)
                 .truncate()
@@ -499,7 +499,7 @@ fn remark(p: &Pal, pending: bool, comment: &str) -> El {
         }
         at += word.len();
     }
-    let body = text(comment).key("comment").font(bubble_font(p.dark)).color(if pending { p.muted } else { p.text }).wrap_anywhere();
+    let body = text(comment).key("comment").font(bubble_font(p.dark).family(opencode_ui::readability::chat_family())).color(if pending { p.muted } else { p.text }).wrap_anywhere();
     let body = if spans.is_empty() { body } else { body.color_spans_shared(Rc::from(spans)) };
     readable(p, body).dir_by_paragraph()
 }

@@ -193,22 +193,9 @@ fn resolve_root_chain(
 #[cfg(not(target_arch = "wasm32"))]
 fn spawn_session_probe(s: &mut App, session_id: String) -> Receiver<LookupOutcome> {
     let own = ServerKey::sidecar();
-    if crate::session::agents::managed(&session_id) {
-        let (local, cached) = crate::servers::runtime::with_server(s, &own, |s| {
-            (crate::session::agents::local(s), s.session(&session_id).is_some())
-        }).unwrap_or_default();
-        let waker = (*s.waker).clone();
-        let (send, recv) = mpsc::channel();
-        let _ = rune::task::spawn("deep-link-native-session", move || {
-            let result = if !local { None } else if cached { Some(Vec::new()) } else { crate::session::agents::lookup_link(&session_id) };
-            let outcome = result.map_or(LookupOutcome::NotFound, |fetched| LookupOutcome::Found {
-                server: own, session_id, fetched,
-            });
-            let _ = send.send(outcome);
-            if let Some(w) = waker { w(); }
-        });
-        return recv;
-    }
+    let local_engine = crate::servers::runtime::with_server(s, &own, |app| {
+        crate::session::agents::local(app)
+    }).unwrap_or_default();
     let mut keys = Vec::new();
     if let Some(server) = crate::servers::runtime::live_server_for_key(s, &own) {
         keys.push((own.clone(), server));
@@ -229,7 +216,19 @@ fn spawn_session_probe(s: &mut App, session_id: String) -> Receiver<LookupOutcom
     let waker = (*s.waker).clone();
     let (send, recv) = mpsc::channel();
     let _ = rune::task::spawn("deep-link-session", move || {
-        let outcome = run_parallel_probe(candidates, &session_id);
+        let deadline = Instant::now() + SESSION_LOOKUP_TIMEOUT;
+        let (send_server, server_result) = mpsc::channel();
+        let server_id = session_id.clone();
+        let _ = rune::task::spawn("deep-link-servers", move || {
+            let _ = send_server.send(run_parallel_probe(candidates, &server_id));
+        });
+        // Give the owning journal priority over a cached server row for the same
+        // session while live server probes run concurrently within the original deadline.
+        let outcome = if let Some(fetched) = local_engine.then(|| crate::session::agents::lookup_link(&session_id)).flatten() {
+            LookupOutcome::Found { server: own, session_id, fetched }
+        } else {
+            server_result.recv_timeout(deadline.saturating_duration_since(Instant::now())).unwrap_or(LookupOutcome::NotFound)
+        };
         let _ = send.send(outcome);
         if let Some(w) = waker {
             w();
