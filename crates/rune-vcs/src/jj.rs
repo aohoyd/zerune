@@ -10,7 +10,7 @@ use jj_lib::{
     view::View,
     workspace::{DefaultWorkspaceLoaderFactory, WorkspaceLoaderFactory},
 };
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 pub(super) fn inspect(root: &Path, git: &gix::Repository) -> Result<Option<Inspection>> {
     let settings = UserSettings::from_config_and_home_dir(StackedConfig::with_defaults(), None)?;
@@ -42,10 +42,12 @@ pub(super) fn inspect(root: &Path, git: &gix::Repository) -> Result<Option<Inspe
         let first = names.next();
         let unique =
             first.filter(|(_, target)| target.as_normal() == Some(id) && names.next().is_none());
-        let display = match unique {
-            Some((name, _)) => DisplayIdentity::Bookmark {
-                name: name.as_str().into(),
-            },
+        let bookmark = match first {
+            Some(_) => unique.map(|(name, _)| name.as_str().to_owned()),
+            None => nearest_ancestor_bookmark(loader.store(), &view, commit.parent_ids()).await,
+        };
+        let display = match bookmark {
+            Some(name) => DisplayIdentity::Bookmark { name },
             None => DisplayIdentity::Change {
                 id: commit.change_id().reverse_hex(),
             },
@@ -71,6 +73,45 @@ pub(super) fn inspect(root: &Path, git: &gix::Repository) -> Result<Option<Inspe
         result.observe_files = observe_files;
         Ok(Some(result))
     })
+}
+
+// Rune's checkout label follows the tabLabel hook in packages/app/src/shell/titlebar/tab-strip.tsx.
+async fn nearest_ancestor_bookmark(
+    store: &std::sync::Arc<jj_lib::store::Store>,
+    view: &View,
+    parents: &[CommitId],
+) -> Option<String> {
+    const MAX_DISTANCE: usize = 5;
+    let mut level: BTreeSet<_> = parents.iter().cloned().collect();
+    let mut visited = level.clone();
+    for distance in 1..=MAX_DISTANCE {
+        {
+            let mut names = view
+                .local_bookmarks()
+                .filter(|(_, target)| target.present_adds().any(|id| level.contains(id)));
+            if let Some((name, target)) = names.next() {
+                return (target.as_normal().is_some() && names.next().is_none())
+                    .then(|| name.as_str().to_owned());
+            }
+        }
+        if distance == MAX_DISTANCE {
+            break;
+        }
+        let mut next = BTreeSet::new();
+        for id in &level {
+            let commit = store.get_commit_async(id).await.ok()?;
+            for parent in commit.parent_ids() {
+                if visited.insert(parent.clone()) {
+                    next.insert(parent.clone());
+                }
+            }
+        }
+        if next.is_empty() {
+            break;
+        }
+        level = next;
+    }
+    None
 }
 
 fn published(

@@ -130,7 +130,7 @@ impl BreakPlan {
 }
 
 /// Faint trailing label font on a vertical tab (`tab-nav.tsx:589`, `text-[11px]`).
-const TAB_LABEL_FONT: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0);
+pub(super) const TAB_LABEL_FONT: TextStyle = TextStyle::new(11.0, 400.0).lh(16.0);
 
 /// Faint trailing label overlay on a vertical tab, matching `tab-nav.tsx:585-594,858-867`
 /// (`me-7 max-w-[40%] shrink-0 truncate text-[11px] text-v2-text-text-faint`). Painted on an
@@ -149,6 +149,8 @@ fn attach_tab_label(
     active_pill: bool,
     marked: bool,
     max_w: f32,
+    request: Option<El>,
+    tip: Option<String>,
 ) -> El {
     let touch = session_view::style::hover_none();
     let marks_pad = sidebar::pins::slot_marks_pad(muted, has_draft);
@@ -159,6 +161,7 @@ fn attach_tab_label(
         (
             (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
             label.as_str(),
+            tip.as_deref(),
             active_pill,
             marked,
             end.to_bits(),
@@ -213,9 +216,10 @@ fn attach_tab_label(
                 .pin(None, Some(0.0), Some(end), Some(0.0))
                 .center_y()
                 .a11y_hidden()
-                .child(chip)
+                .child(chip.children(request))
         })
     });
+    let slot = if let Some(tip) = tip { slot.help(tip) } else { slot };
     let mut slot = slot.child(wrap);
     // Idle unhovered tabs lay out their title all the way to the pill's right padding; mask the
     // empty 20 pt close-button slot at rest so a long title cannot peek past the server label.
@@ -252,7 +256,7 @@ fn decorate_slot(
     muted: bool,
     has_draft: bool,
     marked: bool,
-    label_overlay: Option<(String, Pal, String, String, bool, f32)>,
+    label_overlay: Option<(String, Pal, String, String, bool, f32, Option<El>, Option<String>)>,
     nav_ids: Rc<[String]>,
     index: usize,
     switching: bool,
@@ -304,7 +308,7 @@ fn decorate_slot(
     } else {
         slot
     };
-    let slot = if let Some((lbl, pal, sk, tab_id, active_pill, max_w)) = label_overlay {
+    let slot = if let Some((lbl, pal, sk, tab_id, active_pill, max_w, request, tip)) = label_overlay {
         attach_tab_label(
             slot,
             &pal,
@@ -316,7 +320,7 @@ fn decorate_slot(
             display_mark.is_some(),
             active_pill,
             marked,
-            max_w,
+            max_w, request, tip,
         )
     } else {
         slot
@@ -373,8 +377,8 @@ pub(super) fn item<'a>(
         (pr.id.as_str(), pr.name.as_str(), pr.directory.as_str(), pr.icon.source(&pr.id), pr.icon.color.as_str())
     });
     let fallback_name = (show_badge && face.project.is_none()).then(|| opencode_kit::path::basename(face.dir));
+    let target = Target::on(&t.server, &t.id, Spot::Tab);
     let editing_field = if ctx.renaming_any {
-        let target = Target::on(&t.server, &t.id, Spot::Tab);
         crate::session_menu_view::field(s, p, &target, UI_MED)
     } else {
         None
@@ -382,6 +386,8 @@ pub(super) fn item<'a>(
     let editing = editing_field.is_some();
     let dragging = ctx.dragging_idx == Some(index);
     let drag_active = ctx.drag_active;
+    let (label, tip, request) = super::checkout::label(s, p, t, face.dir, &face.title, label);
+    let archive = super::archive_button(p, &target, mark, !draft && !editing);
     let label_overlay = (!editing).then_some(label).flatten().map(|lbl| {
         let active_pill = is_active || dragging;
         let sidebar_w = match *s.gestures.sidebar_drag {
@@ -389,7 +395,7 @@ pub(super) fn item<'a>(
             _ => *s.sidebar_w,
         };
         let max_w = ((sidebar_w - 16.0).max(0.0) * 0.4).max(32.0);
-        (lbl, *p, strip_key.to_owned(), uid.to_owned(), active_pill, max_w)
+        (lbl, *p, strip_key.to_owned(), uid.to_owned(), active_pill, max_w, request, tip)
     });
     // The routed session's, Settings open over it or not: Interface layout switches there.
     let active = meta.routed;
@@ -442,7 +448,7 @@ pub(super) fn item<'a>(
             (draft, hide_avatar, shortcut, show_hints, project_key, fallback_name),
             (switching, spring.map(|sp| (sp.duration.to_bits(), sp.bounce.to_bits()))),
             (sel_on, sel_mod, ctx.sel_active, ctx.can_tear, ctx.touch_controls, ctx.hover_none),
-            label_overlay.as_ref().map(|(lbl, _, _, _, active_pill, max_w)| (lbl.as_str(), *active_pill, max_w.to_bits())),
+            label_overlay.as_ref().map(|(lbl, _, _, _, active_pill, max_w, _, tip)| (lbl.as_str(), *active_pill, max_w.to_bits(), tip.as_deref())),
         )
             .hash(&mut h);
         h.finish()
@@ -521,6 +527,9 @@ pub(super) fn item<'a>(
     });
     let (vertical, hover_none) = (ctx.vertical, ctx.hover_none);
     item.decorate(move |slot, density| {
+        let slot = if density == TabDensity::Full {
+            slot.children(archive.map(|b| b.pin(None, Some(4.0), Some(25.0), None)))
+        } else { slot };
         if let Some(ver) = slot_ver {
             // `tab::build` applies `aria_tab` to the sibling `pill`, leaves `slot` as
             // `role("none").focusable(false)` before `decorate`, and skips
