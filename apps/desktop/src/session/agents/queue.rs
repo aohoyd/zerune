@@ -1,0 +1,96 @@
+//! External-harness queue above the composer. As in packages/app/src/session/composer/
+//! queue-panel.tsx, a stopped queue resumes from the Send action on its first row.
+use crate::App;
+use opencode_kernel::Slot;
+use opencode_ui::{
+    palette::Pal,
+    style::{UI_MED, dock_w},
+};
+use rune::{El, col, row, text};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use std::collections::HashMap;
+
+#[derive(Deserialize)]
+pub(crate) struct Prompt {
+    session: String,
+    message: String,
+    text: String,
+    parked: bool,
+}
+
+pub(crate) static QUEUES: Slot<HashMap<String, Vec<Prompt>>> = Slot::new();
+
+pub(super) fn receive(s: &mut App, update: &Value) -> bool {
+    let Some(snapshot) = update.get("promptQueue") else {
+        return false;
+    };
+    let Ok(items) = Vec::<Prompt>::deserialize(snapshot) else {
+        return true;
+    };
+    let mut queues = HashMap::<_, Vec<_>>::new();
+    for prompt in items {
+        queues
+            .entry(prompt.session.clone())
+            .or_default()
+            .push(prompt);
+    }
+    *s.kernel.slots.get_mut(&QUEUES) = queues;
+    true
+}
+
+pub(crate) fn panel(s: &App, p: &Pal, session: &str) -> Option<El> {
+    let prompts = s.kernel.slots.get(&QUEUES).get(session)?;
+    let mut list = col()
+        .w_full()
+        .role("list")
+        .label_static(opencode_i18n::t!("rune.queue.label"));
+    for (index, prompt) in prompts.iter().enumerate() {
+        let mut item = row()
+            .key(prompt.message.clone())
+            .w_full()
+            .h(32.0)
+            .center_y()
+            .gap(6.0)
+            .child(
+                text(prompt.text.clone())
+                    .grow(1.0)
+                    .min_w(0.0)
+                    .truncate_fade()
+                    .color(p.muted),
+            );
+        if index == 0 && prompt.parked {
+            let (session, message) = (session.to_owned(), prompt.message.clone());
+            let label = opencode_i18n::t!("session.queue.send");
+            item = item.child(row().key("resume-queue").role("button").label(label)
+                .px(8.0).h(24.0).center_y().radius(4.0).hover(p.hover).press(p.pressed)
+                .on_press(move |s: &mut App| {
+                    let cmd = json!({"op":"resumeQueue","id":"resumeQueue","session":session,"message":message});
+                    if let Err(error) = super::command(s, cmd) { crate::status_toast::fail(s, "Send failed", error); }
+                }).child(text(label).font(UI_MED).color(p.faint)));
+        }
+        list = list.child(item);
+    }
+    if prompts.len() > 4 {
+        list = col()
+            .key("queue-scroll")
+            .w_full()
+            .h(148.0)
+            .scroll(rune::ScrollSpec {
+                stick_bottom: false,
+            })
+            .child(list);
+    }
+    Some(
+        col()
+            .key("agent-queue")
+            .w_full()
+            .max_w(dock_w())
+            .px(12.0)
+            .py(6.0)
+            .radius(10.0)
+            .fill(p.bg_base)
+            .box_shadow(Pal::ring_in(p.border))
+            .child(list),
+    )
+}

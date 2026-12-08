@@ -6,6 +6,8 @@ The agent picker lists the access modes supported by the selected harness. Choos
 
 The context indicator shows how much of this conversation’s context window is in use. **Week** shows the percentage of the signed-in CLI account’s weekly allowance remaining. **Usage unavailable** means the harness supplied no weekly figure.
 
+While Codex or Claude Code is working, follow-up prompts appear above the composer and run in submission order. **Stop** interrupts the active turn and pauses the queue. Select **Send** on the first waiting prompt to resume. Pending prompts and their paused state survive a sidecar restart and reappear when the desktop reconnects.
+
 Attach a file, an image, a selection, or a file-review comment to a local chat. You can send a comment on its own. Rune includes its file and line context in the prompt.
 
 When reviewing a PR or MR, Codex and Claude Code can use `add_review_comment` to leave a local finding on a diff range or on the whole request. Each finding includes a severity and appears in the owning session’s Review panel. You choose which findings to publish.

@@ -72,6 +72,7 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
     let mut outstanding = 0usize;
     let mut previous_findings = Vec::new();
     let mut previous_reviews = None;
+    let mut previous_queue = None;
     // Tokio waits for in-flight blocking stdin reads at shutdown. A desktop keeps the
     // pipe open until it sees EOF on stdout, including when a manager has just exited.
     let (input, mut lines) = mpsc::channel(16);
@@ -106,6 +107,9 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
                 for (seq,event) in store.updates(cursor)? {
                     writeln!(out,"{event}")?;
                     cursor=seq;
+                }
+                if let Some(queue) = store.changed_queue(&mut previous_queue)? {
+                    writeln!(out,"{}",serde_json::json!({"promptQueue":queue}))?;
                 }
                 let findings = store.pending_findings()?;
                 if previous_findings != findings {

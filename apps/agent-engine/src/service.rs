@@ -11,7 +11,7 @@ use zeron_harness::{CancellationToken, SteerMessage, TurnControl};
 use zeron_proto::{AgentEvent, UserInputAnswer};
 
 use crate::driver::{self, Run, Signal, Update};
-use crate::store::Store;
+use crate::store::{Store, queue::Event as QueueEvent};
 
 #[derive(Default, Deserialize)]
 struct PromptExtras {
@@ -114,6 +114,7 @@ enum Command {
         plan: Option<bool>,
         access: Option<zeron_proto::AccessMode>,
     },
+    ResumeQueue { session: String, message: String },
     Stop {
         session: String,
     },
@@ -215,23 +216,10 @@ impl Manager {
             }
         }
 
-        // A follow-up waits for the current turn (packages/app/src/composer/model.ts).
-        // Keep the entire wire request so attachments and command invocations survive a restart.
-        for (session, message, body) in self.store.queued_heads()? {
-            if self.busy(&session) { continue; }
-            let envelope: Envelope = serde_json::from_str(&body)?;
-            if let Err(error) = self.command(envelope.command) {
-                let wire: Value = serde_json::from_str(&body)?;
-                if !self.store.sent(&session, &message)? {
-                    self.store.append(&session, &message, &json!({"type":"user","text":wire["text"],"metadata":wire["extras"]["metadata"]}), None)?;
-                }
-                self.store.append(&session, &message, &json!({"type":"done","status":"errored","error":error.to_string()}), None)?;
-            }
-            self.store.dequeue_prompt(&session, &message)?;
-        }
-
         for _ in 0..32 {
             let Some((key, line)) = self.store.next_call()? else {
+                // Pending control requests, including Stop, precede automatic dispatch.
+                self.dispatch_queue()?;
                 break;
             };
             let response = match serde_json::from_str::<Envelope>(&line) {
@@ -297,6 +285,26 @@ impl Manager {
         }
 
         Ok(true)
+    }
+
+    fn dispatch_queue(&mut self) -> Result<()> {
+        // A follow-up waits for the current turn (packages/app/src/composer/model.ts).
+        // Keep the entire wire request so attachments and command invocations survive a restart.
+        for (session, message) in self.store.queued_heads()? {
+            if self.busy(&session) { continue; }
+            let body = self.store.queued_body(&session, &message)?;
+            let envelope: Envelope = serde_json::from_str(&body)?;
+            if let Err(error) = self.command(envelope.command) {
+                let wire: Value = serde_json::from_str(&body)?;
+                if !self.store.sent(&session, &message)? {
+                    self.store.append(&session, &message, &json!({"type":"user","text":wire["text"],"metadata":wire["extras"]["metadata"]}), None)?;
+                }
+                self.store.append(&session, &message, &json!({"type":"done","status":"errored","error":error.to_string()}), None)?;
+            }
+            self.store.dequeue_prompt(&session, &message)?;
+        }
+
+        Ok(())
     }
     fn busy(&self, session: &str) -> bool {
         self.live.get(session).is_some_and(|live| !matches!(live.state, Turn::Settled(_)))
@@ -550,6 +558,7 @@ impl Manager {
                 {
                     mcp.args.push("--plan".into());
                 }
+                self.store.queue_event(&session, QueueEvent::Begin)?;
                 self.store.append(
                     &session,
                     &message,
@@ -608,7 +617,12 @@ impl Manager {
                 );
                 Ok(json!({"accepted":true}))
             }
+            Command::ResumeQueue { session, message } => {
+                self.store.queue_event(&session, QueueEvent::Resume(&message))?;
+                Ok(Value::Null)
+            }
             Command::Stop { session } => {
+                self.store.queue_event(&session, QueueEvent::Stop)?;
                 if let Some(live) = self.live.get_mut(&session)
                     && matches!(step(&mut live.state, Event::Stop)?, Effect::Interrupt)
                 {

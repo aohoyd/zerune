@@ -516,7 +516,7 @@ pub(in crate::shell::view) fn composer_dock_hash(
         Route::Session { server, id } => (
             server.as_str(),
             Some(id.as_str()),
-            s.session_untracked(id).is_some_and(|i| i.parent.is_some()),
+            s.session_untracked(id).is_some_and(|i| i.parent.is_some()) && !crate::subagents::SubagentsHost::editable_child(s, id),
         ),
         _ => (checkout_server, None, false),
     };
@@ -531,6 +531,10 @@ pub(in crate::shell::view) fn composer_dock_hash(
             })
         })
         .flatten();
+    #[cfg(not(target_arch = "wasm32"))]
+    let queue_version = s.kernel.slots.version(&crate::session::agents::queue::QUEUES);
+    #[cfg(target_arch = "wasm32")]
+    let queue_version = 0u64;
     let queue_key = (!is_child && !missing)
         .then(|| {
             session_id.and_then(|id| {

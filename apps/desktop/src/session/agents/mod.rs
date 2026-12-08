@@ -11,6 +11,7 @@ pub(crate) mod checkout_tabs;
 pub(crate) mod watch_activity;
 pub(crate) mod saved_review;
 mod review_findings;
+pub(crate) mod queue;
 mod plan;
 pub(crate) mod delegation;
 mod history;
@@ -95,6 +96,7 @@ impl Feature<App> for Agents {
     }
     fn register(&self, b: &mut KernelBuilder<App>) {
         b.register_slot(&STATE);
+        b.register_slot(&queue::QUEUES);
         b.register_slot(&checkout_tabs::LINK);
         b.register_slot(&watch_activity::ACTIVITY);
         b.register_slot(&crate::session::inbox::branches::requests::WATCHES);
@@ -349,6 +351,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             s.kernel.slots.get_mut(&STATE).catch_up.step(history::JournalEvent::Connected(ends));
             continue;
         }
+        if queue::receive(s, &update) { continue; }
         if review_findings::receive(s, &update) { continue; }
         if saved_review::receive(s, &update, tx) || plan::receive(s, &update, tx) { continue; }
         if invocations::received(s, &update, tx) { continue; }
