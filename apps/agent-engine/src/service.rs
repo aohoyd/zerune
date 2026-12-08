@@ -38,6 +38,8 @@ impl PromptExtras {
 #[derive(Deserialize)]
 struct Envelope {
     id: Value,
+    #[serde(default, rename = "queueIfBusy")]
+    queue_if_busy: bool,
     #[serde(flatten)]
     command: Command,
 }
@@ -213,6 +215,21 @@ impl Manager {
             }
         }
 
+        // A follow-up waits for the current turn (packages/app/src/composer/model.ts).
+        // Keep the entire wire request so attachments and command invocations survive a restart.
+        for (session, message, body) in self.store.queued_heads()? {
+            if self.busy(&session) { continue; }
+            let envelope: Envelope = serde_json::from_str(&body)?;
+            if let Err(error) = self.command(envelope.command) {
+                let wire: Value = serde_json::from_str(&body)?;
+                if !self.store.sent(&session, &message)? {
+                    self.store.append(&session, &message, &json!({"type":"user","text":wire["text"],"metadata":wire["extras"]["metadata"]}), None)?;
+                }
+                self.store.append(&session, &message, &json!({"type":"done","status":"errored","error":error.to_string()}), None)?;
+            }
+            self.store.dequeue_prompt(&session, &message)?;
+        }
+
         for _ in 0..32 {
             let Some((key, line)) = self.store.next_call()? else {
                 break;
@@ -221,6 +238,7 @@ impl Manager {
                 Ok(Envelope {
                     id,
                     command: query @ (Command::Options { .. } | Command::Invocations { .. }),
+                    ..
                 }) => {
                     self.store.replied(key, json!({"pending":true}))?;
                     let path = self.path.clone();
@@ -259,11 +277,17 @@ impl Manager {
                 Ok(Envelope {
                     id,
                     command: Command::Shutdown,
+                    ..
                 }) => {
                     self.store.replied(key, json!({"id":id,"result":null}))?;
                     return Ok(false);
                 }
-                Ok(Envelope { id, command }) => match self.command(command) {
+                Ok(Envelope { id, queue_if_busy: true, command: Command::Send { session, message, .. } })
+                    if self.busy(&session) || self.store.has_queued_prompt(&session)? => {
+                    self.store.queue_prompt(&session, &message, &line)?;
+                    json!({"id":id,"result":{"queued":true}})
+                }
+                Ok(Envelope { id, command, .. }) => match self.command(command) {
                     Ok(value) => json!({"id":id,"result":value}),
                     Err(error) => json!({"id":id,"error":error.to_string()}),
                 },
@@ -274,6 +298,10 @@ impl Manager {
 
         Ok(true)
     }
+    fn busy(&self, session: &str) -> bool {
+        self.live.get(session).is_some_and(|live| !matches!(live.state, Turn::Settled(_)))
+    }
+
     fn command(&mut self, command: Command) -> Result<Value> {
         match command {
             Command::DecidePlan { session, proposal, feedback } => {

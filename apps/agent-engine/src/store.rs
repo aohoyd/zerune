@@ -38,6 +38,7 @@ impl Store {
             CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY, harness TEXT NOT NULL, cwd TEXT NOT NULL,
                 parent TEXT REFERENCES sessions(id), native TEXT);
+            CREATE TABLE IF NOT EXISTS queued_prompts (session TEXT NOT NULL REFERENCES sessions(id), message TEXT NOT NULL, body TEXT NOT NULL, UNIQUE(session,message));
             CREATE TABLE IF NOT EXISTS review_findings (id TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), args TEXT NOT NULL, answer TEXT, expires INTEGER NOT NULL);
             CREATE TABLE IF NOT EXISTS plan_reviews (
                 call TEXT PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id), path TEXT NOT NULL,
@@ -80,6 +81,25 @@ impl Store {
             params![client, body],
         )?;
         Ok(self.0.last_insert_rowid())
+    }
+
+    pub fn queue_prompt(&self, session: &str, message: &str, body: &str) -> Result<()> {
+        self.0.execute("INSERT INTO queued_prompts(session,message,body) VALUES(?,?,?) ON CONFLICT(session,message) DO NOTHING", params![session,message,body])?;
+        Ok(())
+    }
+
+    pub fn has_queued_prompt(&self, session: &str) -> Result<bool> {
+        Ok(self.0.query_row("SELECT EXISTS(SELECT 1 FROM queued_prompts WHERE session=?)", [session], |row| row.get(0))?)
+    }
+
+    pub fn queued_heads(&self) -> Result<Vec<(String, String, String)>> {
+        let mut query = self.0.prepare("SELECT session,message,body FROM queued_prompts WHERE rowid IN (SELECT MIN(rowid) FROM queued_prompts GROUP BY session) ORDER BY rowid")?;
+        Ok(query.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?.collect::<rusqlite::Result<_>>()?)
+    }
+
+    pub fn dequeue_prompt(&self, session: &str, message: &str) -> Result<()> {
+        self.0.execute("DELETE FROM queued_prompts WHERE session=? AND message=?", params![session,message])?;
+        Ok(())
     }
 
     pub fn next_call(&self) -> Result<Option<(i64, String)>> {
@@ -267,6 +287,7 @@ impl Store {
     pub fn delete_family(&mut self, ids: &[String]) -> Result<()> {
         let tx = self.0.transaction()?;
         for id in ids {
+            tx.execute("DELETE FROM queued_prompts WHERE session=?", [id])?;
             tx.execute("DELETE FROM plan_reviews WHERE session=?", [id])?;
             // Publish before pruning so journal cursors always advance, including for the last chat.
             tx.execute(

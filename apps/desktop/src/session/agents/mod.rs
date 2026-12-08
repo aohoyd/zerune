@@ -246,9 +246,6 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
     }
     let mut draft = attachments::Draft::capture(s, only);
     if draft.entry.text.trim().is_empty() && !draft.has_extras() { return true; }
-    if s.busy(&session) {
-        return true;
-    }
     let message = opencode_kit::client::message_id();
     draft.message = message.clone();
     let worktree = harness.is_some() && s.draft_creates();
@@ -288,7 +285,7 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
         .get(&scope)
         .cloned()
         .unwrap_or(Value::Null);
-    let mut request = json!({"op":"send","id":{"submit":scope,"message":message,"session":session},
+    let mut request = json!({"op":"send","queueIfBusy":true,"id":{"submit":scope,"message":message,"session":session},
         "session":session,"message":message,"text":draft.entry.text,"model":options["model"],"reasoning":options["reasoning"],
         "access":crate::pickers::access::selected(s),"plan":mode(s) == Some("plan")});
     match only.map_or_else(|| invocations::encoded(s), |_| Ok(None)) {
@@ -384,6 +381,9 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
                 crate::status_toast::fail(s, "Send failed", error);
             } else if let Some(draft) = draft {
                 draft.accepted(s, scope);
+                if update["result"]["queued"] == true {
+                    crate::status_toast::say(s, "Prompt queued", "");
+                }
                 let shown = matches!(&*s.route, Route::Draft(id) | Route::Session { id, .. } if id == scope);
                 if shown {
                     s.suggest(crate::suggestions::machine::Event::Close, tx);
