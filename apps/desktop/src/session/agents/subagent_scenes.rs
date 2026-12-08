@@ -56,7 +56,30 @@ fn closed_before_activity(s: &mut App) {
     }
 }
 
+/// Successful spawn acknowledgements arrive before the first child output.
+fn quiet_subagent(s: &mut App) {
+    crate::scenes::open_scene(s);
+    s.finish_stream();
+    let parent = sid(s);
+    let now = *s.now_ms;
+    for (call, child, title) in [
+        ("timed", "ses_sceneTimedChild", "Timed agent"),
+        ("quick", "ses_sceneQuickChild", "Quick agent"),
+    ] {
+        for event in [
+            json!({"type":"toolCall","id":call,"projectedSession":child,"call":{"kind":"unknown","name":format!("Agent: {title}"),"input":{}}}),
+            json!({"type":"toolResult","id":call,"isError":false}),
+        ] {
+            super::timeline::apply(s, &parent, "quiet_spawn", &event, now);
+        }
+    }
+    let done = json!({"type":"subagent","parentToolUseId":"quick","projectedSession":"ses_sceneQuickChild","event":{"type":"done","status":"completed"}});
+    super::timeline::apply(s, &parent, "quiet_spawn", &done, now);
+    crate::subagents::shells::set_open(s, true);
+}
+
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
+    ("local-agent-quiet-subagent", quiet_subagent),
     ("local-agent-subagent", subagent),
     ("local-agent-subagent-closed-before-activity", closed_before_activity),
     ("local-agent-subagent-steered", steered_subagent),

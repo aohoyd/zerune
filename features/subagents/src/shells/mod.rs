@@ -45,7 +45,7 @@ use crate::jobs;
 use crate::shells::follow::Followers;
 use crate::shells::tail::{TailEffect, TailEvent};
 use crate::shells::wake::WakeState;
-use crate::{SubagentsHost, cache::running_subagents_rc};
+use crate::SubagentsHost;
 
 /// A running shell the server lists (`ShellInfo`).
 #[derive(Clone, Debug, PartialEq)]
@@ -275,7 +275,7 @@ fn work_core(host: &dyn SubagentsHost) -> Work {
     let Some(id) = host.active_session_id() else { return Work::default() };
     Work {
         enabled: host.background_activity_enabled(),
-        subagents: running_subagents_rc(host, id).iter().map(|r| r.session.clone()).collect(),
+        subagents: crate::active_children(host, id).into_iter().map(|r| r.session).collect(),
         jobs: jobs::scripts(host, id).into_iter().map(|s| s.id).chain(jobs::media(host, id).into_iter().map(|m| m.id)).collect(),
         shells: running_for(host, id).into_iter().map(|sh| sh.id.clone()).collect(),
     }

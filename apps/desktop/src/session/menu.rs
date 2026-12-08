@@ -13,6 +13,7 @@
 mod delete_tabs;
 mod split;
 
+pub(crate) mod finished;
 pub(crate) use delete_tabs::{DeletedEntry, DeletedTab, tabs_with_pending_deletes};
 use delete_tabs::DELETED_TABS;
 pub use opencode_feature_session_menu::{
@@ -163,6 +164,15 @@ impl SessionMenuHost for App {
         session_lookup(self, id)
     }
 
+    fn hide_archived(&mut self, ids: &[String]) {
+        let server = crate::servers::runtime::active(self).clone();
+        if let Some(archive) = self.sidebar_inbox.archives.get_mut(&server) {
+            archive.list.retain(|info| !ids.iter().any(|id| id == info.id.as_str()));
+        }
+    }
+
+    fn restore_archived(&mut self, info: &SessionInfo) { self.inbox_file(info.clone()); }
+
     fn root_of<'a>(&'a self, id: &'a str) -> &'a str {
         App::root_of(self, id)
     }
@@ -291,6 +301,14 @@ impl SessionMenuHost for App {
 
     fn open_session_in_background(&mut self, server: &ServerKey, id: &str) {
         crate::servers::runtime::with_server(self, server, |s| s.open_in_background(id));
+    }
+
+    fn has_finished_work(&self, server: &ServerKey, parent: &str) -> bool {
+        server == crate::servers::runtime::active(self) && finished::available(self, parent)
+    }
+
+    fn open_finished_work(&mut self, server: &ServerKey, parent: &str, tx: &mut Tx) {
+        finished::open(self, server, parent, tx);
     }
 
     fn pin_menu_extra(&self, server: &ServerKey, id: &str) -> Vec<Line> {
@@ -447,6 +465,7 @@ impl Feature<App> for SessionMenuFeature {
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&split::SESSION_MENU_SPLIT);
         builder.register_slot(&MENUS);
+        finished::register(builder);
         builder.register_slot(&DELETED_TABS);
         builder.add_command(
             CommandEntry::<App>::from_key(

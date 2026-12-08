@@ -240,6 +240,11 @@ fn asks(word: &str) -> String {
     format!("{word}\u{2026}")
 }
 
+fn finished_item(host: &dyn SessionMenuHost, target: &Target) -> Option<Line> {
+    host.has_finished_work(&target.server, &target.id)
+        .then(|| item("finished-work", opencode_i18n::t!("rune.session.finishedWork"), true))
+}
+
 /// The tabs Close other tabs and Close tabs below count and close for tab `t`: the ones its strip
 /// shows, in the strip's order (`tab-strip.tsx:946-954`), or every tab when the strip does not
 /// show `t` itself.
@@ -314,8 +319,7 @@ fn shows_plugins(host: &dyn SessionMenuHost, t: &Target) -> bool {
 
 /// The menu for `t`, as Desktop lists it. A tab's Rename and Delete wait for its session to
 /// load, and its Close other tabs and Close tabs to the right for tabs to close; a subagent's
-/// header has no menu. Interactive menus should call [`open_lines`] so plugin predicates run
-/// under `t.server` when `t` targets a parked server.
+/// header only lists its own finished children.
 pub fn lines(host: &dyn SessionMenuHost, t: &Target) -> Vec<Line> {
     lines_inner(host, t, (t.server != host.active_server()).then(Vec::new))
 }
@@ -388,7 +392,10 @@ fn lines_inner(host: &dyn SessionMenuHost, t: &Target, plugins: Option<Vec<Line>
             .chain([Line::Sep, item("delete", asks(opencode_i18n::t!("common.delete")), known)])
             .collect()
         }
-        Spot::Row | Spot::Header if known.is_none_or(|i| i.parent.is_some() && t.spot == Spot::Header) => vec![],
+        Spot::Row | Spot::Header if known.is_none() => vec![],
+        Spot::Header if known.is_some_and(|i| i.parent.is_some()) => {
+            finished_item(host, t).into_iter().collect()
+        }
         Spot::Header => {
             let regenerating = host.menus().generating(&t.server, &t.id);
             [
@@ -396,6 +403,7 @@ fn lines_inner(host: &dyn SessionMenuHost, t: &Target, plugins: Option<Vec<Line>
             ]
             .into_iter()
             .chain(host.pin_menu_extra(&t.server, &t.id))
+            .chain(finished_item(host, t))
             .chain([export::submenu(!exporting(host, &t.server, &t.id))])
             .chain(plugins.unwrap_or_else(|| plugin_lines(host, &t.id)))
             .chain([Line::Sep, item("delete", asks(opencode_i18n::t!("common.delete")), true)])
@@ -415,6 +423,7 @@ fn lines_inner(host: &dyn SessionMenuHost, t: &Target, plugins: Option<Vec<Line>
             .chain(audio_line(host, &t.server, &t.id))
             .chain([Line::Sep])
             .chain(copy_sub)
+            .chain(finished_item(host, t))
             .chain([export::submenu(!exporting(host, &t.server, &t.id))])
             .chain(plugins.unwrap_or_else(|| plugin_lines(host, &t.id)))
             .chain([Line::Sep, item("delete", asks(opencode_i18n::t!("common.delete")), true)])
@@ -548,6 +557,7 @@ pub fn run(host: &mut dyn SessionMenuHost, t: &Target, id: &str, tx: &mut Tx) {
     }
     match id {
         "open" => host.open_session(&t.server, &t.id, tx),
+        "finished-work" if t.spot == Spot::Header => host.open_finished_work(&t.server, &t.id, tx),
         "open-background" => host.open_session_in_background(&t.server, &t.id),
         "audio-toggle" => {
             if let Some(muted) = host.browser_audio(&t.server, &t.id) {

@@ -691,6 +691,13 @@ fn pills(s: &App, p: &Pal, id: &str) -> Vec<El> {
     // The timeline's edge rises over their row first, so a pill fades in only once nothing is
     // under it, and goes at once so the edge can come back down (t1129).
     let enter = |pill: El| pill.transition(rune::Transition::asymmetric(rune::Transition::opacity(), rune::Transition::none())).enter_delay(PILL_WAIT);
+    if s.session(id).is_some_and(|i| i.parent.is_some()) {
+        return if crate::subagents::SubagentsHost::editable_child(s, id) {
+            capsule.into_iter().map(enter).collect()
+        } else {
+            Vec::new()
+        };
+    }
     let gap = if capsule.is_some() { crate::jump::GAP } else { 0.0 };
     let todo = crate::todos::pill(s, p, id).map(|t| t.ml(gap));
     let plugin_pills = crate::plugin_host::pill_views(s, p, id);
@@ -745,7 +752,7 @@ pub(crate) fn story_header(s: &App, p: &Pal) -> El {
 #[cfg_attr(all(not(target_arch = "wasm32"), not(feature = "stories")), allow(dead_code))]
 pub(crate) fn story_composer(s: &App, p: &Pal) -> El {
     let Route::Session { id, .. } = &*s.route else { return composer_dock(s, p) };
-    let pills = if s.session(id).is_some_and(|i| i.parent.is_some()) { Vec::new() } else { pills(s, p, id) };
+    let pills = pills(s, p, id);
     col().key("session")
         .w_full()
         .children((!pills.is_empty()).then(|| col().key("activity").w_full().center().px(DOCK_SIDE).pb(8.0)

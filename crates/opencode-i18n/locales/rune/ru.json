@@ -1,4 +1,10 @@
 {
+  "rune.session.finishedWork": "Завершённая работа",
+  "rune.session.noFinishedWork": "Нет завершённой работы",
+  "rune.activity.chat": "Дочерний чат",
+  "rune.activity.subagent": "Субагент",
+  "rune.activity.running": "{{count}} в работе",
+  "rune.activity.input": "Требуется ответ",
   "rune.settings.chatFont.title": "Шрифт чата",
   "rune.settings.chatFont.description": "Шрифт сообщений и поля ввода. Оставьте поле пустым, чтобы использовать шрифт интерфейса.",
   "command.tab.closeSession": "Закрыть вкладку сеанса",

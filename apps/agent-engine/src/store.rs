@@ -80,6 +80,7 @@ impl Store {
             migration.execute_batch("ALTER TABLE events ADD COLUMN image_receipt TEXT")?;
         }
         migration.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS image_receipts ON events(session,image_receipt) WHERE image_receipt IS NOT NULL")?;
+        ownership::upgrade_spawns(&migration)?;
         titles::initialize(&migration)?;
         migration.commit()?;
         Ok(Self(db))

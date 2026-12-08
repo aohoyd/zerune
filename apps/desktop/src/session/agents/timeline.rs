@@ -6,6 +6,8 @@ use serde_json::Value;
 pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i64) {
     let kind = event["type"].as_str().unwrap_or_default();
 
+    // A resumed journal can update a tool call in an older, packed turn.
+    s.unpack_all_cold(id);
     if kind == "childrenClosed" {
         super::subagents::finish_children(s, id, &serde_json::json!({"type":"done","status":"interrupted"}), now);
         return;
@@ -24,10 +26,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
     let t = s
         .transcripts
         .entry(id.to_owned())
-        .or_insert_with(|| Transcript {
-            session: id.to_owned(),
-            messages: vec![],
-        });
+        .or_insert_with(|| Transcript::new(id.to_owned(), vec![]));
     if kind == "user" {
         super::attachments::restore_history(message, event);
         if !t.messages.iter().any(|m| m.id() == message) {
@@ -100,7 +99,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
             });
         }
         "toolCall" => {
-            let Some(id) = event["id"].as_str() else { return };
+            let Some(call_id) = event["id"].as_str() else { return };
             let call = &event["call"];
             let mut input = call.clone();
             let name = match call["kind"].as_str().unwrap_or("tool") {
@@ -143,28 +142,45 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 }
                 "subagent"
             } else { name };
-            if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool {id: existing, ..} if existing == id)) {
+            if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool {id: existing, ..} if existing == call_id)) {
                 a.parts.update(index, |part| {
-                    if let Part::Tool {input: previous, name: previous_name, ..} = part { *previous = input; *previous_name = name.into(); }
+                    if let Part::Tool {payload, name: previous_name, ..} = part { *payload = opencode_kit::model::ToolPayload::new(name, input, payload.metadata()); *previous_name = name.into(); }
                 });
             } else {
                 a.parts.push(Part::Tool {
-                    id: id.into(), name: name.into(), status: ToolStatus::Running,
-                    title: String::new(), input, files: vec![], metadata: Value::Null,
+                    id: call_id.into(), name: name.into(), status: ToolStatus::Running,
+                    title: String::new(), payload: opencode_kit::model::ToolPayload::new(name, input, Value::Null), files: vec![],
                 });
+            }
+            if name == "subagent" && let Some(child) = event["projectedSession"].as_str() {
+                super::subagents::apply(s, id, call_id, child, &serde_json::json!({"type":"spawn"}), now);
             }
         }
         "toolResult" => {
+            if event["isError"] == true && let Some(call) = event["id"].as_str()
+                && let Some(child) = a.parts.iter().find_map(|part| match part {
+                    Part::Tool { id, name, payload, .. } if id == call && name == "subagent" => payload.metadata()["sessionID"].as_str().map(str::to_owned),
+                    _ => None,
+                })
+            {
+                let reason = event["output"].as_str().filter(|s| !s.trim().is_empty())
+                    .or_else(|| event["error"].as_str().filter(|s| !s.trim().is_empty()))
+                    .unwrap_or("Subagent failed to start");
+                super::subagents::apply(s, id, call, &child, &serde_json::json!({"type":"done","status":"errored","error":reason}), now);
+                return;
+            }
             if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool {id, ..} if Some(id.as_str()) == event["id"].as_str())) {
                 a.parts.update(index, |part| {
-                    let Part::Tool {status, metadata, name, ..} = part else { return };
+                    let Part::Tool {status, payload, name, ..} = part else { return };
                     // Once the child has spoken, its own events own the spawn's outcome.
+                    let metadata = payload.metadata();
                     if name == "subagent" && (metadata["sessionID"].is_string() || metadata["status"] == "completed") { return; }
                     *status = if event["isError"] == true { ToolStatus::Error } else { ToolStatus::Completed };
-                    *metadata = event.clone();
+                    let mut metadata = event.clone();
                     if let Some(code) = event["exitCode"].as_i64() {
                         metadata["exit"] = code.into();
                     }
+                    payload.update_metadata(|m| *m = metadata);
                 });
             }
         }

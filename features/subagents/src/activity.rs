@@ -23,43 +23,9 @@ pub struct MediaCount {
     pub videos: usize,
 }
 
-/// Localized parts of the activity capsule's label ("2 subagents · 1 script · 1 shell").
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Summary {
-    pub subagents: String,
-    /// The background jobs' count, named for what they are: scripts, images, videos, or jobs
-    /// when they are mixed.
-    pub jobs: String,
-    pub shells: String,
-    pub between: String,
-    pub label: String,
-}
-
-/// Formats the localized subagent, background job and shell counts, the separator between them,
-/// and the combined accessible label: each group joins the rest via `session.activity.summary`,
-/// omitting empty groups (`activitySummary` in `packages/app/src/runtime/i18n/language.tsx`).
-/// `media` says how many of the `jobs` are image and video generations.
-pub fn summary(subs: usize, jobs: usize, media: MediaCount, sh: usize) -> Summary {
-    let subagents = opencode_i18n::plural!("session.activity.subagents", subs);
-    let scripts = match media {
-        MediaCount { images: 0, videos: 0 } => opencode_i18n::plural!("session.activity.scripts", jobs),
-        MediaCount { images, videos: 0 } if images >= jobs => opencode_i18n::plural!("session.activity.images", jobs),
-        MediaCount { images: 0, videos } if videos >= jobs => opencode_i18n::plural!("session.activity.videos", jobs),
-        _ => opencode_i18n::plural!("session.activity.jobs", jobs),
-    };
-    let shells = opencode_i18n::plural!("session.activity.shells", sh);
-    // The summary's words between its two counts, in the language's order.
-    let template = opencode_i18n::t!("session.activity.summary", subagents = "\u{1}", shells = "\u{2}");
-    let between = template.split(['\u{1}', '\u{2}']).nth(1).unwrap_or("").trim().to_owned();
-    let groups = [(subs, &subagents), (jobs, &scripts), (sh, &shells)];
-    let label = groups.iter().rev().filter(|(n, _)| *n > 0).fold(String::new(), |rest, (_, group)| {
-        if rest.is_empty() {
-            (*group).clone()
-        } else {
-            opencode_i18n::t!("session.activity.summary", subagents = (*group).clone(), shells = rest).to_string()
-        }
-    });
-    Summary { subagents, jobs: scripts, shells, between, label }
+/// The open list and its trigger announce the same number of active rows.
+pub fn summary(count: usize) -> String {
+    opencode_i18n::t!("rune.activity.running", count = count.to_string()).to_string()
 }
 
 /// Which kind of running work an activity list row represents.

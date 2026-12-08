@@ -252,6 +252,9 @@ pub trait SessionMenuHost: opencode_kernel::AppEnv + opencode_kernel::AppOverlay
     fn open_session(&mut self, server: &ServerKey, id: &str, tx: &mut Tx) {
         let _ = (server, id, tx);
     }
+    fn has_finished_work(&self, _server: &ServerKey, _parent: &str) -> bool { false }
+    fn open_finished_work(&mut self, _server: &ServerKey, _parent: &str, _tx: &mut Tx) {}
+
     /// Pin rows (Pin or Unpin) the host adds to session `id`'s header menu; none by default.
     fn pin_menu_extra(&self, _server: &ServerKey, _id: &str) -> Vec<crate::Line> {
         Vec::new()

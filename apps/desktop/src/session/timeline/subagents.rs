@@ -381,8 +381,28 @@ fn open_subagent_session_impl(s: &mut App, parent: &str, child: &str, title: &st
 }
 
 impl SubagentsHost for App {
-    fn shells(&self) -> &Shells { self.kernel.slots.get(&SHELLS) }
-    fn shells_mut(&mut self) -> &mut Shells { self.kernel.slots.get_mut(&SHELLS) }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn editable_child(&self, session: &str) -> bool {
+        crate::session::agents::owns_or_fixture(self, session) && !crate::session::agents::subagents::projected(session)
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn server_child(&self, session: &str) -> bool {
+        !crate::session::agents::owns_or_fixture(self, session)
+    }
+
+    fn needs_input(&self, session: &str) -> bool {
+        crate::surfaces::plan_review::pending(self, session) || self.pending.iter().any(|request| request.session() == session)
+    }
+
+    fn shells(&self) -> &Shells {
+        self.kernel.slots.get(&SHELLS)
+    }
+
+    fn shells_mut(&mut self) -> &mut Shells {
+        self.kernel.slots.get_mut(&SHELLS)
+    }
+
     fn working_jobs_changed(&mut self) {
         self.bump_working_jobs();
         let mut missing: Vec<_> = self.running_jobs_untracked()

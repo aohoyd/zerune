@@ -1,4 +1,10 @@
 {
+  "rune.session.finishedWork": "Finished work",
+  "rune.session.noFinishedWork": "No finished work",
+  "rune.activity.chat": "Subchat",
+  "rune.activity.subagent": "Subagent",
+  "rune.activity.running": "{{count}} Running",
+  "rune.activity.input": "Needs input",
   "rune.settings.chatFont.title": "Chat font",
   "rune.settings.chatFont.description": "Font for messages and the chat input. Leave blank to use the interface font.",
   "command.quickOpen": "Open project or session",

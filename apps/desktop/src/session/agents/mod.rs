@@ -36,11 +36,10 @@ pub(crate) use connection::checkout_snapshot_once;
 
 use opencode_kernel::{Feature, KernelBuilder, Slot};
 use opencode_kit::model::SessionInfo;
-use rune::{El, Tx};
+use rune::Tx;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
-use crate::palette::{Pal, kit};
 use crate::{App, Route, Source};
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -129,6 +128,10 @@ pub(crate) fn local(s: &App) -> bool {
 
 pub fn owns(s: &App, id: &str) -> bool {
     managed(id) && local(s)
+}
+
+pub(crate) fn fixture_journal(id: &str) {
+    ownership::record(id);
 }
 
 pub(crate) fn owns_or_fixture(s: &App, id: &str) -> bool {
@@ -530,27 +533,6 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
     }
 }
 
-pub fn children(s: &App, p: &Pal, parent: &str) -> Vec<El> {
-    s.sessions
-        .iter()
-        .filter(|i| managed(&i.id) && !subagents::projected(&i.id) && i.parent.as_deref() == Some(parent))
-        .map(|child| {
-            let id = child.id.clone();
-            let status = if crate::surfaces::plan_review::pending(s, &id) || s.pending.iter().any(|p| p.session() == id) {
-                "Needs input"
-            } else if s.running.contains(&id) {
-                "Running"
-            } else {
-                "Open chat"
-            };
-            let label = format!("{} · {status}", child.title);
-            crate::widgets::button(label, rune_kit::ButtonVariant::Neutral)
-                .on_press_tx(move |app: &mut App, tx: &mut Tx| app.open(&id, tx))
-                .build(kit(p))
-                .key(format!("agent-child-{}", child.id))
-        })
-        .collect()
-}
 pub fn answer(s: &mut App, request: &str, action: &crate::question::reply::Action) -> bool {
     use crate::question::reply::Action;
     let Some(session) = s

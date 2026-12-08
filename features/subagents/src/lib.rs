@@ -15,6 +15,8 @@ pub mod marks;
 mod panel;
 pub mod reply;
 pub mod shells;
+mod children;
+pub use children::{active_children, child_icon};
 
 pub use cache::running_subagents;
 pub use marks::SubagentFailures;
@@ -24,10 +26,9 @@ pub use panel::panel;
 use std::collections::HashSet;
 
 use opencode_kit::model::{SessionInfo, Transcript};
-use rune::{Edge, Effect, El, Reveal, SpringPair, Transition, Tx, row, text};
+use rune::{Edge, Effect, El, KeyEvent, Reveal, SpringPair, Transition, Tx, col, el, icon, row, text};
 use rune_knobs::Knobs;
 use session_view::focus::FocusExt;
-use session_view::inline::InlineSwap;
 use session_view::odometer::odometer;
 use session_view::palette::Pal;
 use session_view::roll::SLIDE;
@@ -73,6 +74,13 @@ pub trait SubagentsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback 
 
     /// Invalidate session lists and resolve missing owners after a change to working jobs.
     fn working_jobs_changed(&mut self);
+    /// Whether a child opens with an editable chat composer.
+    fn editable_child(&self, _session: &str) -> bool { false }
+
+    /// Native server work supports the activity panel's stop-tree endpoint.
+    fn server_child(&self, _session: &str) -> bool { true }
+
+    fn needs_input(&self, _session: &str) -> bool { false }
 
     /// Metadata for session `id`, if loaded.
     fn session_info(&self, id: &str) -> Option<&SessionInfo>;
@@ -265,7 +273,7 @@ pub fn run_clock(host: &dyn SubagentsHost) -> i64 {
 /// The open activity panel's elapsed-time clock, backed by the host's dedicated clock slot so
 /// ticking never dirties [`Shells`] or the timeline (`ours.md` §3.2).
 pub(crate) fn panel_clock(host: &dyn SubagentsHost) -> i64 {
-    host.activity_clock_sec() * 1000
+    match host.activity_clock_sec() { 0 => host.now_second_ms(), second => second * 1000 }
 }
 
 /// Closes the activity menu and opens a subagent's session from its parent's timeline.
@@ -396,17 +404,28 @@ pub(crate) fn live_counts(host: &dyn SubagentsHost, id: &str) -> (usize, usize, 
     (subs.len(), scr.len() + media.len() + extra_scr, sh.len() + extra_sh)
 }
 
-/// "2 subagents · 1 script · 1 shell" over the composer while anything below the session or one
-/// of its background scripts or shells runs; it opens a list. Desktop's capsule
-/// (`activity-chips.tsx`): a 28pt hairline capsule filled like the composer (layer 1 in dark,
-/// the page in light) with its raised shadow, 10pt insets, the 16pt spinner and the counts in
-/// 13pt text, the separator faint (`session.activity.summary`).
+/// The native activity capsule (packages/app/src/session/composer/activity-chips.tsx).
 pub fn capsule<H: SubagentsHost + 'static>(host: &H, p: &Pal, id: &str) -> Option<El> {
-    let (subs, scr, sh) = counts(host, id);
-    if subs + scr + sh == 0 {
-        return None;
+    let (agents, scripts, shells) = counts(host, id);
+    let count = agents + scripts + shells;
+    if count == 0 {
+        // The last shell can finish while its output is open. Keep the popover's anchor until dismissal.
+        return host.shells().activity.shown().filter(|(sh, ..)| sh.session == id)
+            .map(|_| el().key("activity-chip").w(0.0).h(CHIP_H).inert());
     }
-    Some(build_capsule_shell(host, p, id, subs, scr, sh).on_press(|s: &mut H, tx: &mut Tx| toggle_activity(s, tx)))
+    let label = activity::summary(count);
+    let mut chip = chip(host, p, "activity-chip", label.clone(), host.shells().activity.is_open())
+        .pl(8.0).gap(6.0)
+        .child(session_view::style::activity_ring_sized(p, 16.0));
+    let count_text = count.to_string();
+    if let Some(suffix) = label.strip_prefix(&count_text).filter(|_| !host.reduced_motion()) {
+        chip = chip.animate_layout().animated_changes().motion(SLIDE).child(row().key("chip-summary").center_y()
+            .child(odometer(format!("chip-count-{id}"), count_text, count as f64, UI, p.text))
+            .child(text(suffix.to_owned()).font(UI).color(p.text)));
+    } else {
+        chip = chip.child(text(label).font(UI).color(p.text));
+    }
+    Some(chip.on_press(|s: &mut H, tx: &mut Tx| toggle_activity(s, tx)))
 }
 
 /// How fast an outgoing activity group (and the separator before it) fades, ahead of the

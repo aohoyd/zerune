@@ -239,7 +239,6 @@ impl session_view::dock::DockHost for App {
     fn dock_parent(&self, id: &str) -> Option<String> {
         self.session_untracked(id).and_then(|i| i.parent.as_deref().map(str::to_owned))
     }
-    fn dock_auto_accepts_session(&self, id: &str) -> bool { self.auto_accepts(id) }
     fn dock_allow_always(&self, id: &str) -> bool { !crate::pickers::access::managed(self, id) }
     fn dock_session_label(&self, id: &str) -> Option<String> {
         let info = self.session_untracked(id)?;
@@ -441,22 +440,40 @@ impl ComposerHost for App {
         for path in files {
             let before_inline = self.composer_ext.attach.files.len();
             let before_paths = self.composer_ext.attach.paths.len();
-            let is_image = crate::attachments::native_mime(path).is_some_and(|m| m.starts_with("image/"));
+            let is_image_ext = crate::attachments::native_mime(path).is_some_and(|m| m.starts_with("image/"));
             let path_str = path.to_string_lossy().into_owned();
-            let existing_path_key = self
+            let normalized: std::path::PathBuf = path.components().collect();
+            let norm_str = normalized.to_string_lossy();
+            let existing_dir = self
                 .composer_ext
                 .attach
                 .paths
                 .iter()
-                .find(|p| p.path == path_str)
+                .any(|p| (p.path == path_str || p.path == norm_str.as_ref()) && p.mime == opencode_kit::prompt::DIRECTORY_MIME);
+            let existing_image_path_key = self
+                .composer_ext
+                .attach
+                .paths
+                .iter()
+                .find(|p| p.path == path_str && p.mime.starts_with("image/"))
                 .map(|p| opencode_kit::prompt::path_attachment_key(&p.path));
             self.attach_path(path);
-            let added_key = if self.composer_ext.attach.files.len() > before_inline {
-                self.composer_ext.attach.files.last().map(opencode_kit::prompt::inline_attachment_key)
+            let added_image_key = if self.composer_ext.attach.files.len() > before_inline {
+                self.composer_ext
+                    .attach
+                    .files
+                    .last()
+                    .filter(|f| f.mime.starts_with("image/"))
+                    .map(opencode_kit::prompt::inline_attachment_key)
             } else if self.composer_ext.attach.paths.len() > before_paths {
-                self.composer_ext.attach.paths.last().map(|p| opencode_kit::prompt::path_attachment_key(&p.path))
-            } else if is_image {
-                existing_path_key.or_else(|| {
+                self.composer_ext
+                    .attach
+                    .paths
+                    .last()
+                    .filter(|p| p.mime.starts_with("image/"))
+                    .map(|p| opencode_kit::prompt::path_attachment_key(&p.path))
+            } else if is_image_ext && !existing_dir {
+                existing_image_path_key.or_else(|| {
                     let name = crate::attachments::name_of(path);
                     self.composer_ext
                         .attach
@@ -469,8 +486,7 @@ impl ComposerHost for App {
                 None
             };
             if normal
-                && is_image
-                && let Some(key) = added_key
+                && let Some(key) = added_image_key
             {
                 insert_pasted_image_mention(self, &key);
             }
@@ -503,7 +519,7 @@ impl ComposerHost for App {
         };
         let draft = match route {
             Route::Session { id, .. } | Route::Draft(id) => Some(id.as_str()),
-            Route::Home | Route::Automations => None,
+            Route::Home | Route::Automations | Route::PullRequests { .. } => None,
         };
         attach_queue(self)
             .upload_cards_for(server, draft)
@@ -677,87 +693,6 @@ impl ComposerHost for App {
     }
 }
 
-impl App {
-    fn composer_on_key_inner(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
-        crate::tab_hints::key_down(self, ev, tx);
-        // Touch Return normally inserts a newline above suggestions (editor.tsx:343).
-        // Plan review gives overlays the first chance at Return, then sends on plain Return.
-        let review_enter = ev.key == Key::Enter && self.composer_docked_actions()
-            && !self.composer.is_composing() && self.composer_send_ready().is_some();
-        if ev.key == Key::Enter && self.composer_docked_actions() && !self.composer.is_composing() && !review_enter {
-            if ev.mods.cmd || ev.mods.ctrl {
-                if !tx.key_repeat() { self.send(tx); }
-            } else {
-                self.composer.insert("\n");
-                self.composer_on_change(tx);
-            }
-            return true;
-        }
-        if self.suggest_key(ev, tx)
-            || crate::escape::secret(self, ev, tx)
-            // Match the window handler: cancel recording before shell exit, edit cancel or Stop.
-            || (ev.key == Key::Escape && crate::dictation::is_active(self) && crate::dictation::key(self, ev, tx))
-            || self.add_key(ev, tx)
-            || self.draft_location_key(ev, tx)
-            || crate::subagents::reply::esc(self, ev, tx)
-            || self.queue_edit_key(ev, tx)
-            || crate::stop::key(self, ev, tx)
-        {
-            return true;
-        }
-        if ev.key == Key::Escape && !self.route_busy() && crate::status_toast::key(self, ev, tx) {
-            return true;
-        }
-        // Escape closes the topmost layer and the caret stays put: a contenteditable keeps focus
-        // on Escape, so Desktop's composer never drops the keys that follow.
-        if ev.key == Key::Escape {
-            crate::escape::key(self, ev, tx);
-            return true;
-        }
-        if crate::keys::global(self, ev, tx) {
-            return true;
-        }
-        // The prompt keeps ⌘Z and ⇧⌘Z while it has typing to undo or redo; past that they reach
-        // the archives, as they would with nothing focused.
-        if let Some(redo) = crate::undo::undo_chord(ev) {
-            let (undos, redos) = self.composer.history_len();
-            if (if redo { redos } else { undos }) == 0 && !self.composer.is_composing() && crate::undo::key(self, ev, tx) {
-                return true;
-            }
-        }
-        if crate::keymap::Bind::SubmitFirst.matches_tx(ev, tx) {
-            if !tx.key_repeat() {
-                self.submit_mode(crate::send::SubmitMode::QueueFirst, tx);
-            }
-            return true;
-        }
-        if crate::keymap::Bind::SubmitInPlace.matches_tx(ev, tx) {
-            if !tx.key_repeat() {
-                self.submit_mode(crate::send::SubmitMode::InPlace, tx);
-            }
-            return true;
-        }
-        if crate::keymap::Bind::SubmitAlternate.matches_tx(ev, tx) {
-            if !tx.key_repeat() {
-                self.submit_mode(crate::send::SubmitMode::Alternate, tx);
-            }
-            return true;
-        }
-        if self.shortcut(ev, tx) || (self.pickers().open().is_none() && self.picker_key(ev, tx)) || self.history_key(ev, tx) {
-            return true;
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if crate::type_to_compose::is_paste_key(ev) {
-            crate::type_to_compose::request_paste_focused(self, tx);
-            return true;
-        }
-        if review_enter && !ev.mods.cmd && !ev.mods.ctrl && !ev.mods.alt && !ev.mods.shift {
-            if !tx.key_repeat() { session_view::composer::submit_or_stop(self, tx); }
-            return true;
-        }
-        false
-    }
-}
 
 pub(super) fn picker_trigger(s: &App, p: &Pal, kind: Kind, label: &str, color: Color, chevron: bool) -> El {
     opencode_pickers::view::trigger(s, p, kind, label, color, chevron)

@@ -26,12 +26,9 @@ impl Store {
         let Some((_, call)) = &projection else { return Ok(rows) };
         let Some(parent) = rows.iter().find(|row| row["id"] == journal) else { return Ok(Vec::new()) };
         let spawn: Option<(String, i64)> = db.query_row(
-            "SELECT spawn.body, CAST(child.at AS INTEGER) FROM events child JOIN events spawn
-               ON spawn.session=child.session AND spawn.seq<child.seq
-             WHERE child.session=?1 AND json_extract(child.body,'$.type')='subagent'
-               AND json_extract(child.body,'$.parentToolUseId')=?2
-               AND json_extract(spawn.body,'$.type')='toolCall' AND json_extract(spawn.body,'$.id')=?2
-             ORDER BY child.seq, spawn.seq DESC LIMIT 1", [journal, call.as_str()], |r| Ok((r.get(0)?, r.get(1)?)),
+            "SELECT body, CAST(at AS INTEGER) FROM events
+             WHERE session=?1 AND json_extract(body,'$.type')='toolCall' AND json_extract(body,'$.id')=?2
+             ORDER BY seq LIMIT 1", [journal, call.as_str()], |r| Ok((r.get(0)?, r.get(1)?)),
         ).optional()?;
         let Some((spawn, created)) = spawn else { return Ok(Vec::new()) };
         let spawn: Value = serde_json::from_str(&spawn)?;
