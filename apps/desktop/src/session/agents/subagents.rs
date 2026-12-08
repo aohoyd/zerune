@@ -1,6 +1,6 @@
 //! Native harness children are read-only views of events in the parent's journal.
 use crate::App;
-use opencode_kit::model::{Message, Part, SessionInfo, ToolStatus};
+use opencode_kit::model::{Message, ModelRef, Part, SessionInfo, ToolStatus};
 use serde_json::{Value, json};
 
 pub(crate) fn projected(id: &str) -> bool {
@@ -93,6 +93,16 @@ pub(super) fn activity(s: &mut App, parent: &str, envelope: &Value, now: i64) {
     }
 }
 
+// Zeron's ToolCall::subagent_model accepts these spellings on spawn inputs.
+// An inherited selection has no child model to display until the child reports one.
+fn spawn_model(input: &Value) -> Option<ModelRef> {
+    let field = |key: &str| input[key].as_str().map(str::trim).filter(|s| !s.is_empty());
+    let id = ["model", "modelId", "model_id", "subagent_model"].into_iter()
+        .find_map(field).filter(|id| *id != "inherit")?;
+    let effort = field("reasoningEffort").or_else(|| field("reasoning_effort")).unwrap_or_default();
+    Some(ModelRef { id: id.into(), variant: effort.into(), ..Default::default() })
+}
+
 fn apply(s: &mut App, parent: &str, call: &str, event: &Value, now: i64) {
     let kind = event["type"].as_str().unwrap_or_default();
     let transition = match kind {
@@ -113,7 +123,7 @@ fn apply(s: &mut App, parent: &str, call: &str, event: &Value, now: i64) {
         let index = reply.parts.iter().position(|part| matches!(part, Part::Tool { id, name, .. } if id == call && name == "subagent"))?;
         Some((&mut reply.parts, index))
     }) else { return };
-    let Some((effect, first, title, role)) = parts.update(index, |part| {
+    let Some((effect, first, title, role, model)) = parts.update(index, |part| {
         let Part::Tool { input, metadata, status, .. } = part else { return None };
         if metadata["status"] == "completed" && metadata["sessionID"].is_null() {
             return None;
@@ -155,7 +165,13 @@ fn apply(s: &mut App, parent: &str, call: &str, event: &Value, now: i64) {
             .as_str()
             .unwrap_or_default()
             .to_owned();
-        Some((effect, first, title, role))
+        let model = if kind == "sessionStarted" {
+            event["model"].as_str().filter(|id| !id.is_empty()).map(|id| {
+                let variant = spawn_model(input).filter(|m| m.id == id).map(|m| m.variant).unwrap_or_default();
+                ModelRef { id: id.into(), provider: event["harness"].as_str().unwrap_or_default().into(), variant }
+            })
+        } else { None }.or_else(|| first.then(|| spawn_model(input)).flatten());
+        Some((effect, first, title, role, model))
     }).flatten() else { return };
     if first {
         // Replaying the parent's journal rebuilds its children from the same boundary.
@@ -173,6 +189,9 @@ fn apply(s: &mut App, parent: &str, call: &str, event: &Value, now: i64) {
                 ..Default::default()
             });
         }
+    }
+    if (first || model.is_some()) && let Some(info) = s.sessions.iter_mut().find(|info| info.id == child) {
+        info.model = model.unwrap_or_default();
     }
     let message = format!("child_turn_{}", effect.turn);
     if effect.open {

@@ -1,6 +1,8 @@
 # Local coding agents
 
-In a desktop **New session** draft, open the model picker and choose a model under **Codex** or **Claude Code**. Rune uses the CLI installed and signed in on this machine. The flyout beside each model lists its reasoning efforts. Its replies and tool calls appear in the timeline, and requests for input use the question dock.
+In a desktop **New session** draft, open the model picker and choose a model under **Codex** or **Claude Code**. Rune uses the CLI installed and signed in on this machine. Its replies and tool calls appear in the timeline, and requests for input use the question dock.
+
+New local drafts start with the harness, model, and reasoning effort you last chose, even after restarting Rune. Existing drafts keep their own choices. For models with adjustable reasoning effort, hover over the model in the picker or use the effort selector in the composer. Choose **Default** to let the harness set the effort.
 
 The agent picker lists the access modes supported by the selected harness. Choosing access in a draft saves the default for future drafts using that harness. When the harness supports **Plan mode**, you can toggle it independently of access. OpenCode chats use the server’s agents and permission settings.
 

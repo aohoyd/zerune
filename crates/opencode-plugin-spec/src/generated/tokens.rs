@@ -79,6 +79,10 @@ string_enum! {
         StatusDanger = "status-danger",
         /// Neutral information.
         StatusInfo = "status-info",
+        /// A translucent badge background tinted with status-success.
+        BadgeSuccessBg = "badge-success-bg",
+        /// A translucent badge background tinted with text-muted.
+        BadgeMutedBg = "badge-muted-bg",
         /// A tinted background for success callouts and banners.
         StatusSuccessBg = "status-success-bg",
         /// A tinted background for warning callouts and banners.
@@ -132,7 +136,7 @@ impl SemanticToken {
             Self::BorderStrong | Self::BorderBase | Self::BorderWeak | Self::BorderFocus => "border",
             Self::IconStrong | Self::IconBase | Self::IconWeak | Self::IconWeaker | Self::IconOnAccent => "icon",
             Self::MarkdownHeading | Self::MarkdownStrong | Self::MarkdownEmph | Self::MarkdownQuote | Self::MarkdownCode => "markdown",
-            Self::StatusSuccess | Self::StatusWarning | Self::StatusDanger | Self::StatusInfo | Self::StatusSuccessBg | Self::StatusWarningBg | Self::StatusDangerBg | Self::StatusInfoBg | Self::StatusDangerStrong => "status",
+            Self::StatusSuccess | Self::StatusWarning | Self::StatusDanger | Self::StatusInfo | Self::BadgeSuccessBg | Self::BadgeMutedBg | Self::StatusSuccessBg | Self::StatusWarningBg | Self::StatusDangerBg | Self::StatusInfoBg | Self::StatusDangerStrong => "status",
             Self::Surface1 | Self::Surface2 | Self::Surface3 | Self::Surface4 | Self::SurfaceHover | Self::SurfacePress | Self::SurfaceSelected | Self::SurfaceInverse => "surface",
             Self::TextStrong | Self::TextBase | Self::TextWeak | Self::TextWeaker | Self::TextMuted | Self::TextFaint | Self::TextChrome | Self::TextOnAccent | Self::TextInteractive => "text",
         }

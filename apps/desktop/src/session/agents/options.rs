@@ -6,8 +6,25 @@ use session_view::pickers::Item as ModelItem;
 
 const GLOBAL: &str = "opencode.global.dat";
 
+const LAST_MODEL: &str = "rune.agent.last-model";
+
 fn draft_key(id: &str) -> String {
     format!("rune.agent.draft-model.{id}")
+}
+
+/// Snapshot the last explicit pick at creation so another tab cannot change this draft.
+pub(crate) fn seed_draft_pick(s: &mut App, id: &str) {
+    if !s.persists() { return; }
+    let Some(record) = crate::storage::json(GLOBAL, LAST_MODEL) else { return };
+    crate::storage::set_json(GLOBAL, &draft_key(id), &record);
+    restore_draft_pick(s, id);
+}
+
+pub(crate) fn remember_opencode(s: &App, model: &ModelRef) {
+    if super::local(s) && s.persists() {
+        let record = json!({"harness":Harness::OpenCode.id(),"provider":model.provider,"model":model.id,"reasoning":model.variant});
+        crate::storage::set_json(GLOBAL, LAST_MODEL, &record);
+    }
 }
 
 pub(crate) fn restore_draft_pick(s: &mut App, id: &str) {
@@ -16,13 +33,30 @@ pub(crate) fn restore_draft_pick(s: &mut App, id: &str) {
     let state = s.kernel.slots.get_mut(&STATE);
     if let Some(record) = saved
         && let Some(h) = record["harness"].as_str().and_then(Harness::parse)
-        && h != Harness::OpenCode
     {
         state.drafts.insert(id.into(), h);
-        state.options.insert(id.into(), json!({"model":record["model"],"reasoning":record["reasoning"]}));
+        state.options.insert(id.into(), record);
     } else {
         state.drafts.remove(id);
         state.options.remove(id);
+    }
+}
+
+pub(crate) fn opencode_draft_model(s: &App) -> Option<ModelRef> {
+    let crate::Route::Draft(id) = &*s.route else { return None };
+    let state = s.kernel.slots.get(&STATE);
+    if state.drafts.get(id) != Some(&Harness::OpenCode) { return None; }
+    let record = state.options.get(id)?;
+    Some(ModelRef {
+        provider: record["provider"].as_str()?.into(),
+        id: record["model"].as_str()?.into(),
+        variant: record["reasoning"].as_str().unwrap_or_default().into(),
+    })
+}
+
+pub(crate) fn clear_opencode_seed(s: &mut App, scope: &str) {
+    if s.kernel.slots.get(&STATE).drafts.get(scope) == Some(&Harness::OpenCode) {
+        clear_draft_model(s, scope);
     }
 }
 
@@ -58,14 +92,13 @@ pub(crate) fn variants(s: &App, key: &str) -> Option<Vec<String>> {
             .as_array()
             .or_else(|| catalog["reasoning"].as_array())
     };
-    Some(
-        levels
+    let variants: Vec<_> = levels
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
             .map(str::to_owned)
-            .collect(),
-    )
+            .collect();
+    (!variants.is_empty()).then_some(variants)
 }
 
 pub(crate) fn opening(s: &mut App) {
@@ -176,7 +209,7 @@ pub(crate) fn pick(s: &mut App, key: &str, effort: Option<&str>) -> bool {
     if !draft && current != h {
         return false;
     }
-    let persist = draft && s.persists();
+    let persist = s.persists();
     let state = s.kernel.slots.get_mut(&STATE);
     if draft {
         state.drafts.insert(scope.clone(), h);
@@ -193,7 +226,11 @@ pub(crate) fn pick(s: &mut App, key: &str, effort: Option<&str>) -> bool {
     }
     cfg["model"] = json!(model);
     if persist {
-        crate::storage::set_json(GLOBAL, &draft_key(&scope), &json!({"harness":h.id(),"model":model,"reasoning":cfg["reasoning"]}));
+        let record = json!({"harness":h.id(),"model":model,"reasoning":cfg["reasoning"]});
+        crate::storage::set_json(GLOBAL, LAST_MODEL, &record);
+        if draft {
+            crate::storage::set_json(GLOBAL, &draft_key(&scope), &record);
+        }
     }
     true
 }

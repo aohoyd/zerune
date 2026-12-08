@@ -6,6 +6,7 @@ use crate::inbox_model::InboxStatus;
 use opencode_kit::model::{Project, SessionInfo};
 use opencode_servers::home::same_directory_key;
 use std::cmp::Reverse;
+use std::rc::Rc;
 use std::collections::{HashMap, HashSet};
 
 pub(super) struct Section<'a> {
@@ -26,33 +27,23 @@ pub(super) struct Listing<'a> {
 
 impl<'a> Listing<'a> {
     pub(super) fn read(s: &'a App) -> Self {
-        let (pins, sessions) = sessions(s);
-        let mut groups = HashMap::<Option<String>, Vec<&SessionInfo>>::new();
-        for session in sessions {
-            let dir = s.project_for_session(session).map(|p| same_directory_key(&p.directory));
-            groups.entry(dir).or_default().push(session);
-        }
-        // Keep the representative selected by projects.used() (runtime/server/runtime.tsx)
-        // and inventory order on ties. Different project IDs may name the same checkout.
-        let used: HashSet<_> = s.used_projects().into_iter().map(|p| (&p.id, &p.directory)).collect();
-        let projects = s.projects.iter().filter(|p| used.contains(&(&p.id, &p.directory)));
+        let order = GroupOrder::cached(s);
+        let pins = order.pins.iter().map(|&i| &s.sessions[i]).collect();
         let server = crate::servers::runtime::active(s);
         let selected = match &*s.route {
             Route::Session { id, server: owner } if owner == server => Some(s.root_of(id)),
             _ => None,
         };
         let mut sections = Vec::new();
-        for project in projects.map(Some).chain(std::iter::once(None)) {
-            let mut rows = groups.remove(&project.map(|p| same_directory_key(&p.directory))).unwrap_or_default();
-            if project.is_none() && rows.is_empty() { continue; }
-            rows.sort_by_cached_key(|info| Reverse(s.recent_page.active_ms(info)));
-            let active = rows.first().map(|info| s.recent_page.active_ms(info));
+        for (project, rows) in &order.groups {
+            let project = project.map(|i| &s.projects[i]);
             let key = format!("project-panel-{}-{}", server.as_str(), project.map_or("other", |p| &p.directory));
             let collapsed = s.project_state.customize.collapsed(&key);
             let expanded = s.kernel.slots.try_get(&EXPANDED).is_some_and(|groups| groups.contains(&key));
             let total = rows.len();
             let mut hidden = 0;
-            let visible = rows.into_iter().enumerate().filter_map(|(index, info)| {
+            let visible = rows.iter().enumerate().filter_map(|(index, &i)| {
+                let info = &s.sessions[i];
                 if selected != Some(&info.id) && (collapsed || index >= FIRST) {
                     let (status, _) = s.inbox_status(info);
                     if status == InboxStatus::Ready || (status == InboxStatus::Done && info.outcome.as_deref() == Some("interrupted")) {
@@ -62,15 +53,14 @@ impl<'a> Listing<'a> {
                 }
                 Some(info)
             }).collect();
-            sections.push((Reverse(active), Section { project, key, collapsed, expanded, total, hidden, visible }));
+            sections.push(Section { project, key, collapsed, expanded, total, hidden, visible });
         }
-        sections.sort_by_key(|(active, _)| *active);
         let mut archived: Vec<_> = s.sessions.iter().filter(|i| i.archived.is_some() && i.parent.is_none())
             .chain(s.inbox_archived().iter().filter(|i| s.session(&i.id).is_none())).collect();
         if s.kernel.slots.get(&crate::restore::RESTORE).inbox.archived_expanded {
             archived.sort_by_key(|i| Reverse(i.archived));
         }
-        Self { pins, sections: sections.into_iter().map(|(_, section)| section).collect(), archived }
+        Self { pins, sections, archived }
     }
 
     pub(super) fn uids(&self, s: &App) -> Vec<String> {
@@ -86,27 +76,64 @@ pub(crate) fn visible_uids(s: &App) -> Vec<String> {
     Listing::read(s).uids(s)
 }
 
-fn sessions(s: &App) -> (Vec<&SessionInfo>, Vec<&SessionInfo>) {
-    let here = crate::servers::runtime::active(s);
-    if crate::servers::registry::is_hidden(s, here) {
-        return (Vec::new(), Vec::new());
+struct GroupOrder {
+    pins: Vec<usize>,
+    groups: Vec<(Option<usize>, Vec<usize>)>,
+}
+
+impl GroupOrder {
+    fn cached(s: &App) -> Rc<Self> {
+        // Indices belong to one window and server checkout. Pin preferences and sandbox
+        // membership can change outside the tracked cells read while building the groups.
+        type Key = (u32, u32, opencode_kit::servers::ServerKey, bool, u64, u64);
+        thread_local! {
+            static LAST: std::cell::RefCell<Option<(Key, rune::Reads, Rc<GroupOrder>)>> = const { std::cell::RefCell::new(None) };
+        }
+        let server = crate::servers::runtime::active(s);
+        let hidden = crate::servers::registry::is_hidden(s, server);
+        let key = (rune::Tracked::id(&s.sessions), rune::Tracked::id(&s.projects), server.clone(), hidden,
+            crate::session_menu::preferences::current_generation(), opencode_kit::project::project_sandboxes_version());
+        LAST.with_borrow_mut(|cache| {
+            if let Some((old, reads, order)) = cache.as_ref()
+                && *old == key && !reads.changed() {
+                reads.read();
+                return order.clone();
+            }
+            let (order, reads) = rune::tracked_reads(|| Rc::new(Self::build(s, hidden)));
+            *cache = Some((key, reads, order.clone()));
+            order
+        })
     }
-    let st = &s.project_state.recent;
-    let shown = |i: &&SessionInfo| !crate::session_menu::preferences::hidden(here, &i.id);
-    let pinned: Vec<&SessionInfo> = st
-        .pins
-        .iter()
-        .filter_map(|k| super::super::state::split(k))
-        .filter(|(server, _)| *server == here.as_str())
-        .filter_map(|(_, id)| s.session(id))
-        .filter(|i| i.archived.is_none())
-        .filter(shown)
-        .collect();
-    let recent: Vec<&SessionInfo> = s
-        .sessions
-        .iter()
-        .filter(|i| i.parent.is_none() && i.archived.is_none() && !crate::view::is_automation(&i.title) && !pinned.iter().any(|p| p.id == i.id))
-        .filter(shown)
-        .collect();
-    (pinned, recent)
+
+    fn build(s: &App, hidden: bool) -> Self {
+        let server = crate::servers::runtime::active(s);
+        let shown = |info: &SessionInfo| !hidden && !crate::session_menu::preferences::hidden(server, &info.id);
+        let pins: Vec<_> = s.project_state.recent.pins.iter()
+            .filter_map(|key| super::super::state::split(key))
+            .filter(|(owner, _)| *owner == server.as_str())
+            .filter_map(|(_, id)| s.session_index(id))
+            .filter(|&i| s.sessions[i].archived.is_none() && shown(&s.sessions[i]))
+            .collect();
+        let pinned: HashSet<_> = pins.iter().copied().collect();
+        let mut by_dir = HashMap::<Option<String>, Vec<usize>>::new();
+        for (i, info) in s.sessions.iter().enumerate() {
+            if info.parent.is_some() || info.archived.is_some() || pinned.contains(&i)
+                || crate::view::is_automation(&info.title) || !shown(info) { continue; }
+            let dir = s.project_for_session(info).map(|p| same_directory_key(&p.directory));
+            by_dir.entry(dir).or_default().push(i);
+        }
+        // Keep the representative selected by projects.used() and inventory order on ties.
+        let used: HashSet<_> = s.used_projects().into_iter().map(|p| (&p.id, &p.directory)).collect();
+        let projects = s.projects.iter().enumerate().filter(|(_, p)| used.contains(&(&p.id, &p.directory)));
+        let mut groups = Vec::new();
+        for project in projects.map(Some).chain(std::iter::once(None)) {
+            let dir = project.map(|(_, p)| same_directory_key(&p.directory));
+            let mut rows = by_dir.remove(&dir).unwrap_or_default();
+            if project.is_none() && rows.is_empty() { continue; }
+            rows.sort_by_cached_key(|&i| Reverse(s.recent_page.active_ms(&s.sessions[i])));
+            groups.push((project.map(|(i, _)| i), rows));
+        }
+        groups.sort_by_cached_key(|(_, rows)| Reverse(rows.first().map(|&i| s.recent_page.active_ms(&s.sessions[i]))));
+        Self { pins, groups }
+    }
 }

@@ -9,7 +9,7 @@ fn subagent(s: &mut App) {
     let now = *s.now_ms;
     for event in [
         json!({"type":"user","text":"Review the build configuration."}),
-        json!({"type":"toolCall","id":"review","call":{"kind":"unknown","name":"Agent: Review build profiles","input":{"subagent_type":"explore"}}}),
+        json!({"type":"toolCall","id":"review","call":{"kind":"unknown","name":"Agent: Review build profiles","input":{"subagent_type":"explore","model":"openai/gpt-5","reasoningEffort":"high"}}}),
         json!({"type":"subagent","parentToolUseId":"review","event":{"type":"userMessage","text":"Check the release profile."}}),
         json!({"type":"subagent","parentToolUseId":"review","event":{"type":"textDelta","text":"The release profile enables LTO."}}),
         json!({"type":"subagent","parentToolUseId":"review","event":{"type":"done","status":"completed"}}),

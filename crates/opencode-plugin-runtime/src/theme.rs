@@ -65,6 +65,8 @@ pub fn palette(name: &str, dark: bool) -> Option<Color> {
         "status-warning" => p.warning,
         "status-danger" => p.danger,
         "status-info" => p.info,
+        "badge-success-bg" => opencode_ui::request_badge::background(p.success),
+        "badge-muted-bg" => opencode_ui::request_badge::background(p.muted),
         "status-success-bg" => p.v2.success.bg,
         "status-warning-bg" => p.v2.warning.bg,
         "status-danger-bg" => p.v2.danger.bg,

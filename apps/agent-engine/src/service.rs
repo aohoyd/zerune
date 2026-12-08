@@ -126,6 +126,8 @@ enum Command {
 }
 
 enum Turn {
+    Replacing(Box<(Live, Run)>),
+    ReplacementStopped(String),
     Running,
     Awaiting {
         request: String,
@@ -137,6 +139,8 @@ enum Turn {
 }
 
 enum Event {
+    Replace(Box<(Live, Run)>),
+    Closed,
     Ask(oneshot::Sender<Vec<UserInputAnswer>>, bool),
     Answer(String, Vec<UserInputAnswer>),
     Stop,
@@ -145,6 +149,8 @@ enum Event {
 }
 
 enum Effect {
+    Launch(Box<(Live, Run)>),
+    Interrupted(String),
     None,
     Request(String),
     Answer(oneshot::Sender<Vec<UserInputAnswer>>, Vec<UserInputAnswer>),
@@ -153,6 +159,19 @@ enum Effect {
 
 fn step(state: &mut Turn, event: Event) -> Result<Effect> {
     match event {
+        Event::Replace(next) if matches!(state, Turn::Settled(_)) => {
+            *state = Turn::Replacing(next);
+            Ok(Effect::Interrupt)
+        }
+        Event::Stop if let Turn::Replacing(next) = state => {
+            *state = Turn::ReplacementStopped(next.0.message.clone());
+            Ok(Effect::None)
+        }
+        Event::Closed => Ok(match std::mem::replace(state, Turn::Stopping) {
+            Turn::Replacing(next) => Effect::Launch(next),
+            Turn::ReplacementStopped(message) => Effect::Interrupted(message),
+            _ => Effect::None,
+        }),
         Event::Ask(reply, plan) if matches!(state, Turn::Running) => {
             let request = uuid::Uuid::new_v4().to_string();
             *state = Turn::Awaiting {
@@ -583,38 +602,30 @@ impl Manager {
                         return Ok(json!({"accepted":true}));
                     }
                 }
-                if let Some(prev) = self.live.remove(&session) {
-                    self.store.close_children(Some(&session))?;
-                    prev.cancel.cancel();
-                }
                 let (sender, steering) = mpsc::channel(8);
                 let control = TurnControl::default();
-                let cancel = CancellationToken::new();
-                self.live.insert(
-                    session.clone(),
-                    Live {
-                        generation: message.clone(),
-                        proposal: crate::plan_wire::Capture::new(&id, request.plan),
-                        control: control.clone(),
-                        request: request.clone(),
-                        stop_in_place: harness.stops_turn_in_place(),
-                        steering: sender,
-                        message: message.clone(),
-                        cancel: cancel.clone(),
-                        state: Turn::Running,
-                    },
-                );
-                tokio::spawn(
-                    Run {
-                        control,
-                        steering,
-                        session,
-                        message,
-                        harness,
-                        request,
+                let live = Live {
+                    generation: message.clone(),
+                    proposal: crate::plan_wire::Capture::new(&id, request.plan),
+                    control: control.clone(),
+                    request: request.clone(),
+                    stop_in_place: harness.stops_turn_in_place(),
+                    steering: sender,
+                    message: message.clone(),
+                    cancel: CancellationToken::new(),
+                    state: Turn::Running,
+                };
+                let run = Run { control, steering, session: session.clone(), message, harness, request };
+                if let Some(prev) = self.live.get_mut(&session) {
+                    self.store.close_children(Some(&session))?;
+                    if id == "codex" {
+                        step(&mut prev.state, Event::Replace(Box::new((live, run))))?;
+                        prev.cancel.cancel();
+                        return Ok(json!({"accepted":true}));
                     }
-                    .drive(cancel, self.signals.clone()),
-                );
+                    prev.cancel.cancel();
+                }
+                self.launch(live, run);
                 Ok(json!({"accepted":true}))
             }
             Command::ResumeQueue { session, message } => {
@@ -660,6 +671,12 @@ impl Manager {
         }
     }
 
+    fn launch(&mut self, live: Live, run: Run) {
+        let cancel = live.cancel.clone();
+        self.live.insert(run.session.clone(), live);
+        tokio::spawn(run.drive(cancel, self.signals.clone()));
+    }
+
     fn signal(&mut self, signal: Signal) -> Result<()> {
         let Signal {
             session,
@@ -672,6 +689,23 @@ impl Manager {
         if live.generation != message {
             return Ok(());
         }
+        if matches!(live.state, Turn::Replacing(_) | Turn::ReplacementStopped(_)) {
+            if matches!(update, Update::Closed(_)) {
+                let effect = step(&mut live.state, Event::Closed)?;
+                self.live.remove(&session);
+                match effect {
+                    Effect::Launch(next) => {
+                        let (live, run) = *next;
+                        self.launch(live, run);
+                    }
+                    Effect::Interrupted(message) => {
+                        self.store.append(&session, &message, &json!({"type":"done","status":"interrupted"}), None)?;
+                    }
+                    _ => unreachable!(),
+                }
+            }
+            return Ok(());
+        }
         let message = live.message.clone();
         let (body, native) = match update {
             Update::Event(mut event) => {
@@ -679,6 +713,10 @@ impl Manager {
                     self.store.append(&session, &message, &json!({"type":"planProposed","plan":plan}), None)?;
                 }
                 if matches!(event, AgentEvent::Done { .. }) {
+                    // An idle Codex writer can emit another Done as it shuts down.
+                    if matches!(live.state, Turn::Settled(_)) {
+                        return Ok(());
+                    }
                     step(&mut live.state, Event::Done)?;
                 }
                 driver::project(&event)?
@@ -747,7 +785,8 @@ pub async fn serve(path: &Path) -> Result<()> {
             }
         }
     }
-    for live in manager.live.values() {
+    for live in manager.live.values_mut() {
+        step(&mut live.state, Event::Stop)?;
         live.cancel.cancel();
     }
     while !manager.live.is_empty() {

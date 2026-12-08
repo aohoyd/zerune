@@ -31,6 +31,7 @@ pub mod portal;
 pub mod prompt_history;
 pub mod readability;
 pub mod provider_mark;
+pub mod request_badge;
 pub mod roll;
 pub mod scroller;
 pub mod sheet;

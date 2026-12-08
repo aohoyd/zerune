@@ -2,7 +2,7 @@
 id = "change-request"
 name = "Pull and merge requests"
 version = "1.0.0"
-contract = "1.16"
+contract = "1.20"
 description = "Inspect a GitHub pull request or GitLab merge request and open a review draft."
 
 [[stores]]

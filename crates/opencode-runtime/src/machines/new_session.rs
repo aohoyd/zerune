@@ -144,7 +144,7 @@ pub enum Effect {
     /// Ask the server quietly whether `session` exists (`Request::Lookup`).
     Lookup,
     /// The server has it: read what opening it would.
-    Promote,
+    Promote { draft: Option<String> },
     /// Trailing `Incoming::Created` for an already-promoted start: merge `SessionInfo` quietly.
     AbsorbCreated,
     /// Trailing `Incoming::Created` for a cancelled/timed-out start: interrupt orphaned server run.
@@ -603,8 +603,8 @@ impl Starts {
                 self.create(session, server, draft, held, directory, created, now)
             }
             (Some((server, Start::Creating { directory, draft, created, held, .. })), Event::Created) => {
-                self.note_awaiting_ack(session, server, AwaitingAck::Promoted(Rollback { directory, draft, created, held }));
-                vec![Effect::Promote]
+                self.note_awaiting_ack(session, server, AwaitingAck::Promoted(Rollback { directory, draft: draft.clone(), created, held }));
+                vec![Effect::Promote { draft }]
             }
             (None, Event::TurnStarted) => {
                 if let Some((_, _, slot)) = self.awaiting_ack.iter_mut().find(|(id, _, k)| id == session && matches!(k, AwaitingAck::Promoted(_))) {
@@ -612,9 +612,9 @@ impl Starts {
                 }
                 Vec::new()
             }
-            (Some((_, Start::Creating { .. })), Event::CreateAck) => {
+            (Some((_, Start::Creating { draft, .. })), Event::CreateAck) => {
                 self.awaiting_ack.retain(|(id, _, _)| id != session);
-                vec![Effect::Promote]
+                vec![Effect::Promote { draft }]
             }
             (None, Event::CreateAck) => match self.take_awaiting_ack(session) {
                 Some((_, AwaitingAck::Promoted(_) | AwaitingAck::Confirmed)) => vec![Effect::AbsorbCreated],

@@ -43,7 +43,17 @@ static SELECT_CHEVRON: Icon = Icon {
     body: r#"<path d="M5 6.5L8 9.5L11 6.5" stroke="currentColor" stroke-width="1" stroke-linecap="round" stroke-linejoin="round" fill="none"/>"#,
 };
 
-const ALL: [&Icon; 7] = [&ARROW_LEFT, &ARROW_RIGHT, &UNIFIED, &SPLIT, &EXPAND_LINES, &COLLAPSE_LINES, &SELECT_CHEVRON];
+const ALL: &[&Icon] = &[
+    &opencode_ui::request_badge::OPEN,
+    &opencode_ui::request_badge::DRAFT,
+    &ARROW_LEFT,
+    &ARROW_RIGHT,
+    &UNIFIED,
+    &SPLIT,
+    &EXPAND_LINES,
+    &COLLAPSE_LINES,
+    &SELECT_CHEVRON,
+];
 
 /// The icon named `name`, if it is one of these.
 pub fn named(name: &str) -> Option<&'static Icon> {

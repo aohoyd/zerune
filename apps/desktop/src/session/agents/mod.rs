@@ -157,7 +157,7 @@ fn picker_scope(s: &App) -> Option<(Harness, &str, bool)> {
     }
 }
 
-pub(crate) use options::{forget_draft_pick, mode, model, opening, pick, restore_draft_pick, rows, variants};
+pub(crate) use options::{clear_opencode_seed, opencode_draft_model, forget_draft_pick, mode, model, opening, pick, remember_opencode, restore_draft_pick, seed_draft_pick, rows, variants};
 
 fn command(s: &mut App, cmd: Value) -> Result<(), String> {
     command_with_payload(s, cmd, None)

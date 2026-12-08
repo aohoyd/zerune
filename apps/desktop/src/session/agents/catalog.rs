@@ -148,6 +148,14 @@ fn refresh(id: &'static str, previous: Snapshot) {
 }
 
 pub(super) fn sync(s: &mut App) -> bool {
+    // A resumed external session needs its composer effort menu before the model dialog
+    // has opened (packages/app/src/composer/editor/editor.tsx).
+    if let Some((harness, _, _)) = super::picker_scope(s)
+        && harness != Harness::OpenCode
+        && !CATALOGS.lock().unwrap_or_else(PoisonError::into_inner).contains_key(harness.id())
+    {
+        open(s, harness);
+    }
     let catalogs = CATALOGS.lock().unwrap_or_else(PoisonError::into_inner);
     let mut changed = false;
     for (&id, entry) in catalogs.iter() {

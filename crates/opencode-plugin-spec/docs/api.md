@@ -944,6 +944,8 @@ A `Color` is one of these tokens, or `ui.hex("#RRGGBB")`. The host resolves toke
 | `status-warning` | status | Needs attention. |
 | `status-danger` | status | Failed, blocked or destructive. |
 | `status-info` | status | Neutral information. |
+| `badge-success-bg` | status | A translucent badge background tinted with status-success. Falls back to `surface-2` on older hosts. Since 1.20. |
+| `badge-muted-bg` | status | A translucent badge background tinted with text-muted. Falls back to `surface-2` on older hosts. Since 1.20. |
 | `status-success-bg` | status | A tinted background for success callouts and banners. Falls back to `surface-2` on older hosts. Since 1.5. |
 | `status-warning-bg` | status | A tinted background for warning callouts and banners. Falls back to `surface-2` on older hosts. Since 1.5. |
 | `status-danger-bg` | status | A tinted background for danger callouts and banners. Falls back to `surface-2` on older hosts. Since 1.5. |

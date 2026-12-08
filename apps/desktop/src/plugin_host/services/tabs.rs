@@ -192,6 +192,10 @@ pub(crate) fn apply_open(app: &mut App, server: ServerKey, session_id: Option<St
     }
 
     let id = draft_id.unwrap_or_else(crate::tabs::draft_id);
+    #[cfg(not(target_arch = "wasm32"))]
+    if server.is_sidecar() {
+        crate::session::agents::seed_draft_pick(app, &id);
+    }
     let explicit_dir = directory.filter(|d| !d.is_empty());
     if focus {
         app.close_settings();

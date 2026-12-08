@@ -1,16 +1,8 @@
 //! Branch request badges from Zeron’s ui/ds/badge.luau and ui/assets/icons/ui.
 use super::*;
 
-const OPEN: Icon = Icon {
-    name: "project-pull-request",
-    view: 24.0,
-    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8.5v7M18 15.5V8.25a2 2 0 0 0-2-2h-3.5m2.25-2.25L12.5 6.25l2.25 2.25"/><circle cx="6" cy="6.25" r="2.25"/><circle cx="6" cy="17.75" r="2.25"/><circle cx="18" cy="17.75" r="2.25"/></g>"#,
-};
-const DRAFT: Icon = Icon {
-    name: "project-pull-request-draft",
-    view: 24.0,
-    body: r#"<g fill="none"><path d="M6 7.25v9.5M18 13v3.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="6" cy="5" r="2.25" stroke="currentColor" stroke-width="1.5"/><circle cx="6" cy="19" r="2.25" stroke="currentColor" stroke-width="1.5"/><circle cx="18" cy="19" r="2.25" stroke="currentColor" stroke-width="1.5"/><circle cx="18" cy="5" r="1" fill="currentColor"/><circle cx="18" cy="9" r="1" fill="currentColor"/></g>"#,
-};
+use opencode_ui::request_badge::{DRAFT, OPEN, background};
+
 const MERGED: Icon = Icon {
     name: "project-git-merge",
     view: 24.0,
@@ -30,7 +22,7 @@ pub(super) fn request_badge(s: &App, p: &Pal, info: &SessionInfo) -> Option<El> 
             .kernel
             .slots
             .try_get(&SCENE_REQUESTS)?
-            .get(&info.directory)?
+            .get(info.directory.as_str())?
             .clone(),
         #[cfg(not(target_arch = "wasm32"))]
         crate::Source::Live { server, .. } if server.is_local() => s.kernel.slots
@@ -68,7 +60,7 @@ pub(crate) fn view(p: &Pal, request: crate::session::inbox::branches::change_req
         .gap(2.0)
         .px(4.0)
         .radius(4.0)
-        .fill(ink.alpha(0.12))
+        .fill(background(ink))
         .hover(ink.alpha(0.22))
         .child(icon(glyph, 11.0).color(ink))
         .child(
@@ -76,7 +68,7 @@ pub(crate) fn view(p: &Pal, request: crate::session::inbox::branches::change_req
                 .font(TextStyle::new(11.0, 490.0).lh(15.0))
                 .color(ink),
         )
-        .on_press_tx(move |_: &mut App, tx| {
+        .on_press(move |_: &mut App, tx: &mut rune::Tx| {
             crate::open_in::open_external(tx, &request.url);
         })
 }

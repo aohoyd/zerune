@@ -148,6 +148,7 @@ impl Run {
         };
         let ask = publish.clone();
         let persistent = self.harness.supports_steering();
+        let codex = self.harness.id() == zeron_proto::HarnessId::Codex;
         let controls = RunControls {
             realtime: None,
             execution_lease: None,
@@ -163,7 +164,14 @@ impl Run {
         let result = async {
             let mut stream = self.harness.run(self.request, controls).await?;
             while let Some(event) = stream.next().await {
-                let event = event?;
+                let event = match event {
+                    Err(error) if codex => {
+                        // The producer retains its sender until app-server teardown finishes.
+                        while stream.next().await.is_some() {}
+                        return Err(error.into());
+                    }
+                    event => event?,
+                };
                 let retire = matches!(
                     event,
                     AgentEvent::Done {
@@ -173,6 +181,9 @@ impl Run {
                 ) || (!persistent && matches!(event, AgentEvent::Done { .. }));
                 if !publish(Update::Event(event)) || retire {
                     interrupt.cancel();
+                    if codex {
+                        while stream.next().await.is_some() {}
+                    }
                     return Ok(());
                 }
             }

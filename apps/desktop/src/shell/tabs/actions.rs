@@ -1,6 +1,6 @@
-use opencode_kit::model::SessionInfo;
 mod promotion;
-use opencode_kit::model::Message;
+pub(crate) use promotion::{forget_expired, promote_picks};
+
 use rune::Tx;
 use rustc_hash::FxHashMap;
 use serde_json::Value;
@@ -199,7 +199,7 @@ impl App {
         let hidden_route = match &*self.route {
             Route::Session { server, .. } => excluded(self, server),
             Route::Draft(id) => self.tabs.iter().any(|t| t.is_draft() && t.id == *id && !self.tab_visible(t)),
-            Route::Home | Route::Automations => false,
+            Route::Home | Route::Automations | Route::PullRequests { .. } => false,
         };
         if hidden_route {
             let next = self
@@ -401,7 +401,7 @@ impl App {
 
     /// How wide the docked sidebar is: none for top tabs, or while it's closed.
     pub(crate) fn sidebar_shown_w(&self) -> f32 {
-        if *self.sidebar_open && self.shows_sidebar() { *self.sidebar_w } else { 0.0 }
+        if *self.sidebar_open && self.shows_sidebar() { crate::view::sidebar::effective_w(self) } else { 0.0 }
     }
 
     /// The open draft's folder, where its session will start; off a draft, the folder last picked.
@@ -444,13 +444,18 @@ impl App {
 
     /// Drops empty draft tabs (other than `keep`) and clears their parked/history entries.
     fn prune_empty_drafts(&mut self, keep: Option<&str>) {
-        let stale: Vec<String> = self.tabs.iter()
+        let stale: Vec<_> = self.tabs.iter()
             .filter(|t| t.is_draft() && keep != Some(t.id.as_str()) && !self.draft_has_content(&t.id))
             .map(|t| (t.id.clone(), t.server.scope()))
             .collect();
         if stale.is_empty() { return; }
-        self.tabs.retain(|t| !stale.iter().any(|id| t.is_draft() && t.id == *id));
-        for id in stale { self.dispose_empty_draft_state(id); }
+        self.tabs.retain(|t| !stale.iter().any(|(id, _)| t.is_draft() && t.id == *id));
+        for (id, scope) in stale {
+            crate::plugin_host::services::comments::reviews::forget_draft(scope.as_str(), &id);
+            #[cfg(not(target_arch = "wasm32"))]
+            crate::session::agents::forget_draft_pick(self, &id);
+            self.dispose_empty_draft_state(id);
+        }
     }
 
     pub(crate) fn new_draft_tab(&mut self, tx: &mut Tx) {
@@ -468,7 +473,17 @@ impl App {
         self.clear_header_launch();
         let dir = (*self.default_dir).clone();
         let here = crate::servers::runtime::active(self).clone();
-        let reused = self.uses_drafts_section() && {
+        let create = |app: &mut App| {
+            let id = tabs::draft_id();
+            #[cfg(not(target_arch = "wasm32"))]
+            if here.is_sidecar() {
+                crate::session::agents::seed_draft_pick(app, &id);
+            }
+            app.tabs.push(Tab::draft(id.clone(), dir.clone()));
+            *app.route = Route::Draft(id.clone());
+            id
+        };
+        let reused = self.uses_drafts_section().then(|| {
             let current_empty = match &*self.route {
                 Route::Draft(id) if !self.draft_has_content(id) => {
                     self.tabs.iter().find(|t| t.is_draft() && t.id == *id && t.server == here).map(|t| t.id.clone())
@@ -484,13 +499,9 @@ impl App {
                 }
                 return Some(id);
             }
-            current_empty.is_some()
-        };
-        if !reused {
-            let id = tabs::draft_id();
-            self.tabs.push(Tab::draft(id.clone(), dir.clone()));
-            *self.route = Route::Draft(id);
-        }
+            None
+        }).flatten();
+        if reused.is_none() { create(self); }
         let _ = self.show_draft();
         self.apply_default_destination();
         // Official's `LocationProvider` (`workspaces/location.tsx:63-64`) resolves the draft's
@@ -547,32 +558,6 @@ impl App {
         if changing { crate::shell::memory_reclaim::on_tab_switched(self, None); }
         self.focus_opened_entry(true, keep_tablist_focus, tx);
         tx.settle();
-    }
-
-    /// The draft the open page shows becomes session `id`'s tab, in its place (Desktop's
-    /// `prepareSession`). The draft's id, or None when no draft is open.
-    pub(crate) fn promote_draft(&mut self, id: &str, directory: &str, tx: &mut Tx) -> Option<String> {
-        let Route::Draft(draft) = (*self.route).clone() else { return None };
-        let idx = self.tabs.iter().position(|t| t.id == draft)?;
-        self.tabs[idx] = Tab::session(id, "", directory);
-        crate::view::sidebar::rows::start_at_top(self, tx);
-        self.promote_draft_blobs(&draft, id);
-        self.forget_draft_history(&draft);
-        crate::view::forget_editor_scroll(self, &draft);
-        self.save_tabs();
-        Some(draft)
-    }
-
-    /// A start failed: session `id`'s tab on `server` turns back into draft `draft` in its place
-    /// (the promotion's rollback), or comes back at the end while its page is still showing.
-    pub(crate) fn demote_session(&mut self, server: &opencode_kit::servers::ServerKey, id: &str, draft: &str, directory: &str) {
-        let back = Tab::draft(draft, directory).on(server.clone());
-        match self.tabs.iter_mut().find(|t| !t.is_draft() && t.server == *server && t.id == id) {
-            Some(tab) => *tab = back,
-            None if matches!(&*self.route, Route::Session { server: s, id: r } if s == server && r == id) => self.tabs.push(back),
-            None => return,
-        }
-        self.save_tabs();
     }
 
     fn record_closed_or_dispose_tab(&mut self, tab: Tab, index: usize, group: Option<ClosedGroup>, was_shown: bool) -> Option<(opencode_kit::servers::ServerKey, String)> {
@@ -735,7 +720,7 @@ impl App {
     /// `TabInfo.prompted`). One whose messages never loaded counts when the server has it.
     fn prompted(&self, id: &str) -> bool {
         match self.transcripts.get(id) {
-            Some(t) => t.messages.iter().any(|m| matches!(m, Message::User { .. })),
+            Some(t) => t.has_user_message(),
             None => self.session(id).is_some(),
         }
     }
@@ -769,6 +754,7 @@ impl App {
     /// The Sidebar sorted by Manual is side tabs (`NavSurface::Tabs` in the vertical layout).
     pub(crate) fn nav_surface(&self) -> NavSurface {
         if self.narrow() { return NavSurface::Narrow; }
+        if self.settings.new_navigation.mode == crate::settings::new_navigation::NavMode::Projects { return NavSurface::ProjectPanel; }
         if self.settings.new_navigation.recent_list() { NavSurface::Sessions } else { NavSurface::Tabs }
     }
 
@@ -776,43 +762,10 @@ impl App {
     /// the active sidebar or titlebar layout, read from the same helpers each view renders.
     pub(crate) fn nav_order(&self) -> Vec<String> {
         let order = match self.nav_surface() {
-            NavSurface::Inbox => {
-                let ui = self.kernel.slots.get(&crate::restore::RESTORE).inbox;
-                let drafts = crate::view::inbox::draft_ids(self);
-                self.inbox_order().visible_uids(ui, &drafts)
-            }
-            NavSurface::Customize => crate::view::sidebar::customized::visible_uids(self),
-            NavSurface::Recent => crate::view::sidebar::recent::recent_visible_uids(self),
-            NavSurface::ConsolidatedList => crate::view::sidebar::recent::consolidated_list_visible_uids(self),
-            NavSurface::ConsolidatedSections => {
-                let mut order = crate::tabs::pins::visible_uids(self);
-                if let Some(rest) = crate::tabs::sections::visible_uids(self) {
-                    extend_unique(&mut order, rest);
-                }
-                order
-            }
-            NavSurface::ConsolidatedTabs => {
-                let mut order = crate::tabs::pins::visible_uids(self);
-                // Under Settings › Group tabs, the groups' shown tabs in the groups' order: a
-                // collapsed group's hidden tabs take no key (`tab-strip.tsx:715-719`, `:916-917`).
-                let rest = match crate::tabs::auto_groups::groups(self) {
-                    Some(groups) => crate::tabs::auto_groups::visible_uids(&groups, &self.tabs),
-                    None => self
-                        .tabs
-                        .iter()
-                        .filter(|t| self.tab_in_strip(t) && !crate::tabs::pins::holds(self, t))
-                        .map(Tab::uid)
-                        .collect(),
-                };
-                extend_unique(&mut order, rest);
-                order
-            }
-            NavSurface::TabGroups => crate::tabs::groups::visible_uids(self).unwrap_or_else(plain),
-            NavSurface::Sections => crate::tabs::sections::visible_uids(self).unwrap_or_else(plain),
-            NavSurface::NewNavSessions => crate::shell::navigation::list::visible_uids(self),
-            NavSurface::NewNavTabs => crate::shell::navigation::tabs::visible_uids(self),
             NavSurface::ProjectPanel => crate::view::sidebar::project_panel::visible_uids(self),
-            NavSurface::Narrow | NavSurface::PlainTabs => plain(),
+            NavSurface::Sessions => crate::shell::navigation::list::visible_uids(self),
+            NavSurface::Tabs => crate::shell::navigation::tabs::visible_uids(self),
+            NavSurface::Narrow => crate::shell::narrow::nav_order(self),
         };
         crate::tabs::strip_motion::without_closing(self, order)
     }

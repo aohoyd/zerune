@@ -11,9 +11,10 @@ use opencode_ui::popover::{self as pop, cycle};
 use rune::{El, Ime, KeyEvent, Side, TextEdit, Tx};
 use rune_knobs::Knobs;
 
+use super::order::{collapse_aliases, dedup_aliases, newest_first, same_name};
 use super::hover::ModelHover;
 use super::{ADD_PROJECT_KEY, Effort, Item, Kind, ModelAction, PickerItems, Pickers, Selection, hover, menu};
-use super::model_order::{newest_first, provider_rank};
+
 use crate::composer::ComposerHost;
 use crate::palette::Pal;
 use crate::popover::{self as pop, cycle};
@@ -204,6 +205,8 @@ pub trait PickerHost: Sized + 'static {
     fn picker_scope(&self) -> String;
     /// A new session, which starts with what the toolbar shows.
     fn picker_draft(&self) -> bool { false }
+    /// Model and effort inherited when creating this draft, resolved with the active agent.
+    fn picker_draft_model(&self) -> Option<ModelRef> { None }
     /// What the server last said the open session runs with (either part may be empty).
     fn picker_running(&self) -> Option<Selection>;
     /// Whether the open session has a staged revert (`packages/app/src/composer/submit.ts`
@@ -217,6 +220,13 @@ pub trait PickerHost: Sized + 'static {
     /// The picks kept for `scope` changed: a host that keeps them across a relaunch writes
     /// them (`selection-machine.ts` `persist.write`).
     fn picker_changed(&mut self, _scope: &str) {}
+    /// Called after the shared picker applies an explicit model or effort choice. A host that
+    /// handles the choice in `picker_choose_model` owns its persistence and bypasses this callback.
+    fn picker_model_chosen(&self, _model: &ModelRef) {}
+    /// Whether switching agents is enabled by host settings (even while `Build` is hidden).
+    fn picker_agent_enabled(&self) -> bool {
+        true
+    }
     /// Whether switching agents is enabled by host settings (`general.showCustomAgents`).
     fn picker_agent_enabled(&self) -> bool { true }
     /// Whether the toolbar shows the agent's picker (`packages/app/src/composer/model.ts`
@@ -303,9 +313,9 @@ pub trait PickerHost: Sized + 'static {
     fn durable(&self) -> Selection {
         let pk = self.pickers();
         let info = self.picker_running();
-        let agent = pk.effective_agent(info.as_ref().map_or("", |i| i.agent.as_str()), self.picker_show_agent()).to_owned();
-        if let Some(model) = info.map(|i| i.model).filter(|m| !m.id.is_empty()) {
-            return self.with_inherited(Selection { model, agent, effort: Effort::Chosen });
+        let agent = pk.effective_agent(info.as_ref().map_or("", |i| i.agent.as_str()), self.picker_agent_enabled()).to_owned();
+        if let Some(model) = info.map(|i| i.model).filter(|m| !m.id.is_empty()).or_else(|| self.picker_draft_model()) {
+            return Selection { model, agent, effort: Effort::Chosen };
         }
         let model = pk
             .catalog
@@ -635,6 +645,10 @@ pub trait PickerHost: Sized + 'static {
         if kind == Kind::Model {
             let effort = self.pickers().staged.get(key).cloned();
             if self.picker_choose_model(key, effort.as_deref()) { return true; }
+        }
+        if kind == Kind::Effort && let Some(model) = self.picker_model_override() {
+            let effort = if key == "default" { "" } else { key };
+            if self.picker_choose_model(&model.key(), Some(effort)) { return true; }
         }
         selection::apply(self, kind, key)
     }

@@ -24,10 +24,10 @@ module.exports = (item, selected, press) => {
                 ui.text("−" + compact(item.deletions), { size: 12, mono: true, color: "status-danger" }),
             ]),
         );
-    const ink = draft ? "text-weak" : "status-success";
+    const ink = draft ? "text-muted" : "status-success";
     right.push(
-        ui.row({ gap: 3, align: "center", radius: 4, px: 5, py: 2, fill: draft ? "surface-2" : "status-success-bg" }, [
-            ui.icon("review", { size: 12, color: ink }),
+        ui.row({ gap: 3, align: "center", radius: 4, px: 5, py: 2, fill: draft ? "badge-muted-bg" : "badge-success-bg" }, [
+            ui.icon(draft ? "project-pull-request-draft" : "project-pull-request", { size: 12, color: ink }),
             ui.text(item.number, { size: 11, color: ink }),
         ]),
     );
