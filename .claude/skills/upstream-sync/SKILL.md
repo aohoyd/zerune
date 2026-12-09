@@ -1,6 +1,6 @@
 ---
 name: upstream-sync
-description: Compare or sync the OpenCode Rune fork with anomalyco/opencode-rune, review behavioral collisions, and port upstream changes while preserving fork functionality.
+description: Compare the OpenCode Rune fork with anomalyco/opencode-rune or sync it by rebasing the fork commits onto upstream while preserving fork behavior and linear history.
 ---
 
 # Upstream sync
@@ -21,13 +21,15 @@ Record the current branch, tip, dirty and untracked paths, and `git worktree lis
 
 Preserve the original tip on a named local backup. If relevant edits are uncommitted, include them in a checkpoint with the user's authorization or copy them into the candidate and verify the copy. Create a separate branch and worktree from the input. Preserve existing WIP checkpoints.
 
-Use the requested integration method. For a merge, merge the pinned target into the candidate. For a linear replay, use `git rebase --onto "$target" "$old_base"` on the candidate. Inspect the staged result of each conflict resolution, including reused resolutions. Keep fork policy in its owning module and adapt its calls to the new host. Review workspace and standalone sidecar lockfiles and the shared Rune revision.
+On the candidate branch, run `git rebase --no-rebase-merges --no-update-refs --onto "$target" "$old_base"`. This keeps the replay linear and leaves the original and backup refs in place. Preserve each fork commit’s purpose and order. Inspect every conflict resolution, including reused resolutions, in the context of the commit being replayed. Keep fork behavior in feature-owned files and adapt the smallest necessary host hook. Review both the workspace and sidecar lockfiles and the shared Rune revision.
 
-When replaying a fork that previously merged upstream, merge the pinned target into a separate copy of the original fork tip and resolve it using the agreed behavior. Use this integration as the reference tree. A rebase can omit changes recorded only in merge commits. Compare the replay to the reference with `git diff --no-ext-diff "$reference" "$candidate"`, port missing resolutions into their owning commits, and account for every remaining difference before moving the fork branch.
+If the old fork range contains merges, inspect their resolutions before replay. When converting an existing sync to the same target, use its accepted tree, including subsequent fork work, as the reference. For a newer target, build the reference in a disposable worktree by integrating the pinned tips with the agreed resolutions. Compare the candidate tree with that reference and fold any missing merge-only changes into the owning fork commits. For a history-only conversion, require identical tree IDs.
 
 If the user requests reorganizing the series, save the verified candidate on a second backup before rewriting. Group fork-owned paths by feature and keep shared host edits identifiable. Compare the final tree IDs and run `git diff --no-ext-diff --exit-code "$snapshot" "$candidate"` to verify content, executable modes and symlinks survived reconstruction.
 
 ## Verify the candidate
+
+Verify `git merge-base --is-ancestor "$target" "$candidate"` succeeds and `git rev-list --count --merges "$target..$candidate"` prints zero. Compare the old and new fork series with `git range-diff "$old_base..$fork_tip" "$target..$candidate"`. Account for dropped or combined commits, including changes already present upstream. Inspect the final diff against the target for fork logic still embedded in shared hosts.
 
 Run [the sync check helper](scripts/rebase-exec.sh) from the integrated worktree. It can also be used as a rebase exec on independently buildable commits. Copy it to a temporary directory first if an earlier commit predates this skill.
 
