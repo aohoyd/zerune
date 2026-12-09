@@ -304,7 +304,7 @@ impl App {
 
     /// Current server activity, excluding historical busy times and queued but inactive work.
     pub(crate) fn has_live_family(&self, root: &str) -> bool {
-        self.running.iter().any(|id| self.root_of(id) == root)
+        self.running.iter().any(|id| self.descends(id, root))
     }
 
     /// Whether any direct child session of `session_id` is currently running (`hasRunningChild` in

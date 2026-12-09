@@ -48,9 +48,9 @@ impl Picker {
 
 fn candidates<'a>(s: &'a App, parent: &'a str) -> impl Iterator<Item = &'a SessionInfo> {
     s.sessions.iter().filter(move |info| {
-        info.parent.as_deref() == Some(parent)
-            && info.archived.is_none()
-            && (info.idle.is_some() || info.outcome.is_some())
+        s.activity_parent(&info.id) == Some(parent) && s.visible_child(&info.id)
+            && info.archived().is_none()
+            && (info.idle.is_some() || info.outcome_str().is_some())
     })
 }
 
@@ -59,7 +59,7 @@ fn finished<'a>(s: &'a App, parent: &'a str) -> impl Iterator<Item = &'a Session
         .into_iter()
         .map(|r| r.session)
         .collect();
-    candidates(s, parent).filter(move |c| !active.contains(&c.id))
+    candidates(s, parent).filter(move |c| !active.contains(c.id.as_str()))
 }
 
 pub(crate) fn available(s: &App, parent: &str) -> bool {
@@ -139,7 +139,7 @@ fn rows(s: &App, p: &Pal, parent: &str) -> El {
         } else {
             t!("rune.activity.subagent")
         };
-        let (mark, label, tone) = match child.outcome.as_deref() {
+        let (mark, label, tone) = match child.outcome_str() {
             Some("failed") => (&ic::CIRCLE_X, t!("session.child.status.failed"), p.danger),
             Some("interrupted") => (
                 &ic::CIRCLE_BAN_SIGN,
@@ -180,7 +180,7 @@ fn rows(s: &App, p: &Pal, parent: &str) -> El {
                     .truncate_fade(),
             )
             .child(icon(mark, 14.0).color(tone).help(label))
-            .on_press_tx(move |s: &mut App, tx| {
+            .on_press(move |s: &mut App, tx: &mut rune::Tx| {
                 if !is_current(s, &server, &parent) {
                     return;
                 }
@@ -226,7 +226,7 @@ fn view(s: &App, cx: &mut Cx<App>) -> Vec<El> {
     let Picker::Open { parent, .. } = s.kernel.slots.get(&PICKER) else {
         return vec![];
     };
-    let p = crate::palette::pal(s.dark(cx));
+    let p = &crate::palette::pal(s.dark(cx));
     let card = widgets::dialog_card(p, widgets::DialogKind::List)
         .padding(12.0)
         .label_static(t!("rune.session.finishedWork"))

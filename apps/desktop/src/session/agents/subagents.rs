@@ -16,12 +16,15 @@ enum Child {
     #[default]
     Unbound,
     Spawned,
+    BackgroundLaunch,
     Working(usize),
     Settled(usize),
 }
 
 enum Event {
     Spawn,
+    BackgroundAck,
+    EmptyCompletion,
     Steer,
     Prompt,
     Finish,
@@ -40,7 +43,16 @@ impl Child {
                 return Some(Effect { turn: 1, open: true });
             }
             (_, Event::Spawn) => return None,
-            (Self::Spawned, _) => (1, false),
+            (Self::Spawned, Event::BackgroundAck) => {
+                *self = Self::BackgroundLaunch;
+                return None;
+            }
+            (_, Event::BackgroundAck) => return None,
+            (Self::BackgroundLaunch, Event::EmptyCompletion) => {
+                *self = Self::Working(1);
+                return None;
+            }
+            (Self::Spawned | Self::BackgroundLaunch, _) => (1, false),
             (Self::Unbound, _) => (1, true),
             (Self::Settled(n), Event::Steer | Event::Prompt)
             | (Self::Working(n), Event::Prompt) => (n + 1, true),
@@ -48,7 +60,7 @@ impl Child {
             (Self::Working(n), _) => (*n, false),
         };
         *self = match event {
-            Event::Finish => Self::Settled(turn),
+            Event::Finish | Event::EmptyCompletion => Self::Settled(turn),
             _ => Self::Working(turn),
         };
         Some(Effect { turn, open })
@@ -63,12 +75,13 @@ pub(super) fn finish_children(s: &mut App, parent: &str, done: &Value, now: i64)
     for message in &mut t.messages {
         let Message::Assistant(reply) = message else { continue };
         reply.parts.update_each(|_, part| {
-            let Part::Tool { id, name, payload, status, .. } = part else { return false };
+            let Part::Tool(t) = part else { return false };
+            let (id, name, payload, status) = (&t.id, t.name.as_str(), &mut t.payload, &mut t.status);
             if name != "subagent" { return false; }
             let metadata = payload.metadata();
             if metadata["sessionID"].is_string() {
                 if metadata["status"] == "running" {
-                    calls.push((id.clone(), metadata["sessionID"].as_str().unwrap().to_owned()));
+                    calls.push((id.to_string(), metadata["sessionID"].as_str().unwrap().to_owned()));
                 }
             } else if *status != ToolStatus::Error {
                 // A successful spawn acknowledgement can precede all child activity.
@@ -113,6 +126,8 @@ pub(super) fn apply(s: &mut App, parent: &str, call: &str, child: &str, event: &
         "spawn" => Event::Spawn,
         "steered" => Event::Steer,
         "userMessage" => Event::Prompt,
+        "backgroundAck" => Event::BackgroundAck,
+        "done" if event["status"] == "completed" && event["result"].is_null() && event["error"].is_null() => Event::EmptyCompletion,
         "done" => Event::Finish,
         "sessionStarted" | "textDelta" | "reasoningDelta" | "toolCall" | "toolResult" | "error" => {
             Event::Activity
@@ -125,11 +140,12 @@ pub(super) fn apply(s: &mut App, parent: &str, call: &str, child: &str, event: &
     };
     let Some((parts, index)) = transcript.messages.iter_mut().rev().find_map(|message| {
         let Message::Assistant(reply) = message else { return None };
-        let index = reply.parts.iter().position(|part| matches!(part, Part::Tool { id, name, .. } if id == call && name == "subagent"))?;
+        let index = reply.parts.iter().position(|part| matches!(part, Part::Tool(t) if t.id.as_ref() == call && t.name.as_str() == "subagent"))?;
         Some((&mut reply.parts, index))
     }) else { return };
     let Some((effect, first, spawned, title, role, model)) = parts.update(index, |part| {
-        let Part::Tool { payload, status, .. } = part else { return None };
+        let Part::Tool(t) = part else { return None };
+        let (payload, status) = (&mut t.payload, &mut t.status);
         let input = &payload.input();
         let mut metadata = payload.metadata();
         if metadata["status"] == "completed" && metadata["sessionID"].is_null() {
@@ -140,6 +156,7 @@ pub(super) fn apply(s: &mut App, parent: &str, call: &str, child: &str, event: &
         let first = matches!(lifecycle, Child::Unbound);
         let spawned = matches!(lifecycle, Child::Spawned);
         let Some(effect) = lifecycle.step(transition) else {
+            payload.update_metadata(|m| m["rune.child"] = json!(lifecycle));
             return None;
         };
         if spawned { metadata["rune.child"] = json!(lifecycle); }
@@ -190,27 +207,27 @@ pub(super) fn apply(s: &mut App, parent: &str, call: &str, child: &str, event: &
         if s.session(&child).is_none() {
             let from = s.session(parent).cloned().unwrap_or_default();
             s.sessions.push(SessionInfo {
-                id: child.clone(),
+                id: child.as_str().into(),
                 created: now,
-                parent: Some(parent.into()),
+                parent: opencode_kit::model::intern_parent(&parent),
                 project: from.project,
                 directory: from.directory,
-                title: title.clone(),
-                agent: role,
+                title: title.clone().into(),
+                agent: opencode_kit::model::intern_agent_opt(&role),
                 ..Default::default()
             });
         }
     }
     if (first || model.is_some()) && let Some(info) = s.sessions.iter_mut().find(|info| info.id == child) {
-        info.model = model.unwrap_or_default();
+        info.model = model.map(opencode_kit::model::intern_model);
     }
     let message = format!("child_turn_{}", effect.turn);
     if effect.open {
         if let Some(info) = s.sessions.iter_mut().find(|info| info.id == child) {
-            info.busy = Some(now);
-            info.idle = None;
+            info.busy = opencode_kit::model::OptTimestamp::some(now);
+            info.idle = opencode_kit::model::OptTimestamp::NONE;
             info.updated = now;
-            info.outcome = None;
+            info.set_outcome(None);
         }
         s.running.insert(child.clone());
     }

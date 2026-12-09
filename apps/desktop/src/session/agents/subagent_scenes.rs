@@ -78,7 +78,54 @@ fn quiet_subagent(s: &mut App) {
     crate::subagents::shells::set_open(s, true);
 }
 
+/// A delegated OpenCode chat whose background launch returned before its agents closed.
+fn project_subchat(s: &mut App) {
+    crate::scenes::open_scene(s);
+    crate::scenes::side_tabs(s);
+    s.settings.new_navigation.mode = crate::settings::new_navigation::NavMode::Projects;
+    let parent = sid(s);
+    let from = s.session(&parent).cloned().unwrap_or_default();
+    let chat = "ses_sceneBackgroundChat";
+    super::fixture_journal(chat);
+    s.sessions.push(opencode_kit::model::SessionInfo {
+        id: chat.into(), title: "Review build profiles".into(), parent: opencode_kit::model::intern_parent(&parent),
+        project: from.project, directory: from.directory, ..Default::default()
+    });
+    let child = "ses_sceneBackgroundReview";
+    for event in [
+        json!({"type":"user","text":"Review the build profiles."}),
+        json!({"type":"sessionStarted","harness":"opencode","model":"opencode-go/grok-4.7"}),
+        json!({"type":"toolCall","id":"review","projectedSession":child,"call":{"kind":"unknown","name":"Agent: Review profiles"}}),
+        json!({"type":"toolResult","id":"review","output":"The subagent is working in the background (sessionID: example)."}),
+        json!({"type":"subagent","parentToolUseId":"review","projectedSession":child,"event":{"type":"done","status":"completed","result":null}}),
+        json!({"type":"childrenClosed"}),
+    ] {
+        super::timeline::apply(s, chat, "profiles", &event, *s.now_ms);
+    }
+    *s.route = crate::Route::here(chat.into());
+}
+
+/// The server exposes both a native root and the reviewers launched through ACP.
+fn native_subchat(s: &mut App) {
+    project_subchat(s);
+    let chat = "ses_sceneBackgroundChat";
+    let native = "ses_sceneNativeRoot";
+    let reviewer = "ses_sceneNativeReviewer";
+    for event in [
+        json!({"type":"sessionStarted","harness":"opencode","sessionId":native}),
+        json!({"type":"toolCall","id":"review","projectedSession":"ses_sceneBackgroundReview"}),
+        json!({"type":"toolResult","id":"review","output":format!("The subagent is working in the background (sessionID: {reviewer}).")}),
+    ] { super::native_sessions::observe(s, chat, &event); }
+    let from = s.session(chat).cloned().unwrap();
+    s.sessions.push(opencode_kit::model::SessionInfo { id: native.into(), title: "Native copy".into(),
+        parent: Default::default(), ..from.clone() });
+    s.sessions.push(opencode_kit::model::SessionInfo { id: reviewer.into(), title: "Server reviewer".into(),
+        parent: opencode_kit::model::intern_parent(&native), idle: opencode_kit::model::OptTimestamp::some(*s.now_ms), outcome: opencode_kit::model::SessionOutcome::Succeeded, ..from });
+}
+
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
+    ("project-native-subchat", native_subchat),
+    ("project-background-subchat", project_subchat),
     ("local-agent-quiet-subagent", quiet_subagent),
     ("local-agent-subagent", subagent),
     ("local-agent-subagent-closed-before-activity", closed_before_activity),

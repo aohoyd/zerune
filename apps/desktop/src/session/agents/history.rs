@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 thread_local! {
-    static POSITIONS: RefCell<HashMap<(u32,String),i64>> = RefCell::new(HashMap::new());
+    static POSITIONS: RefCell<HashMap<(u64,String),i64>> = RefCell::new(HashMap::new());
 }
 
 /// Keep startup rows in journal order for each session. Publish the entire
@@ -208,6 +208,7 @@ fn apply(s: &mut App, session: &str, row: &Value) {
     let Some(seq) = row["seq"].as_i64() else {
         return;
     };
+    super::native_sessions::observe(s, session, event);
     // Options belong to this window even when a sibling already updated the shared transcript.
     if event["type"] == "user" {
         s.kernel.slots.get_mut(&STATE).options.insert(session.into(), event["options"].clone());

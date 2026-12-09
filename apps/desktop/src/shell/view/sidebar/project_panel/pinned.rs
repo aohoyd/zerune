@@ -2,9 +2,12 @@
 use super::*;
 use rune_kit::shell::TabItem;
 
+pub(super) const AVATAR_X: f32 = 16.0;
+
 pub(in super::super) struct PinnedLabel {
     title: String,
     location: El,
+    stem: Option<El>,
     request: Option<El>,
     badge: Option<El>,
 }
@@ -15,6 +18,7 @@ pub(in super::super) fn pinned_item<'a>(
     info: &'a SessionInfo,
     fallback_avatar: impl FnOnce() -> El,
     show_shortcut: bool,
+    branch: Option<(bool, usize)>,
 ) -> (TabItem<'a, App>, PinnedLabel) {
     let avatar = match vendor(s, info) {
         Some((provider, label)) if !show_shortcut => opencode_ui::widgets::provider_mark(provider, p.icon_muted).help(label),
@@ -25,7 +29,8 @@ pub(in super::super) fn pinned_item<'a>(
         extra => (None, Some(extra.view(p))),
     };
     let item = TabItem::new(info.id.as_str(), "").avatar(avatar).subtitle("").status(mark);
-    let label = PinnedLabel { request: badge::request_badge(s, p, info), title: crate::tabs::tab_title(&info.title), location: location(s, p, info), badge };
+    let stem = branch.filter(|(open, _)| *open).map(|_| session_row::stem(p, AVATAR_X - 0.5, 35.0));
+    let label = PinnedLabel { stem, request: badge::request_badge(s, p, info), title: crate::tabs::tab_title(&info.title), location: row().center_y().gap(4.0).child(location(s, p, info)).children(branch.map(|(open, count)| session_row::disclosure(s, p, info, open, count))), badge };
     (item, label)
 }
 
@@ -37,6 +42,6 @@ impl PinnedLabel {
             .child(el().grow(1.0).shrink().min_w(0.0).children(title))
             .children(self.request)
             .children(self.badge.map(|badge| corner_indicator(badge, has_archive)));
-        slot.label(self.title).child(heading).child(row().pin(Some(30.0), Some(24.0), Some(8.0), None).child(self.location))
+        slot.label(self.title).children(self.stem).child(heading).child(row().pin(Some(30.0), Some(24.0), Some(8.0), None).child(self.location))
     }
 }

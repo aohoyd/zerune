@@ -443,7 +443,7 @@ pub(crate) fn running_subagents_rc(host: &dyn SubagentsHost, id: &str) -> Rc<[Ru
     below.extend(jobs::running(host).flat_map(|j| ancestors(host, j.owner()).take(32)));
     below.sort_unstable();
     below.dedup();
-    below.retain(|r| *r != id && descends(host, r, id));
+    below.retain(|r| *r != id && host.visible_child(r) && descends(host, r, id));
     if below.is_empty() {
         let empty = empty_running();
         if let Some(key) = cache_key {

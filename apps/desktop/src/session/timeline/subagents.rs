@@ -387,6 +387,17 @@ impl SubagentsHost for App {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    fn activity_parent<'a>(&'a self, session: &str) -> Option<&'a str> {
+        let parent = self.session(session)?.parent.as_deref()?;
+        Some(crate::session::agents::native_sessions::ids(self).and_then(|ids| ids.journal(parent)).unwrap_or(parent))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn visible_child(&self, session: &str) -> bool {
+        !crate::session::agents::native_sessions::ids(self).is_some_and(|ids| ids.shadow(self, session))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     fn server_child(&self, session: &str) -> bool {
         !crate::session::agents::owns_or_fixture(self, session)
     }

@@ -18,12 +18,12 @@ pub fn active_children(host: &dyn SubagentsHost, parent: &str) -> Vec<Running> {
     let mut live: HashMap<_, _> = running_subagents(host, parent).into_iter()
         .map(|row| (row.session.clone(), row)).collect();
     let mut rows = Vec::new();
-    for child in host.sessions().iter().filter(|i| i.parent.as_deref() == Some(parent) && i.archived.is_none()) {
+    for child in host.sessions().iter().filter(|i| host.activity_parent(&i.id) == Some(parent) && host.visible_child(&i.id) && i.archived().is_none()) {
         let waiting = host.needs_input(&child.id);
-        let row = match live.remove(&child.id) {
+        let row = match live.remove(child.id.as_str()) {
             Some(row) => row,
             None if waiting => Running {
-                session: child.id.clone(), label: child.title.clone(), agent: child.agent.clone(),
+                session: child.id.to_string(), label: child.title.to_string(), agent: child.agent.to_string(),
                 started: host.run_started(&child.id, None),
             },
             None => continue,

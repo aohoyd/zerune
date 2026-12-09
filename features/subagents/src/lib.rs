@@ -84,6 +84,11 @@ pub trait SubagentsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback 
 
     /// Metadata for session `id`, if loaded.
     fn session_info(&self, id: &str) -> Option<&SessionInfo>;
+    fn activity_parent<'a>(&'a self, session: &str) -> Option<&'a str> {
+        self.session_info(session)?.parent.as_deref()
+    }
+    fn visible_child(&self, _session: &str) -> bool { true }
+
     /// All loaded session metadata (used by [`child_of`] to resolve unnamed subagent calls).
     fn sessions(&self) -> &[SessionInfo];
     /// Transcript for session `id`, if loaded (untracked read preferred to avoid unrelated rebuilds).
@@ -251,7 +256,7 @@ pub trait SubagentsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback 
 
 /// `id` and its loaded parents, up to 32 steps.
 pub fn ancestors<'a>(host: &'a dyn SubagentsHost, id: &'a str) -> impl Iterator<Item = &'a str> {
-    std::iter::successors(Some(id), move |cur| host.session_info(cur)?.parent.as_deref()).take(33)
+    std::iter::successors(Some(id), move |cur| host.activity_parent(cur)).take(33)
 }
 
 /// Whether `id` is `ancestor` or a session below it.

@@ -13,7 +13,8 @@ use session_view::popover::ViewportWindow;
 use session_view::style::UI;
 use session_view::virtual_key::{with_prefixed_key, with_u64_key};
 
-use crate::{PANEL_PAD, PANEL_RADIUS, PANEL_W, ROW_RADIUS, Running, Shell, SubagentModel, SubagentsHost, activity, cache, jobs, marks, open_child, panel_clock, panel_row, shells, shells_view};
+use rune::icon;
+use crate::{child_icon, PANEL_PAD, PANEL_RADIUS, PANEL_W, ROW_RADIUS, Running, Shell, SubagentModel, SubagentsHost, activity, jobs, marks, open_child, panel_clock, panel_row, shells, shells_view};
 
 const PANEL_MIN_W: f32 = 240.0;
 /// Desktop's `max-height: min(270px, …)`.
@@ -194,7 +195,7 @@ fn cached_span_w(items: &[Running], media: &[jobs::Media]) -> f32 {
 }
 
 fn prepare_panel_layout(host: &dyn SubagentsHost, id: &str) -> Option<PanelLayout> {
-    let items = cache::running_subagents_rc(host, id);
+    let items: Rc<[Running]> = crate::active_children(host, id).into();
     let scripts = jobs::scripts(host, id);
     let media = jobs::media(host, id);
     let shell_items: Vec<Shell> = shells::running_for(host, id).into_iter().cloned().collect();
@@ -205,7 +206,7 @@ fn prepare_panel_layout(host: &dyn SubagentsHost, id: &str) -> Option<PanelLayou
     // A list with scripts or shells opens as wide as the detail panel, so drilling in doesn't
     // jump; skip measuring labels and commands whose natural width would be discarded.
     let width = if scripts.is_empty() && shell_items.is_empty() {
-        let span = cached_span_w(&items, &media);
+        let span = cached_span_w(&items, &media) + if items.iter().any(|it| host.needs_input(&it.session)) { rune::text::measure(opencode_i18n::t!("rune.activity.input"), &[], UI, None).0 + 6.0 } else { 0.0 };
         // Panel inset 4 + hairline 0.5, row inset 4, then the mark, the task and the shared
         // trailing column, 6 after the mark and 2 (`6 + END_GAP_EXTRA`) before the column.
         let natural = 2.0 * (PANEL_PAD + 0.5 + 4.0) + 16.0 + 6.0 + span + 6.0 + shells_view::END_GAP_EXTRA + shells_view::panel_end_w(time_w);
@@ -231,22 +232,48 @@ fn build_subagent_row<H: SubagentsHost + 'static>(host: &H, p: &Pal, id: &str, i
     let (visible, hover, stop_key) = (child.clone(), child.clone(), child.clone());
     let (name, model) = (subagent_name(it), host.subagent_model(&it.session));
     let ms = (it.started > 0).then(|| clock - it.started);
-    let end_el = shells_view::end(host, p, &it.session, activity::Kind::Subagent, ms, time_w);
-    let lead = marks::subagent_lead(p, model.as_ref().and_then(|m| m.provider_icon), marks::subagent_dot(host, p, &it.session));
-    build_subagent_row_shell(p, it, name, model.as_ref(), lead, end_el)
+        let server_child = host.server_child(&it.session);
+        let end_el = if server_child {
+            shells_view::end(host, p, &it.session, activity::Kind::Subagent, ms, time_w)
+        } else {
+            row().key("end").w(shells_view::panel_end_w(time_w)).justify_end().center_y()
+                .children(ms.map(|ms| crate::run_time(&format!("time-{child}"), ms, crate::ELAPSED, p.muted)))
+        };
+        let row = build_subagent_row_shell(host, p, it, name, model.as_ref(), end_el)
         .on_visible(move |s: &mut H, on, tx: &mut Tx| prefetch_on_visible(s, &visible, on, tx))
         .on_pointer_move_local(move |s: &mut H, ev: PointerEvent, tx: &mut Tx| prefetch_on_pointer_move(s, &hover, ev, tx))
         .on_press(move |s: &mut H, tx: &mut Tx| open_child_instant(s, &parent, &child, &title, &agent, tx))
-        .on_key(move |s: &mut H, ev: &KeyEvent, tx: &mut Tx| shells_view::stop_on_delete(s, &stop_key, activity::Kind::Subagent, ev, tx))
+    ;
+    if server_child { row.on_key(move |s: &mut H, ev: &KeyEvent, tx: &mut Tx| shells_view::stop_on_delete(s, &stop_key, activity::Kind::Subagent, ev, tx)) } else { row }
 }
 
-fn build_subagent_row_shell(p: &Pal, it: &Running, name: String, model: Option<&SubagentModel>, leading: El, end_el: El) -> El {
-    let label = if name.is_empty() { it.label.clone() } else { format!("{name} {}", it.label) };
-    let mut r = with_prefixed_key("sub-", &it.session, |k| row().key(k))
-        .role("menuitem").label(label).w_full().h(panel_row()).px(4.0).gap(6.0).center_y().radius(ROW_RADIUS)
-        .focus_default(p).hover(p.row_active).hover_group_focus().child(leading)
+fn build_subagent_row_shell(host: &dyn SubagentsHost, p: &Pal, it: &Running, name: String, model: Option<&SubagentModel>, end_el: El) -> El {
+    let chat = host.editable_child(&it.session);
+    let kind = if chat { opencode_i18n::t!("rune.activity.chat") } else { opencode_i18n::t!("rune.activity.subagent") };
+    let waiting = host.needs_input(&it.session);
+    let mut r = row()
+        .key(format!("sub-{}", it.session))
+        .role("menuitem")
+        .label(format!("{} · {kind}{}", it.label, if waiting { format!(" · {}", opencode_i18n::t!("rune.activity.input")) } else { String::new() }))
+        .w_full()
+        .h(panel_row())
+        .px(4.0)
+        .gap(6.0)
+        .center_y()
+        .radius(ROW_RADIUS)
+        .focus_default(p)
+        .hover(p.row_active)
+        .hover_group_focus()
+        .child(if host.server_child(&it.session) {
+            marks::subagent_lead(p, model.and_then(|m| m.provider_icon), marks::subagent_dot(host, p, &it.session))
+        } else {
+            icon(child_icon(chat), 16.0).color(p.icon_muted)
+        })
+        // A `general` row's task sits right after the leading glyph; a named agent's compact badge
+        // comes before its task.
         .children((!name.is_empty()).then(|| session_view::popover::badge(p, &name).key("agent")))
         .child(text(it.label.clone()).key("label").dir(rune::Direction::Auto).font(UI).color(p.muted).truncate_fade_width(shells_view::TITLE_FADE_EM).grow(1.0).shrink().min_w(0.0))
+        .children(waiting.then(|| text(opencode_i18n::t!("rune.activity.input")).font(UI).color(p.muted)))
         .child(end_el);
     if let Some(m) = model {
         let mut tip = match &m.variant {

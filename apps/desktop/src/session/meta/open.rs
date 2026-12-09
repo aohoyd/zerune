@@ -345,17 +345,15 @@ impl App {
             &crate::tabs::session_uid(crate::servers::runtime::active(self), self.root_of(id)),
         );
         let left_settings = self.settings_open();
+        #[cfg(not(target_arch = "wasm32"))]
+        let resolved = crate::session::agents::native_sessions::open_target(self, id);
+        #[cfg(not(target_arch = "wasm32"))]
+        let id = resolved.as_deref().unwrap_or(id);
         self.close_settings();
         #[cfg(not(target_arch = "wasm32"))]
         if crate::session::agents::open_session(self, id, tx) { return; }
-        if self.can_reveal_outside()
-            && let Some(dir) = self.session(id).map(|s| s.directory.clone())
-        {
-            // Lazily pin ONLY this routed session's workspace root once process-wide before its
-            // messages render or any tool runs (zero boot syscalls for inactive listed projects).
-            let _ = self.pinned_local_root(&dir);
-        }
-        if !self.transcripts.contains_key(id) {
+        let defer_page = mode == OpenMode::RapidRepeat && self.live();
+        if !defer_page && !self.transcripts.contains_key(id) {
             if self.pages.has_loaded(id) {
                 let active_srv = crate::servers::runtime::active(self).clone();
                 crate::restore::clear_boot_preview(self, &active_srv, id);

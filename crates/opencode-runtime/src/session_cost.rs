@@ -366,6 +366,7 @@ pub fn session_info_eq(a: &SessionInfo, b: &SessionInfo) -> bool {
         outcome,
         cold,
         browser,
+        has_legacy_rules,
     } = a;
     let _ = (outcome, cold);
     *id == b.id
@@ -386,4 +387,6 @@ pub fn session_info_eq(a: &SessionInfo, b: &SessionInfo) -> bool {
         && a.fork_source() == b.fork_source()
         && a.archived() == b.archived()
         && *browser == b.browser
+        && *has_legacy_rules == b.has_legacy_rules
+        && a.cold.as_ref().and_then(|c| c.rare.as_ref()).map(|r| r.context_usage) == b.cold.as_ref().and_then(|c| c.rare.as_ref()).map(|r| r.context_usage)
 }

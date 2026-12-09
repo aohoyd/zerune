@@ -180,6 +180,8 @@ impl App {
     /// Lists every direct subagent session of `id`, so its family's cost counts them.
     pub(crate) fn list_children(&self, id: &str) {
         if let Source::Live { requests: Some(r), .. } = &*self.source {
+            #[cfg(not(target_arch = "wasm32"))]
+            let id = crate::session::agents::native_sessions::ids(self).and_then(|ids| ids.native(id)).unwrap_or(id);
             r.send(Request::Children(id.to_owned())).ok();
         }
     }

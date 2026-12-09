@@ -59,16 +59,44 @@ pub(crate) fn panel(s: &App, p: &Pal, session: &str) -> Option<El> {
                     .truncate_fade()
                     .color(p.muted),
             );
-        if index == 0 && prompt.parked {
+        // Match the per-prompt actions in packages/app/src/session/composer/queue-panel.tsx.
+        let action = |op: &'static str, label: &'static str| {
             let (session, message) = (session.to_owned(), prompt.message.clone());
-            let label = opencode_i18n::t!("session.queue.send");
-            item = item.child(row().key("resume-queue").role("button").label(label)
-                .px(8.0).h(24.0).center_y().radius(4.0).hover(p.hover).press(p.pressed)
+            row()
+                .key(op)
+                .role("button")
+                .label(label)
+                .px(8.0)
+                .h(24.0)
+                .center_y()
+                .radius(4.0)
+                .hover(p.hover)
+                .press(p.pressed)
                 .on_press(move |s: &mut App| {
-                    let cmd = json!({"op":"resumeQueue","id":"resumeQueue","session":session,"message":message});
-                    if let Err(error) = super::command(s, cmd) { crate::status_toast::fail(s, "Send failed", error); }
-                }).child(text(label).font(UI_MED).color(p.faint)));
+                    let cmd = json!({"op":op,"id":op,"session":session,"message":message});
+                    if let Err(error) = super::command(s, cmd) {
+                        crate::status_toast::fail(s, label, error);
+                    }
+                })
+                .child(text(label).font(UI_MED).color(p.faint))
+        };
+        if prompt.parked {
+            if index == 0 {
+                item = item.child(action(
+                    "resumeQueue",
+                    opencode_i18n::t!("session.queue.send"),
+                ));
+            }
+        } else {
+            item = item.child(action(
+                "steerQueued",
+                opencode_i18n::t!("session.queue.steer"),
+            ));
         }
+        item = item.child(action(
+            "removeQueued",
+            opencode_i18n::t!("session.queue.remove"),
+        ));
         list = list.child(item);
     }
     if prompts.len() > 4 {

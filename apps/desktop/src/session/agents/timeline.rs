@@ -37,8 +37,8 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
         }
         if let Some(info) = s.sessions.iter_mut().find(|i| i.id == id) {
             info.updated = now;
-            info.busy = Some(now);
-            info.outcome = None;
+            info.busy = opencode_kit::model::OptTimestamp::some(now);
+            info.set_outcome(None);
         }
         s.running.insert(id.into());
         return;
@@ -63,18 +63,35 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
         return;
     };
     if matches!(kind, "textDelta" | "toolCall" | "done")
-        && matches!(a.parts.last(), Some(Part::Reasoning { completed: None, .. }))
+        && matches!(a.parts.last(), Some(Part::Reasoning { completed, .. }) if completed.is_none())
     {
-        a.parts.update_last(|part| { if let Part::Reasoning { completed, .. } = part { *completed = Some(now); } });
+        a.parts.update_last(|part| { if let Part::Reasoning { completed, .. } = part { *completed = opencode_kit::model::OptTimestamp::some(now); } });
     }
     match kind {
         "sessionStarted" => {
-            a.agent = event["harness"].as_str().map(str::to_owned);
-            a.model = Some(ModelRef {
-                id: event["model"].as_str().unwrap_or_default().into(),
-                provider: a.agent.clone().unwrap_or_default(),
-                ..Default::default()
-            });
+            a.agent = event["harness"].as_str().map(opencode_kit::model::intern_agent);
+            let raw = event["model"].as_str().unwrap_or_default();
+            if event["harness"] == "opencode"
+                && let Some((provider, model)) = raw.split_once('/')
+            {
+                // packages/app/src/composer/selection.ts uses the session's provider and model.
+                let model = ModelRef {
+                    provider: provider.into(),
+                    id: model.into(),
+                    variant: s.kernel.slots.get(&super::STATE).options.get(id)
+                        .and_then(|options| options["reasoning"].as_str()).unwrap_or_default().into(),
+                };
+                if let Some(info) = s.sessions.iter_mut().find(|info| info.id == id) {
+                    info.model = opencode_kit::model::intern_model_opt(model.clone());
+                }
+                a.model = opencode_kit::model::intern_model_opt(model);
+            } else {
+                a.model = opencode_kit::model::intern_model_opt(ModelRef {
+                    id: raw.into(),
+                    provider: event["harness"].as_str().unwrap_or_default().into(),
+                    ..Default::default()
+                });
+            }
         }
         "textDelta" => {
             if !matches!(a.parts.last(), Some(Part::Text { .. })) {
@@ -91,7 +108,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 a.parts.push(Part::Reasoning {
                     text: String::new(),
                     started: now,
-                    completed: None,
+                    completed: opencode_kit::model::OptTimestamp::NONE,
                 });
             }
             a.parts.update_last(|part| {
@@ -142,24 +159,33 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 }
                 "subagent"
             } else { name };
-            if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool {id: existing, ..} if existing == call_id)) {
+            if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool(t) if t.id.as_ref() == call_id)) {
                 a.parts.update(index, |part| {
-                    if let Part::Tool {payload, name: previous_name, ..} = part { *payload = opencode_kit::model::ToolPayload::new(name, input, payload.metadata()); *previous_name = name.into(); }
+                    if let Part::Tool(t) = part { t.payload = opencode_kit::model::ToolPayload::new(name, input, t.payload.metadata()); t.name = name.into(); }
                 });
             } else {
-                a.parts.push(Part::Tool {
-                    id: call_id.into(), name: name.into(), status: ToolStatus::Running,
-                    title: String::new(), payload: opencode_kit::model::ToolPayload::new(name, input, Value::Null), files: vec![],
-                });
+                a.parts.push(Part::tool(call_id, name, ToolStatus::Running, vec![], opencode_kit::model::ToolPayload::new(name, input, Value::Null)));
             }
             if name == "subagent" && let Some(child) = event["projectedSession"].as_str() {
                 super::subagents::apply(s, id, call_id, child, &serde_json::json!({"type":"spawn"}), now);
             }
         }
         "toolResult" => {
+            // OpenCode ACP reports completion of the launch immediately after its
+            // background acknowledgement. The projected agent is still working.
+            if event["output"].as_str().is_some_and(|text| text.starts_with("The subagent is working in the background (sessionID:"))
+                && let Some(call) = event["id"].as_str()
+                && let Some(child) = a.parts.iter().find_map(|part| match part {
+                    Part::Tool(t) if t.id.as_ref() == call && t.name.as_str() == "subagent" => t.payload.metadata()["sessionID"].as_str().map(str::to_owned),
+                    _ => None,
+                })
+            {
+                super::subagents::apply(s, id, call, &child, &serde_json::json!({"type":"backgroundAck"}), now);
+                return;
+            }
             if event["isError"] == true && let Some(call) = event["id"].as_str()
                 && let Some(child) = a.parts.iter().find_map(|part| match part {
-                    Part::Tool { id, name, payload, .. } if id == call && name == "subagent" => payload.metadata()["sessionID"].as_str().map(str::to_owned),
+                    Part::Tool(t) if t.id.as_ref() == call && t.name.as_str() == "subagent" => t.payload.metadata()["sessionID"].as_str().map(str::to_owned),
                     _ => None,
                 })
             {
@@ -169,9 +195,10 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 super::subagents::apply(s, id, call, &child, &serde_json::json!({"type":"done","status":"errored","error":reason}), now);
                 return;
             }
-            if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool {id, ..} if Some(id.as_str()) == event["id"].as_str())) {
+            if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool(t) if Some(t.id.as_ref()) == event["id"].as_str())) {
                 a.parts.update(index, |part| {
-                    let Part::Tool {status, payload, name, ..} = part else { return };
+                    let Part::Tool(t) = part else { return };
+                    let (status, payload, name) = (&mut t.status, &mut t.payload, t.name.as_str());
                     // Once the child has spoken, its own events own the spawn's outcome.
                     let metadata = payload.metadata();
                     if name == "subagent" && (metadata["sessionID"].is_string() || metadata["status"] == "completed") { return; }
@@ -231,11 +258,11 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
         "inputResolved" => {
             clear_input(s, id);
         }
-        "error" => a.error = event["message"].as_str().map(str::to_owned),
+        "error" => a.set_error(event["message"].as_str().map(str::to_owned)),
         "done" => {
-            a.completed = Some(now);
+            a.completed = opencode_kit::model::OptTimestamp::some(now);
             if let Some(error) = event["error"].as_str() {
-                a.error = Some(error.into());
+                a.set_error(Some(error.into()));
             }
             if !a.parts.iter().any(|p| matches!(p, Part::Text { .. }))
                 && let Some(result) = event["result"].as_str()
@@ -247,13 +274,13 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
             if !ends_current_turn { return; }
             if let Some(info) = s.sessions.iter_mut().find(|info| info.id == id) {
                 info.updated = now;
-                info.idle = Some(now);
-                info.outcome = Some(match event["status"].as_str() {
+                info.idle = opencode_kit::model::OptTimestamp::some(now);
+                info.set_outcome(Some(match event["status"].as_str() {
                     Some("interrupted") => "interrupted",
                     Some("errored") => "failed",
-                    _ if a.error.is_some() => "failed",
+                    _ if a.error().is_some() => "failed",
                     _ => "succeeded",
-                }.into());
+                }));
             }
             s.running.remove(id);
             clear_input(s, id);

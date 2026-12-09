@@ -1,6 +1,8 @@
 {
   "rune.session.finishedWork": "Завершённая работа",
   "rune.session.noFinishedWork": "Нет завершённой работы",
+  "rune.activity.showSubchats": "Показать дочерние чаты ({{count}})",
+  "rune.activity.hideSubchats": "Скрыть дочерние чаты ({{count}})",
   "rune.activity.chat": "Дочерний чат",
   "rune.activity.subagent": "Субагент",
   "rune.activity.running": "{{count}} в работе",

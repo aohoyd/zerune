@@ -20,6 +20,9 @@ pub(crate) fn read_history(app: &mut App, session: &str) -> bool {
     if !owns(app, session) {
         return false;
     }
+    if let Some(native) = super::native_sessions::ids(app).and_then(|ids| ids.native(session)) {
+        app.list_children(native);
+    }
     history::open(app, super::subagents::journal(session).as_deref().unwrap_or(session));
     true
 }

@@ -1,4 +1,6 @@
 mod discovery;
+mod queue;
+use queue::Delivery;
 use std::collections::HashMap;
 
 use std::path::{Path, PathBuf};
@@ -116,6 +118,8 @@ enum Command {
         plan: Option<bool>,
         access: Option<zeron_proto::AccessMode>,
     },
+    RemoveQueued { session: String, message: String },
+    SteerQueued { session: String, message: String },
     ResumeQueue { session: String, message: String },
     Stop {
         session: String,
@@ -301,6 +305,10 @@ impl Manager {
     }
 
     fn command(&mut self, command: Command) -> Result<Value> {
+        self.deliver(command, Delivery::Normal)
+    }
+
+    fn deliver(&mut self, command: Command, delivery: Delivery) -> Result<Value> {
         match command {
             Command::DecidePlan { session, proposal, feedback } => {
                 let opts = self.store.plan_options(&session, &proposal)?;
@@ -425,7 +433,8 @@ impl Manager {
                         || self
                             .live
                             .get(&session)
-                            .is_none_or(|live| matches!(live.state, Turn::Settled(_))),
+                            .is_none_or(|live| matches!(live.state, Turn::Settled(_))
+                            || (delivery == Delivery::Steer && matches!(live.state, Turn::Running))),
                     "session has an active turn"
                 );
                 self.store.append(
@@ -547,6 +556,8 @@ impl Manager {
                 {
                     mcp.args.push("--plan".into());
                 }
+                // Reserve delivery before recording the user message. A rejected steer stays queued.
+                let permit = self.reserve_steer(&session, reuse)?;
                 self.store.queue_event(&session, QueueEvent::Begin)?;
                 self.store.append(
                     &session,
@@ -564,7 +575,11 @@ impl Manager {
                         attachments: request.attachments.clone(),
                         config: reconfigure.then(|| Box::new(request.clone())),
                     };
-                    if live.steering.try_send(steer).is_ok() {
+                    let delivered = match permit {
+                        Some(permit) => { permit.send(steer); true }
+                        None => live.steering.try_send(steer).is_ok(),
+                    };
+                    if delivered {
                         live.request = request;
                         live.message = message;
                         live.proposal = crate::plan_wire::Capture::new(&id, live.request.plan);
@@ -599,6 +614,11 @@ impl Manager {
                 self.launch(live, run);
                 Ok(json!({"accepted":true}))
             }
+            Command::RemoveQueued { session, message } => {
+                self.store.dequeue_prompt(&session, &message)?;
+                Ok(Value::Null)
+            }
+            Command::SteerQueued { session, message } => self.steer_queued(&session, &message),
             Command::ResumeQueue { session, message } => {
                 self.store.queue_event(&session, QueueEvent::Resume(&message))?;
                 Ok(Value::Null)

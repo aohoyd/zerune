@@ -23,6 +23,7 @@ pub(crate) use routing::{lookup_link, offer, open_session, read_history, owns_pa
 mod options;
 mod timeline;
 mod ownership;
+pub(crate) mod native_sessions;
 pub(crate) mod references;
 pub(crate) mod subagents;
 mod subagent_scenes;
@@ -296,6 +297,15 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
     let mut request = json!({"op":"send","queueIfBusy":true,"id":{"submit":scope,"message":message,"session":session},
         "session":session,"message":message,"text":draft.entry.text,"model":options["model"],"reasoning":options["reasoning"],
         "access":crate::pickers::access::selected(s),"plan":mode(s) == Some("plan")});
+    if let Some((Harness::OpenCode, _, false)) = picker_scope(s)
+        && let Some(pick) = s.composer_ext.pickers.selections.get(&scope)
+    {
+        let model = s.composer_ext.pickers.resolve_selection(pick.clone()).model;
+        if !model.provider.is_empty() && !model.id.is_empty() {
+            request["model"] = json!(format!("{}/{}", model.provider, model.id));
+            request["reasoning"] = json!(Some(model.variant).filter(|variant| !variant.is_empty()));
+        }
+    }
     match only.map_or_else(|| invocations::encoded(s), |_| Ok(None)) {
         Ok(Some(encoded)) => request["encoded"] = json!(encoded),
         Ok(None) => {}
@@ -465,9 +475,9 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
     if event["type"]=="deleted" {
         use crate::session_menu::SessionMenuHost;
         let mut gone = vec![id.to_owned()];
-        gone.extend(s.sessions.iter().filter(|info| subagents::projected(&info.id) && info.parent.as_deref() == Some(id)).map(|info| info.id.clone()));
+        gone.extend(s.sessions.iter().filter(|info| subagents::projected(&info.id) && info.parent.as_deref() == Some(id)).map(|info| info.id.to_string()));
         s.hide_archived(&gone);
-        s.sessions.retain(|info| !gone.contains(&info.id));
+        s.sessions.retain(|info| !gone.iter().any(|id| id == info.id.as_str()));
         for removed in &gone {
             s.transcripts.remove(removed);
             s.running.remove(removed);
@@ -491,7 +501,7 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
     } else if event["type"]=="archiveChanged" {
         if event["archived"]==true {
             if let Some(info)=s.sessions.iter_mut().find(|info|info.id==id){
-                info.archived=Some(at);let filed=info.clone();s.inbox_file(filed);
+                info.archived=opencode_kit::model::OptTimestamp::some(at);let filed=info.clone();s.inbox_file(filed);
             }
         } else {s.unarchive_session_locally(id);}
     } else if event["type"] == "created" {
@@ -500,8 +510,8 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
             id: id.into(),
             directory: event["cwd"].as_str().unwrap_or_default().into(),
             title: event["harness"].as_str().unwrap_or_default().into(),
-            agent: event["harness"].as_str().unwrap_or_default().into(),
-            parent: event["parent"].as_str().map(str::to_owned),
+            agent: opencode_kit::model::intern_agent_opt(event["harness"].as_str().unwrap_or_default()),
+            parent: event["parent"].as_str().map(Box::from),
             created: at,
             updated: at,
             ..Default::default()
@@ -515,7 +525,7 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
         }
         info.project = s
             .project_for_session(&info)
-            .map(|p| p.id.clone())
+            .map(|p| opencode_kit::model::intern_project(&p.id))
             .unwrap_or_default();
         // packages/app/src/session/model.ts resolves the project from
         // the session directory when project metadata arrives later.
