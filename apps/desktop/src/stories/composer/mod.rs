@@ -3,6 +3,7 @@ pub(crate) mod auto_accept;
 pub(crate) mod capsule;
 pub(crate) mod commands;
 pub(crate) mod composer_grow;
+mod delegated_work;
 pub(crate) mod dock_fade;
 pub(crate) mod location;
 pub(crate) mod mention;

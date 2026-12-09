@@ -207,10 +207,7 @@ impl PickerHost for App {
     fn picker_mode_label(&self) -> String { access::label(self) }
     fn picker_mode_rows(&self) -> Option<Vec<Item>> { Some(access::rows(self)) }
     fn picker_mode_checked(&self, key: &str) -> bool {
-        if let Some(agent) = key.strip_prefix("agent/") { return agent == self.selection().agent; }
-        if let Some(mode) = key.strip_prefix("access/") { return access::selected(self).is_some_and(|m| m.id() == mode); }
-        let agent = self.selection().agent;
-        session_view::pickers::plan::checked(key, &agent)
+        access::checked(self, key)
     }
     fn picker_item_enabled(&self, kind: Kind, key: &str) -> bool { kind != Kind::Agent || access::enabled(self, key) }
     fn picker_mode_choose(&mut self, key: &str) -> bool { access::choose(self, key) }

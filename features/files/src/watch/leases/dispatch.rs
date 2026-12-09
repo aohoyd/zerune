@@ -82,12 +82,12 @@ fn advance(key: &Address, server: &Server, event: Event, notice: Option<Weak<Reg
 pub(super) fn send(server: &Server, key: Address, event: Event, notice: Option<Weak<Registration>>) {
     let Some(mut request) = advance(&key, server, event, notice) else { return };
     let worker_key = key.clone();
-    if rune::task::spawn("file-watch", move || {
+    if opencode_kit::async_task::spawn_async("file-watch", async move {
         let key = worker_key;
         let url = format!("/api/experimental/fs/watch?location%5Bdirectory%5D={}", percent_encode(&key.directory));
         loop {
             let method = match &request.1 { Method::Post(_) => "POST", Method::Delete => "DELETE" };
-            if request.0.write(method, &url, Some(json!({ "path": key.path }))).is_ok()
+            if request.0.write(method, &url, Some(json!({ "path": key.path }))).await.is_ok()
                 && let Method::Post(notices) = request.1
             {
                 for notice in notices.into_iter().filter_map(|n| n.upgrade()) { notice.confirm(); }

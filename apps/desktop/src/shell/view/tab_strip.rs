@@ -19,6 +19,8 @@ use rune_kit::shell::{
 };
 pub(crate) use slot::TabBreaks;
 
+mod checkout;
+pub(crate) use checkout::{checkout_help, checkout_row};
 mod ext_archive;
 pub(crate) use ext_archive::archive_button;
 
@@ -565,15 +567,6 @@ fn strip(
         Some(ver) => rune::memo(key, ver, build),
         None => build(),
     }
-}
-
-/// A draft tab's 16×16 leading face (`DraftTabItem` in `tab-nav.tsx`, #63089): the pencil icon at
-/// rest, snapping immediately to the `1..=9` shortcut keycap while Mod is held.
-pub(crate) fn draft_avatar(p: &Pal, active: bool, shortcut: usize, show_hints: bool) -> El {
-    if show_hints {
-        return crate::icons::shortcut_badge(p, shortcut);
-    }
-    icon(&DRAFT_PENCIL, 16.0).key("tab-icon-face").color(if active { p.icon } else { p.icon_muted })
 }
 
 /// What a tab's menu and rename act on: its session (or draft) on its own server, whichever one

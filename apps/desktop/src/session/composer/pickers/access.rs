@@ -4,7 +4,7 @@ use crate::App;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::Route;
 use opencode_kernel::Slot;
-use opencode_kit::access::{Access, has_legacy_rules};
+use opencode_kit::access::Access;
 use serde_json::Value;
 use session_view::pickers::Item;
 use session_view::pickers::{PickerHost, plan};
@@ -233,10 +233,17 @@ pub(crate) fn managed(s: &App, id: &str) -> bool {
     for _ in 0..32 {
         let Some(id) = at else { break };
         let Some(info) = s.session(id) else { break };
-        if has_legacy_rules(&info.permissions) {
+        if info.has_legacy_rules {
             return true;
         }
         at = info.parent.as_deref();
     }
     false
+}
+
+pub(super) fn checked(s: &App, key: &str) -> bool {
+    if let Some(agent) = key.strip_prefix("agent/") { return agent == s.selection().agent; }
+    if let Some(mode) = key.strip_prefix("access/") { return selected(s).is_some_and(|m| m.id() == mode); }
+    let agent = s.selection().agent;
+    plan::checked(key, &agent)
 }

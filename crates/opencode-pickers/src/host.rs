@@ -1,6 +1,8 @@
 //! What a host tells the pickers, and what they do with it: the selection, the lists, picking,
 //! and the keys.
 
+mod local_model;
+
 mod keys;
 mod models;
 mod selection;
@@ -11,7 +13,6 @@ use opencode_ui::popover::{self as pop, cycle};
 use rune::{El, Ime, KeyEvent, Side, TextEdit, Tx};
 use rune_knobs::Knobs;
 
-use super::order::{collapse_aliases, dedup_aliases, newest_first, same_name};
 use super::hover::ModelHover;
 use super::{ADD_PROJECT_KEY, Effort, Item, Kind, ModelAction, PickerItems, Pickers, Selection, hover, menu};
 
@@ -223,10 +224,6 @@ pub trait PickerHost: Sized + 'static {
     /// Called after the shared picker applies an explicit model or effort choice. A host that
     /// handles the choice in `picker_choose_model` owns its persistence and bypasses this callback.
     fn picker_model_chosen(&self, _model: &ModelRef) {}
-    /// Whether switching agents is enabled by host settings (even while `Build` is hidden).
-    fn picker_agent_enabled(&self) -> bool {
-        true
-    }
     /// Whether switching agents is enabled by host settings (`general.showCustomAgents`).
     fn picker_agent_enabled(&self) -> bool { true }
     /// Whether the toolbar shows the agent's picker (`packages/app/src/composer/model.ts`
@@ -234,7 +231,7 @@ pub trait PickerHost: Sized + 'static {
     /// switching is enabled and selectable agents are present (including `Build`), on a subagent
     /// page, or while the agent menu is already open.
     fn picker_show_agent(&self) -> bool {
-        self.picker_subagent().is_some()
+        self.picker_local_mode().is_some() || self.picker_subagent().is_some()
             || (self.picker_agent_enabled() && (!self.pickers().catalog.agents.is_empty() || self.pickers().open() == Some(Kind::Agent)))
     }
     /// Whether `kind` opens as a bottom-sheet drawer instead of a desktop dialog or popover.
@@ -257,7 +254,7 @@ pub trait PickerHost: Sized + 'static {
 
     fn picker_extra_variants(&self, _key: &str) -> Option<Vec<String>> { None }
     fn picker_variants(&self, key: &str) -> Option<std::borrow::Cow<'_, [String]>> {
-        self.pickers().catalog.models.iter().find(|m| m.key == key)
+        self.pickers().catalog.models.iter().find(|m| m.key.as_ref() == key)
             .map(|m| std::borrow::Cow::Borrowed(m.variants.as_slice()))
             .or_else(|| self.picker_extra_variants(key).map(std::borrow::Cow::Owned))
     }
@@ -330,13 +327,11 @@ pub trait PickerHost: Sized + 'static {
     }
 
     fn selection(&self) -> Selection {
-        let mut selected = match self.pickers().selections.get(&self.picker_scope()) {
+        let selected = match self.pickers().selections.get(&self.picker_scope()) {
             Some(pick) => self.with_inherited(pick.clone()),
             None => self.durable(),
         };
-        if let Some(mode) = self.picker_local_mode() { selected.agent = mode.into(); }
-        if let Some(model) = self.picker_model_override() { selected.model = model; }
-        selected
+        local_model::selection(self, selected)
     }
 
     /// `pick` with the effort its model inherits now, when it chose none: the saved effort
@@ -411,6 +406,10 @@ pub trait PickerHost: Sized + 'static {
         let selection = self.selection();
         let pk = self.pickers();
         match kind {
+            Kind::Model if self.picker_draft() || self.picker_local_mode().is_some() => {
+                let rows = models::model_items(pk, &selection.model.key(), self.picker_uses_drawer(Kind::Model));
+                PickerItems::from_vec(self.picker_model_rows(rows))
+            }
             Kind::Model => {
                 let in_drawer = self.picker_uses_drawer(Kind::Model);
                 pk.cached_model_items(
@@ -421,17 +420,13 @@ pub trait PickerHost: Sized + 'static {
                 )
             }
             Kind::Agent => PickerItems::from_vec(
-                pk.catalog.agents.iter().map(|a| Item::new(a.clone(), capitalize(a))).collect(),
+                self.picker_mode_rows().unwrap_or_else(|| pk.catalog.agents.iter().map(|a| Item::new(a.clone(), capitalize(a))).collect()),
             ),
             Kind::Effort => {
-                let variants = pk.catalog.models.find_first_ref(&selection.model.provider, &selection.model.id);
-                if self.picker_uses_presets() {
-                    let levels = variants.into_iter().flat_map(|m| m.effort_levels());
-                    return PickerItems::from_vec(levels.map(|v| Item::new(v.to_owned(), effort_label(v))).collect());
-                }
+                let variants = self.picker_variants(&selection.model.key());
                 PickerItems::from_vec(
                     std::iter::once(Item::new("default", opencode_i18n::t!("common.default")))
-                        .chain(variants.into_iter().flat_map(|m| &m.variants).map(|v| Item::new(v.clone(), effort_label(v))))
+                        .chain(variants.as_deref().into_iter().flatten().map(|v| Item::new(v.clone(), effort_label(v))))
                         .collect(),
                 )
             }
@@ -458,7 +453,7 @@ pub trait PickerHost: Sized + 'static {
         let pk = self.pickers();
         self.picker_variants(key).filter(|v| !v.is_empty())?;
         let s = self.selection();
-        let current = s.model.id == m.id() && s.model.provider == m.provider();
+        let current = s.model.key() == key;
         let effort = pk.staged.get(key).cloned()
             .or_else(|| current.then(|| s.model.variant.clone()))
             // Any other model's is the one it would inherit (`select-dialog.tsx` `variant`).
@@ -496,7 +491,7 @@ pub trait PickerHost: Sized + 'static {
     /// "Default" for no choice) for any model that has variants.
     fn has_effort(&self) -> bool {
         let m = self.selection().model;
-        self.pickers().catalog.models.find_first_ref(&m.provider, &m.id).is_some_and(|x| !x.variants.is_empty())
+        self.picker_variants(&m.key()).is_some_and(|v| !v.is_empty())
     }
 
     fn has_speeds(&self) -> bool { !self.pickers().speeds_for(&self.selection().model.key()).is_empty() }
@@ -642,14 +637,7 @@ pub trait PickerHost: Sized + 'static {
     }
 
     fn apply_selection_for(&mut self, kind: Kind, key: &str) -> bool {
-        if kind == Kind::Model {
-            let effort = self.pickers().staged.get(key).cloned();
-            if self.picker_choose_model(key, effort.as_deref()) { return true; }
-        }
-        if kind == Kind::Effort && let Some(model) = self.picker_model_override() {
-            let effort = if key == "default" { "" } else { key };
-            if self.picker_choose_model(&model.key(), Some(effort)) { return true; }
-        }
+        if local_model::choose(self, kind, key) { return true; }
         selection::apply(self, kind, key)
     }
 

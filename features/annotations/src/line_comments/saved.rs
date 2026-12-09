@@ -7,6 +7,11 @@
 use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
+mod review_receipts;
+pub use review_receipts::accepted;
+use review_receipts::Accepted;
+
+
 use std::sync::{Arc, Mutex};
 
 use opencode_kit::json::lenient::{
@@ -98,29 +103,6 @@ impl Default for Phase {
     }
 }
 
-struct Accepted {
-    server: String,
-    session: String,
-    id: String,
-    body: String,
-}
-
-fn mark_sent(store: &mut super::review::Store, server: &str, session: &str, id: &str, body: &str) {
-    if store.get(id).is_some_and(|c| c.snapshot.review.server == server && c.snapshot.review.session == session && c.body.trim() == body.trim()) {
-        store.step(id, super::review::Event::Send);
-    }
-}
-
-pub fn accepted(comments: &mut super::LineComments, server: &str, session: &str, id: &str, body: &str) {
-    if let Phase::Loading { receipts, .. } = &mut comments.saved.phase
-        && comments.reviews.get(id).is_none()
-    {
-        receipts.push(Accepted { server: server.into(), session: session.into(), id: id.into(), body: body.into() });
-        return;
-    }
-    mark_sent(&mut comments.reviews, server, session, id, body);
-}
-
 pub fn loaded(comments: &super::LineComments) -> bool {
     matches!(comments.saved.phase, Phase::Read)
 }
@@ -162,29 +144,20 @@ impl Saved {
                 a.saturating_add(srv.as_str().len()).saturating_add(sid.capacity()).saturating_add(id.capacity())
             }));
         let phase_b = match &self.phase {
-            Phase::Reading(slot) => slot.try_lock().ok().and_then(|g| {
-                g.as_ref().map(|loaded| {
-                    let scoped_b = loaded
-                        .scoped
-                        .capacity()
-                        .saturating_mul(size_of::<(ServerKey, String, Vec<LineComment>)>())
-                        .saturating_add(loaded.scoped.iter().fold(0usize, |a, (srv, sid, list)| {
-                            a.saturating_add(srv.as_str().len())
-                                .saturating_add(sid.capacity())
-                                .saturating_add(list.capacity().saturating_mul(size_of::<LineComment>()))
-                        }));
-                    let leg_b = loaded
-                        .legacy
-                        .capacity()
-                        .saturating_mul(size_of::<(String, Vec<LineComment>)>())
-                        .saturating_add(loaded.legacy.iter().fold(0usize, |a, (sid, list)| {
+            Phase::Loading { read: Read::Reading(slot), .. } => slot.try_lock().ok().and_then(|g| {
+                g.as_ref().map(|rows| {
+                    rows.capacity()
+                        .saturating_mul(std::mem::size_of::<StoredRow>())
+                        .saturating_add(rows.iter().fold(0usize, |a, row| match row {
+                            StoredRow::Review(_) => a.saturating_add(std::mem::size_of::<super::review::Comment>()),
+                            StoredRow::FileDrafts(sid, list) =>
                             a.saturating_add(sid.capacity())
                                 .saturating_add(list.capacity().saturating_mul(size_of::<LineComment>()))
                         }));
                     scoped_b.saturating_add(leg_b)
                 })
             }).unwrap_or(0),
-            Phase::Unread | Phase::Read => 0,
+            Phase::Loading { read: Read::Unread, .. } | Phase::Read => 0,
         };
         dirty_b.saturating_add(legacy_b).saturating_add(forgotten_b).saturating_add(cleared_b).saturating_add(deleted_b).saturating_add(phase_b)
     }
@@ -766,9 +739,7 @@ fn poll_with(host: &mut dyn LineCommentsHost, core: ops::Core) -> bool {
                 }
             }
             if let Phase::Loading { receipts, .. } = std::mem::replace(&mut lc.saved.phase, Phase::Read) {
-                for receipt in receipts {
-                    mark_sent(&mut lc.reviews, &receipt.server, &receipt.session, &receipt.id, &receipt.body);
-                }
+                review_receipts::replay(&mut lc.reviews, receipts);
             }
             landed = true;
         }
@@ -824,22 +795,5 @@ fn poll_with(host: &mut dyn LineCommentsHost, core: ops::Core) -> bool {
             }
         }
     }
-    if loaded(host.line_comments()) {
-        let revision = host.line_comments().saved.review_revision;
-        let changes = if host.line_comments().reviews.pending.is_empty() { Vec::new() } else {
-            host.line_comments_mut().reviews.take_changes()
-        };
-        if let Some(update) = host.sync_review_comments(revision, changes) {
-            let lc = host.line_comments_mut();
-            let revision = match update {
-                super::review::sync::Update::Current(revision) => revision,
-                super::review::sync::Update::Reload { revision, rows } => {
-                    landed |= lc.reviews.adopt(rows);
-                    revision
-                }
-            };
-            lc.saved.review_revision = Some(revision);
-        }
-    }
-    landed
+    landed | review_receipts::sync(host)
 }
