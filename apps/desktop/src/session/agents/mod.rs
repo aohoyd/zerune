@@ -80,7 +80,6 @@ struct State {
     link: Link,
     references: references::Preparation,
     saved_reviews: saved_review::SavedReviews,
-    findings: review_findings::Delivery,
     proposals: plan::Proposals,
     usage_session: Option<(String, &'static str)>,
     invocations: invocations::Catalog,
@@ -339,7 +338,7 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
 
 fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     if !local(s) {
-        return false;
+        return review_findings::poll(s, tx);
     }
     let catalog_changed = catalog::sync(s) | capabilities::poll(s) | usage::poll(s, tx);
     match s.kernel.slots.get(&STATE).link.poll(now) {
@@ -371,7 +370,6 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             continue;
         }
         if queue::receive(s, &update) { continue; }
-        if review_findings::receive(s, &update) { continue; }
         if saved_review::receive(s, &update, tx) || plan::receive(s, &update, tx) { continue; }
         if invocations::received(s, &update, tx) { continue; }
         if let Some(id) = update["id"]["rename"].as_str() {
