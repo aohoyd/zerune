@@ -46,29 +46,39 @@ impl Delivery {
     }
 }
 
-pub(super) fn receive(app: &mut App, update: &Value) -> bool {
-    let Some(rows) = update["reviewFindings"].as_array() else {
-        return false;
-    };
-    app.kernel.slots.get_mut(&super::STATE).findings.step(Event::Snapshot(rows));
+pub(super) fn receive(inbox: &std::sync::Mutex<Delivery>, update: &Value) -> bool {
+    let Some(rows) = update["reviewFindings"].as_array() else { return false };
+    inbox.lock().unwrap_or_else(std::sync::PoisonError::into_inner).step(Event::Snapshot(rows));
     true
 }
 
 pub(super) fn poll(app: &mut App, tx: &mut Tx) -> bool {
-    if matches!(app.kernel.slots.get(&super::STATE).findings, Delivery::Idle)
-        || !crate::line_comments::saved::loaded(app.kernel.slots.get(&LINE_COMMENTS))
-    {
-        return false;
-    }
-    let rows = app.kernel.slots.get_mut(&super::STATE).findings.step(Event::StorageReady);
+    let super::Link::Online(link) = &app.kernel.slots.get(&super::STATE).link else { return false };
+    let rows = {
+        let Ok(mut inbox) = link.findings.try_lock() else { return false };
+        if matches!(*inbox, Delivery::Idle) || !crate::line_comments::saved::loaded(app.kernel.slots.get(&LINE_COMMENTS)) {
+            return false;
+        }
+        inbox.step(Event::StorageReady)
+    };
+    if rows.is_empty() { return false; }
+    // A harness keeps running when the user switches to a different server tab. Only the
+    // sidecar owns its session and review reference. Other journal events retain their order.
+    crate::servers::runtime::with_server_no_snap(app, &opencode_kit::servers::ServerKey::sidecar(), |app| {
+        deliver(app, rows, tx)
+    }).unwrap_or(false)
+}
+
+fn deliver(app: &mut App, rows: Vec<Value>, tx: &mut Tx) -> bool {
     let received = !rows.is_empty();
     for row in rows {
         let (Some(sid), Some(id)) = (row["session"].as_str(), row["id"].as_str()) else {
             continue;
         };
         let store = &app.kernel.slots.get(&LINE_COMMENTS).reviews;
-        if !reviews::has_binding(app, sid)
-            && app.active_session_id() != Some(sid)
+        let local = row["args"]["review"].as_str().is_some_and(|r| r.starts_with(reviews::local::PREFIX));
+        if !(local && reviews::local::owner(app, sid).is_some())
+            && !reviews::has_binding(app, sid) && app.active_session_id() != Some(sid)
         {
             continue;
         }

@@ -717,6 +717,12 @@ pub static COMMENTS_SERVICE: ServiceSpec = ServiceSpec {
     halves: &[Half::Window],
     fields: &[],
     methods: &[
+        MethodSpec { name: "ReviewLocalContext", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }], ret: "{ repository: string, reference: string }?" },
+        MethodSpec { name: "ReviewLocalSelection", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }, ParamSpec { name: "file", ty: "string", optional: false }], ret: "{ kind: string, path: string, side: string, startLine: number, endLine: number, excerpt: string? }?" },
+        MethodSpec { name: "ReviewLocalVersion", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }], ret: "number" },
+        MethodSpec { name: "ReviewPromotions", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }, ParamSpec { name: "messageId", ty: "string", optional: false }], ret: "{ [string]: string }" },
+        MethodSpec { name: "ReviewPromoteAsync", yields: true, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }, ParamSpec { name: "reference", ty: "string", optional: false }, ParamSpec { name: "messageId", ty: "string", optional: false }, ParamSpec { name: "offset", ty: "integer", optional: false }, ParamSpec { name: "body", ty: "string", optional: false }, ParamSpec { name: "placement", ty: "ReviewPlacementInput", optional: false }], ret: "string" },
+        MethodSpec { name: "ReviewLocalList", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }, ParamSpec { name: "id", ty: "string", optional: true }], ret: "{ LocalReviewCommentRecord }" },
         MethodSpec { name: "ReviewContext", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }], ret: "ReviewContextInfo?" },
         MethodSpec { name: "ReviewSelect", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }, ParamSpec { name: "review", ty: "ReviewSnapshotSpec", optional: true }], ret: "()" },
         MethodSpec { name: "ReviewList", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }, ParamSpec { name: "url", ty: "string", optional: false }], ret: "{ ReviewCommentRecord }" },

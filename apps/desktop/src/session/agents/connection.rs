@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 pub struct Connection {
     pub(super) commands: Arc<Sender<(Value, Option<super::attachments::Payload>)>>,
     pub events: Receiver<Value>,
+    pub(super) findings: Arc<std::sync::Mutex<super::review_findings::Delivery>>,
     errors: Sender<Value>,
     wake: Option<rune::Waker>,
     data: PathBuf,
@@ -182,7 +183,8 @@ fn connect(mut cmd: Command, data: PathBuf, wake: Option<rune::Waker>) -> Result
         .ok_or("Agent engine output unavailable")?;
     let (commands, rx) = channel::<(Value, Option<super::attachments::Payload>)>();
     let (tx, events) = channel::<Value>();
-    let client = Connection { commands: Arc::new(commands), events, errors: tx.clone(), wake: wake.clone(), data: data.clone(), checkout_revision: None };
+    let findings = Arc::new(std::sync::Mutex::new(super::review_findings::Delivery::default()));
+    let client = Connection { findings: findings.clone(), commands: Arc::new(commands), events, errors: tx.clone(), wake: wake.clone(), data: data.clone(), checkout_revision: None };
     let errors = tx.clone();
     let writer_wake = wake.clone();
     std::thread::spawn(move || {
@@ -205,7 +207,7 @@ fn connect(mut cmd: Command, data: PathBuf, wake: Option<rune::Waker>) -> Result
     std::thread::spawn(move || {
         for line in BufReader::new(output).lines().map_while(Result::ok) {
             if let Ok(value) = serde_json::from_str(&line) {
-                if tx.send(value).is_err() {
+                if !super::review_findings::receive(&findings, &value) && tx.send(value).is_err() {
                     break;
                 }
                 if let Some(wake) = &wake {

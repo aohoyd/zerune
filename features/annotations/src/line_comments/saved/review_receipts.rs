@@ -9,7 +9,7 @@ pub(super) struct Accepted {
 }
 
 fn mark_sent(store: &mut review::Store, server: &str, session: &str, id: &str, body: &str) {
-    if store.get(id).is_some_and(|c| c.snapshot.review.server == server && c.snapshot.review.session == session && c.body.trim() == body.trim()) {
+    if store.get(id).is_some_and(|c| c.snapshot.belongs_to(server, session) && c.body.trim() == body.trim()) {
         store.step(id, review::Event::Send);
     }
 }

@@ -1,4 +1,4 @@
-//! Comments owned by a pinned PR or MR. File drafts have a separate lifecycle and storage key.
+//! Durable review comments for hosted snapshots and local session reviews.
 
 pub mod context;
 
@@ -15,10 +15,38 @@ pub struct ReviewKey {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub struct Snapshot {
-    pub review: ReviewKey,
-    pub base: String,
-    pub head: String,
+pub struct LocalOwner {
+    pub server: String,
+    pub session: String,
+    pub repository: String,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Snapshot {
+    Hosted { review: ReviewKey, base: String, head: String },
+    Local { local: LocalOwner },
+}
+
+impl Snapshot {
+    pub fn belongs_to(&self, server: &str, session: &str) -> bool {
+        match self {
+            Self::Hosted { review, .. } => review.server == server && review.session == session,
+            Self::Local { local } => local.server == server && local.session == session,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Resolution {
+    #[default]
+    Open,
+    Resolved,
+}
+
+impl Resolution {
+    fn is_open(&self) -> bool { *self == Self::Open }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -51,6 +79,14 @@ pub enum Side {
 )]
 pub enum Placement {
     General,
+    File { path: String },
+    Line {
+        path: String,
+        side: Side,
+        start_line: u32,
+        end_line: u32,
+        excerpt: String,
+    },
     Inline {
         old_path: String,
         new_path: String,
@@ -102,6 +138,8 @@ pub struct Comment {
     pub body: String,
     pub visibility: Visibility,
     pub publication: Publication,
+    #[serde(default, skip_serializing_if = "Resolution::is_open")]
+    pub resolution: Resolution,
     pub created_at: i64,
 }
 
@@ -118,6 +156,10 @@ impl Store {
         self.change(id, sync::Edit::Insert(Box::new(comment)));
     }
 
+    pub fn ids_starting_with<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a str> {
+        self.comments.range(prefix.to_owned()..).map(|(id, _)| id.as_str()).take_while(move |id| id.starts_with(prefix))
+    }
+
     pub fn get(&self, id: &str) -> Option<&Comment> {
         self.comments.get(id)
     }
@@ -126,10 +168,27 @@ impl Store {
         let mut comments: Vec<_> = self
             .comments
             .values()
-            .filter(|c| &c.snapshot.review == review)
+            .filter(|c| matches!(&c.snapshot, Snapshot::Hosted { review: owner, .. } if owner == review))
             .collect();
         comments.sort_by_key(|c| (c.created_at, &c.id));
         comments
+    }
+
+    pub fn local(&self, owner: &LocalOwner, id: Option<&str>) -> Vec<&Comment> {
+        if let Some(id) = id {
+            return self.get(id).filter(|c| matches!(&c.snapshot, Snapshot::Local { local } if local == owner))
+                .into_iter().collect();
+        }
+        let mut comments: Vec<_> = self.comments.values()
+            .filter(|c| c.resolution == Resolution::Open)
+            .filter(|c| matches!(&c.snapshot, Snapshot::Local { local } if local == owner))
+            .collect();
+        comments.sort_by_key(|c| (c.created_at, &c.id));
+        comments
+    }
+
+    pub fn resolve(&mut self, id: &str) -> bool {
+        self.change(id.to_owned(), sync::Edit::Resolve)
     }
 
     pub fn edit(&mut self, id: &str, body: String) -> bool {

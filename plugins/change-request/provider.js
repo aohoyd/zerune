@@ -51,7 +51,7 @@ async function metadata(process, cwd, repo, selector, branchLookup, currentBranc
               "pr",
               "view",
               "--json",
-              "url,title,author,headRepository,headRepositoryOwner,headRefName,headRefOid,baseRefName,baseRefOid",
+              "url,title,state,author,headRepository,headRepositoryOwner,headRefName,headRefOid,baseRefName,baseRefOid",
           ]
         : ["mr", "view", "--output", "json"];
     if (gh && branchLookup) {
@@ -69,6 +69,7 @@ async function metadata(process, cwd, repo, selector, branchLookup, currentBranc
     return {
         url,
         title: r.title,
+        open: gh ? r.state === "OPEN" : r.state === "opened",
         author: gh ? r.author?.login : r.author?.username,
         source: gh
             ? (r.headRepositoryOwner?.login || "?") + "/" + (r.headRepository?.name || "?")

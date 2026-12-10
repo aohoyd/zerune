@@ -26,7 +26,7 @@ impl Context {
     }
 
     pub fn snapshot(&self, server: String, session: String) -> Snapshot {
-        Snapshot {
+        Snapshot::Hosted {
             review: ReviewKey {
                 server,
                 session,

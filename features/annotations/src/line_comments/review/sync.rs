@@ -11,6 +11,7 @@ pub(super) enum Edit {
     Unpin,
     Sent(String),
     Remove,
+    Resolve,
     Publish(publication::Event),
 }
 
@@ -34,6 +35,8 @@ impl Edit {
         match (self, row.as_mut()) {
             (Self::Insert(comment), None) => *row = Some(*comment),
             (Self::Body(body), Some(c)) if c.body != body => c.body = body,
+            (Self::Resolve, Some(c)) if matches!(c.snapshot, super::Snapshot::Local { .. })
+                && c.resolution == super::Resolution::Open => c.resolution = super::Resolution::Resolved,
             (Self::Remove, Some(_)) => *row = None,
             (Self::Publish(event), Some(c)) => {
                 let Some(next) = c.publication.next(event) else {

@@ -58,9 +58,15 @@ The desktop app also supports [local Codex and Claude Code sessions](apps/agent-
 
 In **Settings → Appearance → Theme**, **Cendre**, **Cendre Medium**, and **Cendre Soft** each keep their dark palette in both appearance modes.
 
+### Review branch and working-copy changes
+
+Open the session’s **Review** panel and select **Branch changes** to compare the current checkout with its merge base. The diff includes branch commits, staged and unstaged edits, and nonignored untracked files. Local branch comparison requires Git on PATH. On a local desktop checkout, click the base branch button to choose a local or remote-tracking ref. Rune remembers your choice for that repository and branch. Without a usable saved choice, it uses the target of a known open PR or MR for the current branch, then the remote’s default branch. If neither provides a usable base, choose one manually. **Git changes** shows the current uncommitted changes.
+
+Use **Review in chat** to prepare a review request in the session composer. Once sent, the agent can record individual findings in Review. In ordinary chat, open an assistant message’s menu and choose **Add to review** to promote a finding. **Open in review** returns to the saved thread. Findings can appear beside a hunk, under a file outside the diff, or under **General comments**. From a file tab, **Add review comment** attaches a note to the selected lines or the whole file. Changing source or base keeps the thread in the session until you resolve it.
+
 ### Review pull and merge requests
 
-On desktop, open **Pull requests**, choose a local project, and select a request to open its diff in the native **Files Changed** panel. In a session, choose **MR/PR** in the review source picker or run **Open PR or MR**. Enter the request URL or source branch, or leave the field blank for the current branch. Click the request title to open it on GitHub or GitLab. Hover over the title for the request number, branches, and author. **Review in chat** starts a draft pinned to the displayed revisions. Sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.
+On desktop, open **Pull requests**, choose a local project, and select a request to open its diff in the native **Files Changed** panel. In a session, run **Open PR or MR**. Enter the request URL or source branch, or leave the field blank for the current branch. Click the request title to open it on GitHub or GitLab. Hover over the title for the request number, branches, and author. **Review in chat** starts a draft pinned to the displayed revisions. Sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.
 
 Expand **Comments** at the bottom of the file list to read forge discussions and local findings. Select a line comment to jump to its location in the displayed revision. In the session that owns a review, use the diff gutter to add a line comment. Open a local comment’s actions to pin it, send it to the agent, or preview a post to the PR or MR.
 

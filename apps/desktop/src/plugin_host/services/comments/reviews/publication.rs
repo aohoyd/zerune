@@ -52,7 +52,7 @@ pub(super) fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) {
                 let Some(comment) = app.kernel.slots.get(&LINE_COMMENTS).reviews.get(&id) else {
                     return Ok(Val::NULL);
                 };
-                let target = &comment.snapshot.review;
+                let review::Snapshot::Hosted { review: target, .. } = &comment.snapshot else { return Ok(Val::NULL) };
                 if op == "claim" {
                     if app.active_session_id() != Some(&target.session)
                         || target.server != server(app)

@@ -100,7 +100,6 @@ impl_record!(NumberFormat, ["style", "notation", "currency", "maxFraction", "loc
 /// An account allowance window reported by the active harness.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[non_exhaustive]
 pub struct AllowanceWindow {
     /// Window label from the usage provider.
     pub label: String,
@@ -544,6 +543,9 @@ pub struct ProcessSpec {
     pub args: Option<Vec<String>>,
     /// Variables to add to the app's environment.
     pub env: Option<BTreeMap<String, String>>,
+    /// Inherited environment variables to remove before applying env.
+    #[serde(default, deserialize_with = "crate::lenient::opt_seq")]
+    pub unset_env: Option<Vec<String>>,
     /// Its working folder.
     pub cwd: Option<String>,
     /// Written to its stdin first. Stdin then closes unless `keepStdin` is set.
@@ -559,7 +561,7 @@ pub struct ProcessSpec {
     /// When true, the child process is detached and is not killed when the plugin disposes or the app quits.
     pub detached: Option<bool>,
 }
-impl_record!(ProcessSpec, ["program", "args", "env", "cwd", "stdin", "keepStdin", "timeout", "encoding", "stderrFile", "detached"], [], []);
+impl_record!(ProcessSpec, ["program", "args", "env", "unsetEnv", "cwd", "stdin", "keepStdin", "timeout", "encoding", "stderrFile", "detached"], [], []);
 
 /// How a process ended.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]

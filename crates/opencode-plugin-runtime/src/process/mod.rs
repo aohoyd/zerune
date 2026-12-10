@@ -196,6 +196,7 @@ impl Drop for Ctl {
 type Sink = Arc<dyn Fn(Event) + Send + Sync>;
 
 struct Job {
+    unset_env: Vec<String>,
     spec: Spec,
     ctl: Arc<Ctl>,
     sink: Sink,
@@ -303,13 +304,17 @@ pub fn flush_detached(timeout: Duration) {
 /// Starts `spec` on the supervisor, as a plugin's process (window hidden, in the app's job unless
 /// `spec.detached`); `sink` hears its output and exit on the supervisor's threads.
 pub fn launch(spec: Spec, sink: impl Fn(Event) + Send + Sync + 'static) -> Control {
+    launch_with_env(spec, Vec::new(), sink)
+}
+
+fn launch_with_env(spec: Spec, unset_env: Vec<String>, sink: impl Fn(Event) + Send + Sync + 'static) -> Control {
     let ctl = Arc::new(Ctl::default());
     let sink: Sink = Arc::new(sink);
     let detached_guard = DetachedSpawnGuard::arm(spec.detached);
     if spec.detached && let Ok(mut n) = pending_detached().0.lock() {
         *n += 1;
     }
-    let job = Job { spec, ctl: ctl.clone(), sink: sink.clone(), detached_guard };
+    let job = Job { spec, unset_env, ctl: ctl.clone(), sink: sink.clone(), detached_guard };
     #[cfg(not(target_arch = "wasm32"))]
     let sent = supervisor().send(job).is_ok();
     #[cfg(target_arch = "wasm32")]

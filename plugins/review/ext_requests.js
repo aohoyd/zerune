@@ -45,18 +45,6 @@ function attach(ctx, panel, localEnv) {
         if (info.selection === "local" || info.selection === "request") return info.selection === "local";
         return localFor.Get(key).generation >= (info.generation || 0);
     }
-    localEnv.requestChoice = (key) => {
-        return (
-            live.Get() && ctx.GetService("Server").IsLocal() && {
-                label: "MR/PR",
-                select() {
-                    if (!live.Get()?.info(key)) return live.Get()?.openRequest();
-                    live.Get()?.selectSource(key, "request");
-                    redraw();
-                },
-            }
-        );
-    };
     function localSource(key, mode) {
         live.Get()?.selectSource(key, "local");
         if (mode) panel.setSource(localEnv, key, mode);

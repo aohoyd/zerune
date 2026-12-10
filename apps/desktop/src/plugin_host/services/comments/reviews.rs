@@ -18,7 +18,9 @@ use crate::plugin_host::{
 };
 use crate::{App, Route};
 
+pub(crate) mod local;
 mod publication;
+mod promotions;
 mod binding;
 
 pub enum Change {
@@ -36,6 +38,7 @@ pub enum Change {
 }
 
 pub enum Action {
+    Resolve,
     Pin,
     Unpin,
     Edit(String),
@@ -83,11 +86,15 @@ pub(crate) fn waiting_selection(app: &App) -> Option<std::sync::Weak<()>> {
     binding::pending(&key).then(|| binding::wait_for(key))
 }
 
-pub fn prompt(app: &App) -> Option<String> {
+pub fn prompt(app: &App, message: &str) -> Option<String> {
     let sid = match &*app.route {
         Route::Session { id, .. } | Route::Draft(id) => id,
         _ => return None,
     };
+    // A turn explicitly reviewing the working copy carries its own local reference.
+    if message.contains(local::PREFIX) && local::owner(app, sid).is_some_and(|owner| message.contains(&local::reference(&owner))) {
+        return None;
+    }
     let ctx = binding::get(&key(app, sid))?;
     Some(format!(
         "Review snapshot: {}\nFor review findings, call add_review_comment with this review reference. Use info for observations, warning for concrete issues, and critical for severe issues. Anchor each finding inline to the most relevant line in the reviewed diff, including findings that span multiple files. Supply the repository-relative path, old or new side, and line number from that side. Use general placement only when no diff line illustrates the finding.",
@@ -117,6 +124,7 @@ pub fn apply(app: &mut App, change: Change, tx: &mut Tx) {
         Change::Action { id, action } => {
             let store = &mut app.kernel.slots.get_mut(&LINE_COMMENTS).reviews;
             match action {
+                Action::Resolve => { store.resolve(&id); }
                 Action::Pin => {
                     store.step(&id, review::Event::Pin);
                 }
@@ -153,7 +161,9 @@ pub fn apply(app: &mut App, change: Change, tx: &mut Tx) {
 )]
 pub(crate) enum InputPlacement {
     General,
+    File { path: String },
     Inline {
+        excerpt: Option<String>,
         path: String,
         other_path: Option<String>,
         side: review::Side,
@@ -174,14 +184,19 @@ pub(crate) fn make_comment(
     if body.trim().is_empty() {
         return Err("Review comment body is empty");
     }
+    if reference.starts_with(local::PREFIX) {
+        return local::make(app, id, sid, reference, body, author, placement);
+    }
     let ctx = binding::get(&key(app, sid))
         .filter(|c| c.reference() == reference)
         .ok_or("Review snapshot is stale. Open the request and start a fresh review.")?;
     let placement = match placement {
         InputPlacement::General => review::Placement::General,
+        InputPlacement::File { .. } => return Err("File placement requires a local session review"),
         InputPlacement::Inline {
             path,
             other_path,
+            excerpt: _,
             side,
             start_line,
             end_line,
@@ -197,6 +212,7 @@ pub(crate) fn make_comment(
         placement,
         visibility: review::Visibility::Visible,
         publication: review::Publication::Local,
+        resolution: review::Resolution::Open,
         snapshot: ctx.snapshot(server(app), sid.into()),
     })
 }
@@ -249,6 +265,8 @@ fn read_comment(ctx: &HostCtx<'_>, args: DirectArgs<'_>) -> JsResult<review::Com
 
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     publication::build(ctx, vmx, obj);
+    local::install(ctx, obj);
+    promotions::install(ctx, vmx, obj)?;
     let plugin = vmx.half.id.clone();
     method(
         ctx,
@@ -340,12 +358,17 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
                 let Some(c) = app.kernel.slots.get(&LINE_COMMENTS).reviews.get(&id) else {
                     return Ok(Val::bool(false));
                 };
-                if app.active_session_id() != Some(&c.snapshot.review.session)
-                    || server(app) != c.snapshot.review.server
+                if !app.active_session_id().is_some_and(|sid| {
+                    c.snapshot.belongs_to(&server(app), sid) && match &c.snapshot {
+                        review::Snapshot::Local { local: owner } => local::owner(app, sid).as_ref() == Some(owner),
+                        review::Snapshot::Hosted { .. } => true,
+                    }
+                })
                 {
                     return Ok(Val::bool(false));
                 }
                 let action = match action.as_str() {
+                    "resolve" if matches!(c.snapshot, review::Snapshot::Local { .. }) => Action::Resolve,
                     "pin" => Action::Pin,
                     "unpin" => Action::Unpin,
                     "remove" => Action::Remove,

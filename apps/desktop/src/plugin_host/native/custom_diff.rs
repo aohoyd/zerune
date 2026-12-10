@@ -7,7 +7,7 @@ mod annotations;
 use std::cell::RefCell;
 
 use opencode_kernel::Slot;
-use rune_kit::diff::DiffMode;
+use rune_kit::diff::{DiffMode, LineRef};
 use rustc_hash::FxHashMap;
 
 use super::super::cx::{self, Dep};
@@ -59,7 +59,7 @@ impl CustomDiffStore {
             let applied = e
                 .applied_props
                 .as_ref()
-                .and_then(|(_, _, p)| p.as_ref())
+                .and_then(|(_, _, p, _)| p.as_ref())
                 .map_or(0, String::capacity);
             e.plugin
                 .capacity()

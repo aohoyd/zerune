@@ -47,6 +47,9 @@ pub(super) fn start(mut job: Job) {
             cmd.env(k, v);
         }
     }
+    for key in &job.unset_env {
+        cmd.env_remove(key);
+    }
     for (k, v) in &spec.env {
         cmd.env(k, v);
     }

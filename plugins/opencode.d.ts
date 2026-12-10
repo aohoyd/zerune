@@ -8559,6 +8559,8 @@ interface ProcessSpec {
     args?: string[];
     /** Variables to add to the app's environment. */
     env?: Record<string, string>;
+    /** Inherited environment variables to remove before applying env. */
+    unsetEnv?: string[];
     /** Its working folder. */
     cwd?: string;
     /** Written to its stdin first. Stdin then closes unless `keepStdin` is set. */
@@ -8927,6 +8929,8 @@ interface CodeDocument {
     readonly Path: string;
     /** Changes when its content does: put it in a memo's version. */
     Version(): number;
+    /** The selected source lines and their text in the routed file tab, bounded to 128 lines and 16 KiB. */
+    SelectedLines(): { startLine: number, endLine: number, excerpt: string } | null;
     /** The file no longer exists. */
     Missing(): boolean;
     /** The file is not text. */
@@ -9005,8 +9009,16 @@ interface DiffDocument {
     SetSource(source: DiffSource, messageId?: string): void;
     /** What it compares. */
     Source(): DiffSource;
-    /** What it can compare in this folder: `branch` only on a branch other than the default one. */
+    /** What it can compare in this checkout. */
     Sources(): DiffSource[];
+    /** Changes when the visible local checkout index or branch refs are invalidated. */
+    BranchRefsRevision(): number;
+    /** Whether this session supports choosing a local checkout comparison base. */
+    HasBranchBases(): boolean;
+    /** The fully qualified selected comparison branch, if any. */
+    BranchBase(): string | null;
+    /** Compares against the merge base with this local or remote-tracking ref, or clears the selection. */
+    SetBranchBase(reference?: string): void;
     /** How the read went. */
     Status(): DiffStatus;
     /** Reads again after a failure. */
@@ -9015,8 +9027,8 @@ interface DiffDocument {
     Error(): string | null;
     /** The file the preview shows: the one focused last while it still changed, else the first the server lists. */
     Active(): string | null;
-    /** Shows a changed file in the preview, and selects it in the tree. */
-    Focus(path: string): void;
+    /** Shows a changed file, optionally revealing a line on its old or new side in the session preview. */
+    Focus(path: string, line?: number, side?: string): void;
     /** Its changed files as a tree for `ui.fileTree`, every folder open until the user shuts it. */
     Tree(): FileTreeModel;
     /** A read is in flight. */
@@ -11650,8 +11662,11 @@ type ReviewSnapshotSpec = { url: string, base: string, head: string, files: Revi
 /** Selected review and its tool reference. */
 type ReviewContextInfo = { url: string, base: string, head: string, reference: string };
 
-/** General review note or a range on one side of the diff. Supply otherPath to distinguish copies sharing a path on the selected side. */
-type ReviewPlacementInput = { kind: "general" } | { kind: "inline", path: string, otherPath?: string, side: CommentSide, startLine: number, endLine?: number };
+/** General, repository-relative file or side-aware line range. Hosted snapshots require inline coordinates in one hunk. For a local line outside the diff, supply the original selected source lines in excerpt. */
+type ReviewPlacementInput = { kind: "general" } | { kind: "file", path: string } | { kind: "inline", path: string, otherPath?: string, side: CommentSide, startLine: number, endLine?: number, excerpt?: string };
+
+/** Session-owned finding and its current confident inline placement, when available. */
+type LocalReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { local: { server: string, session: string, repository: string } }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, resolution: "open" | "resolved", placement: { kind: "general" } | { kind: "file", path: string } | { kind: "line", path: string, side: CommentSide, startLine: number, endLine: number, excerpt: string }, projected?: { path: string, side: CommentSide, startLine: number, endLine: number } };
 
 /** A local review-owned comment and its current panel state. */
 type ReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { review: { server: string, session: string, url: string }, base: string, head: string }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, placement: { kind: "general" } | { kind: "inline", oldPath: string, newPath: string, side: CommentSide, startLine: number, endLine: number }, visibility: "visible" | "pinned" | "sent" | "pinnedSent", publication: Record<string, any> };
@@ -13678,13 +13693,25 @@ interface TimelineService {
 
 /** Inline draft line comments unified with the host's code and diff comment store. The window half only: `ctx.GetService("Comments")`. */
 interface CommentsService {
+    /** Reads the routed session review owner and the reference used to create local comments. */
+    ReviewLocalContext(sessionId: string): { repository: string, reference: string } | null;
+    /** Reads the selected line range in the routed review preview as a local placement. */
+    ReviewLocalSelection(sessionId: string, file: string): { kind: string, path: string, side: string, startLine: number, endLine: number, excerpt?: string } | null;
+    /** Invalidates local thread projections when the review store changes. Combine with the active diff version. */
+    ReviewLocalVersion(sessionId: string): number;
+    /** Returns the persisted local thread ids by source offset in the originating assistant message. */
+    ReviewPromotions(sessionId: string, messageId: string): Record<string, string>;
+    /** Promotes an assistant message finding to one durable session review thread. Repeated promotions return the original id. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
+    ReviewPromoteAsync(sessionId: string, reference: string, messageId: string, offset: number, body: string, placement: ReviewPlacementInput): Promise<string>;
+    /** Reads open local findings or a single finding by ID, including resolved ones, with their current projection. */
+    ReviewLocalList(sessionId: string, id?: string): LocalReviewCommentRecord[];
     /** Reads the selected review for a session. */
     ReviewContext(sessionId: string): ReviewContextInfo | null;
     /** Binds or clears the routed session review snapshot. */
     ReviewSelect(sessionId: string, review?: ReviewSnapshotSpec): void;
     /** Reads local review comments for the canonical request. */
     ReviewList(sessionId: string, url: string): ReviewCommentRecord[];
-    /** Creates a local review comment and returns its ID. The reference must match the session’s selected base and head revisions. User actions target the active session and omit severity. Agent tool calls target their own session and require severity `info`, `warning` or `critical`. */
+    /** Creates a local review comment and returns its ID. Use the local session reference or the selected hosted snapshot reference. User actions target the active session and omit severity. Agent tool calls target their own session and require severity `info`, `warning` or `critical`. */
     ReviewAdd(sessionId: string, reference: string, body: string, placement: ReviewPlacementInput, severity?: string): string;
     /**
      * Creates a review comment with the ownership and severity rules of ReviewAdd. Resolves with its ID after storage confirms the saved row. Rejects if storage is unavailable or saving fails. Async: returns a Promise (call with `await` from an async handler, task or signal callback).
@@ -13693,7 +13720,7 @@ interface CommentsService {
     ReviewAddAsync(sessionId: string, reference: string, body: string, placement: ReviewPlacementInput, severity?: string): Promise<string>;
     /** Only the `change-request` provider may call this method. Use `claim` on the active review session to acquire the comment and its publication lock. While holding the claim, advance the publication with `preview`, `submit`, `uncertain` or `posted`. Use `release` when the action finishes or is cancelled. */
     ReviewPublication(id: string, event: string, value?: string, inline?: boolean): Record<string, any> | null;
-    /** Requests pin, unpin, edit, remove or send in the owning session. */
+    /** Requests pin, unpin, edit, remove, send or local resolution in the owning session. */
     ReviewAction(id: string, action: string, body?: string): boolean;
     /** Lists draft comments on the active session, optionally filtered to `file`. */
     List(file?: string): DraftComment[];

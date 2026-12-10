@@ -258,6 +258,9 @@ pub mod session {
     pub const KEY_VERSION: Key = Key::new("version");
     pub const KEY_MESSAGES_VERSION: Key = Key::new("messagesVersion");
     pub const KEY_COST: Key = Key::new("cost");
+    pub const KEY_CONTEXT_TOKENS: Key = Key::new("contextTokens");
+    pub const KEY_CONTEXT_WINDOW: Key = Key::new("contextWindow");
+    pub const KEY_ALLOWANCES: Key = Key::new("allowances");
     pub const KEY_USAGE: Key = Key::new("usage");
     pub const KEY_USAGE_PROVIDER_ID: Key = Key::new("usageProviderId");
     pub const KEY_USAGE_MODEL_ID: Key = Key::new("usageModelId");
@@ -287,6 +290,9 @@ impl EncodeVal for spec::Session {
         let v_version = self.version.encode_val(ctx);
         let v_messages_version = self.messages_version.encode_val(ctx);
         let v_cost = self.cost.encode_val(ctx);
+        let v_context_tokens = self.context_tokens.map(|v| v.encode_val(ctx));
+        let v_context_window = self.context_window.map(|v| v.encode_val(ctx));
+        let v_allowances = self.allowances.map(|v| v.encode_val(ctx));
         let v_usage = self.usage.map(|v| v.encode_val(ctx));
         let v_usage_provider_id = self.usage_provider_id.map(|v| v.encode_val(ctx));
         let v_usage_model_id = self.usage_model_id.map(|v| v.encode_val(ctx));
@@ -300,7 +306,7 @@ impl EncodeVal for spec::Session {
         let v_messages = self.messages.map(|v| v.encode_val(ctx));
         let v_last_error_status = self.last_error_status.map(|v| v.encode_val(ctx));
         let v_status = self.status.map(|v| v.encode_val(ctx));
-        record(ctx, 25, |out| {
+        record(ctx, 28, |out| {
             out.key_val(session::KEY_ID, v_id);
             out.key_val(session::KEY_SERVER_ID, v_server_id);
             out.key_val(session::KEY_DIRECTORY, v_directory);
@@ -313,6 +319,9 @@ impl EncodeVal for spec::Session {
             out.key_val(session::KEY_VERSION, v_version);
             out.key_val(session::KEY_MESSAGES_VERSION, v_messages_version);
             out.key_val(session::KEY_COST, v_cost);
+            if let Some(v) = v_context_tokens { out.key_val(session::KEY_CONTEXT_TOKENS, v); }
+            if let Some(v) = v_context_window { out.key_val(session::KEY_CONTEXT_WINDOW, v); }
+            if let Some(v) = v_allowances { out.key_val(session::KEY_ALLOWANCES, v); }
             if let Some(v) = v_usage { out.key_val(session::KEY_USAGE, v); }
             if let Some(v) = v_usage_provider_id { out.key_val(session::KEY_USAGE_PROVIDER_ID, v); }
             if let Some(v) = v_usage_model_id { out.key_val(session::KEY_USAGE_MODEL_ID, v); }

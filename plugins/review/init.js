@@ -54,6 +54,9 @@ module.exports = plugin.defineWindow((ctx) => {
         env.routedId = s != null ? s.id : null;
     });
 
+    env.findings = require("./chat_findings").attach(ctx, env, panel);
+    env.bases = require("./branch_picker").attach(ctx, () => reviewHandle.Refresh());
+    env.threads = require("./local_comments").attach(ctx, env, () => reviewHandle.Refresh());
     const requests = require("./ext_requests").attach(ctx, panel, env);
     env.Diff.SetMode(env.style.Get().diffStyle);
 
@@ -104,7 +107,7 @@ module.exports = plugin.defineWindow((ctx) => {
         // Closed, it lists as "Review" rather than its count.
         closed: { title: I18n.T("tab.title"), icon: "review" },
         mobile: { title: I18n.T("mobile.title", { count: 0 }), order: 10, kind: "tab" },
-        onClose(props) { requests.release(props.sessionId); },
+        onClose(props) { env.bases.reset(); requests.release(props.sessionId); },
         render(view, props) {
             const source = requests.source(view, props);
             if (!source && props.sessionId === "board") return requests.emptyBoard(props.placement);
@@ -234,6 +237,14 @@ module.exports = plugin.defineWindow((ctx) => {
     // `Changes` (`@opencode/plugin/gui/review`): the routed session's changes as the panel shows
     // them, for the Files tree's change letters and the session details.
     Contracts.Provide("review.changes", {
+        canComment(sid) { return env.threads.available(sid); },
+        commentOnFile(sid, file) { return env.threads.addFile(sid, file); },
+        focusComment(sid, id) {
+            if (!env.threads.focusThread(sid, id, panel.doc(env, sid))) return false;
+            requests.selectLocal(sid);
+            Layout.OpenPanel(TAB, { sessionId:sid });
+            return true;
+        },
         diffs(sid) {
             return getPanel().cached(env, sid).files;
         },

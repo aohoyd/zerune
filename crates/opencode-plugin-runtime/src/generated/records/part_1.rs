@@ -13,6 +13,24 @@ use rune_psychoscript::{Data, JsError, JsResult};
 use crate::bindings::{EncodeData, EncodeVal};
 use crate::js::record;
 
+/// Static property keys for `AllowanceWindow` (zero dynamic key interning).
+pub mod allowance_window {
+    use rune_psychoscript::bridge::Key;
+    pub const KEY_LABEL: Key = Key::new("label");
+    pub const KEY_USED: Key = Key::new("used");
+}
+
+impl EncodeVal for spec::AllowanceWindow {
+    fn encode_val(self, ctx: &mut HostCtx<'_>) -> Val {
+        let v_label = self.label.encode_val(ctx);
+        let v_used = self.used.encode_val(ctx);
+        record(ctx, 2, |out| {
+            out.key_val(allowance_window::KEY_LABEL, v_label);
+            out.key_val(allowance_window::KEY_USED, v_used);
+        })
+    }
+}
+
 /// Static property keys for `AudioInputDevice` (zero dynamic key interning).
 pub mod audio_input_device {
     use rune_psychoscript::bridge::Key;

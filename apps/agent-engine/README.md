@@ -16,7 +16,7 @@ Attach a file, an image, a selection, or a file-review comment to a local chat. 
 
 To refer to another chat, type `@` in the composer and select the session from the expanded results. When a local agent chat is on either end of the reference, Rune includes an excerpt of the selected conversation in the outgoing prompt. A queued prompt keeps the excerpt captured when you submitted it.
 
-When reviewing a PR or MR, Codex and Claude Code can use `add_review_comment` to leave a local finding on a diff range or on the whole request. Each finding includes a severity and appears in the owning session’s Review panel. You choose which findings to publish.
+Use **Review in chat** to ask Codex or Claude Code to review the selected changes. Agents can use `add_review_comment` to record a finding on a line, on a whole file, or under **General comments**. Local findings can cover unchanged files and lines outside the diff. Each finding includes a severity and appears in the owning session’s Review panel. When reviewing a hosted PR or MR snapshot, you can choose which findings to publish to the request.
 
 In plan mode, proposals open in the session’s **Plan Review** tab. Select a line, write a note, and press Enter in the line editor to save it. In the session composer, press Enter or click **Send** with an empty draft and no saved notes to start implementation. Typed feedback or saved notes ask the planner for a revision. Send ordinary attachments separately. A planning command can also open a saved Markdown file with the session’s `review_plan` MCP tool. Approving a saved file returns the decision to that command.
 

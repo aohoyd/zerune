@@ -148,7 +148,7 @@
   },
   {
     "name": "add_review_comment",
-    "description": "Leave a local finding in the review snapshot supplied with this prompt.",
+    "description": "Record one finding for the review reference supplied with an explicit review request. A local session accepts general, file and line findings anywhere in the repository. A hosted snapshot accepts general or in-hunk inline findings.",
     "inputSchema": {
       "type": "object",
       "required": [
@@ -184,6 +184,7 @@
               "type": "string",
               "enum": [
                 "general",
+                "file",
                 "inline"
               ]
             },
@@ -204,6 +205,10 @@
             "endLine": {
               "type": "integer",
               "minimum": 1
+            },
+            "excerpt": {
+              "type": "string",
+              "description": "Exact source lines for local inline findings outside the displayed patch."
             }
           }
         }

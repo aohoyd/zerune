@@ -84,6 +84,7 @@ module.exports = plugin.defineWindow((ctx) => {
                     author: r.author,
                     source: r.source,
                     target: r.target,
+                    open: r.open,
                     headBranch: r.headBranch,
                     baseBranch: r.baseBranch,
                 };

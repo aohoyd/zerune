@@ -27,7 +27,12 @@ pub const SERVICE: &str = "Comments";
 pub const HALVES: &[spec::Half] = &[spec::Half::Window];
 pub const SIGNALS: &[&str] = &["Changed"];
 /// Methods opted out with `"rust": false` in `contract.json` (registered manually alongside [`register`]).
-pub const HANDWRITTEN: &[&str] = &["ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewAction"];
+pub const HANDWRITTEN: &[&str] = &["ReviewLocalContext", "ReviewPromotions", "ReviewPromoteAsync", "ReviewLocalList", "ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewAction"];
+pub const KEY_REVIEW_LOCAL_CONTEXT: Key = Key::new("ReviewLocalContext");
+pub const KEY_REVIEW_LOCAL_VERSION: Key = Key::new("ReviewLocalVersion");
+pub const KEY_REVIEW_PROMOTIONS: Key = Key::new("ReviewPromotions");
+pub const KEY_REVIEW_PROMOTE_ASYNC: Key = Key::new("ReviewPromoteAsync");
+pub const KEY_REVIEW_LOCAL_LIST: Key = Key::new("ReviewLocalList");
 pub const KEY_REVIEW_CONTEXT: Key = Key::new("ReviewContext");
 pub const KEY_REVIEW_SELECT: Key = Key::new("ReviewSelect");
 pub const KEY_REVIEW_LIST: Key = Key::new("ReviewList");
@@ -44,6 +49,8 @@ pub const KEY_SET_FOCUSED: Key = Key::new("SetFocused");
 
 /// Typed host implementation trait for `Comments`.
 pub trait Service: 'static {
+    /// Invalidates local thread projections when the review store changes. Combine with the active diff version.
+    fn review_local_version(&self, ctx: &mut HostCtx<'_>, session_id: String) -> JsResult<f64>;
     /// Lists draft comments on the active session, optionally filtered to `file`.
     fn list(&self, ctx: &mut HostCtx<'_>, file: Option<String>) -> JsResult<Encoded<Vec<spec::DraftComment>>>;
     /// Adds a draft line comment on the active session and attaches its card to the composer, returning its id.
@@ -59,33 +66,38 @@ pub trait Service: 'static {
 }
 
 /// Registers the contract-bound `Comments` methods on `obj` using static keys after checking `half`.
-/// Handwritten opt-outs (attach separately): "ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewAction".
+/// Handwritten opt-outs (attach separately): "ReviewLocalContext", "ReviewPromotions", "ReviewPromoteAsync", "ReviewLocalList", "ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewAction".
 pub fn register<S: Service>(ctx: &mut HostCtx<'_>, obj: Val, half: spec::Half, svc: Rc<S>) -> JsResult<()> {
     check_service_half(SERVICE, HALVES, half)?;
     let svc_0 = Rc::clone(&svc);
-    method(ctx, obj, KEY_LIST.as_str(), move |ctx, args| {
-        let p0 = arg_opt_str(ctx, args, 0)?;
-        Ok(svc_0.list(ctx, p0)?.into_val(ctx))
+    method(ctx, obj, KEY_REVIEW_LOCAL_VERSION.as_str(), move |ctx, args| {
+        let p0 = arg_str(ctx, args, 0)?;
+        Ok(svc_0.review_local_version(ctx, p0)?.encode_val(ctx))
     });
     let svc_1 = Rc::clone(&svc);
-    method(ctx, obj, KEY_ADD.as_str(), move |ctx, args| {
-        let p0 = arg_decode::<spec::DraftCommentSpec>(ctx, args, 0, "DraftCommentSpec")?;
-        Ok(svc_1.add(ctx, p0)?.encode_val(ctx))
+    method(ctx, obj, KEY_LIST.as_str(), move |ctx, args| {
+        let p0 = arg_opt_str(ctx, args, 0)?;
+        Ok(svc_1.list(ctx, p0)?.into_val(ctx))
     });
     let svc_2 = Rc::clone(&svc);
+    method(ctx, obj, KEY_ADD.as_str(), move |ctx, args| {
+        let p0 = arg_decode::<spec::DraftCommentSpec>(ctx, args, 0, "DraftCommentSpec")?;
+        Ok(svc_2.add(ctx, p0)?.encode_val(ctx))
+    });
+    let svc_3 = Rc::clone(&svc);
     method(ctx, obj, KEY_UPDATE.as_str(), move |ctx, args| {
         let p0 = arg_str(ctx, args, 0)?;
         let p1 = arg_str(ctx, args, 1)?;
-        Ok(svc_2.update(ctx, p0, p1)?.encode_val(ctx))
-    });
-    let svc_3 = Rc::clone(&svc);
-    method(ctx, obj, KEY_REMOVE.as_str(), move |ctx, args| {
-        let p0 = arg_str(ctx, args, 0)?;
-        Ok(svc_3.remove(ctx, p0)?.encode_val(ctx))
+        Ok(svc_3.update(ctx, p0, p1)?.encode_val(ctx))
     });
     let svc_4 = Rc::clone(&svc);
+    method(ctx, obj, KEY_REMOVE.as_str(), move |ctx, args| {
+        let p0 = arg_str(ctx, args, 0)?;
+        Ok(svc_4.remove(ctx, p0)?.encode_val(ctx))
+    });
+    let svc_5 = Rc::clone(&svc);
     method(ctx, obj, KEY_FOCUSED.as_str(), move |ctx, _args| {
-        Ok(svc_4.focused(ctx)?.encode_val(ctx))
+        Ok(svc_5.focused(ctx)?.encode_val(ctx))
     });
     method(ctx, obj, KEY_SET_FOCUSED.as_str(), move |ctx, args| {
         let p0 = arg_opt_str(ctx, args, 0)?;

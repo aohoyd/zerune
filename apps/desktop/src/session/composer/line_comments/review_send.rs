@@ -13,7 +13,7 @@ impl App {
         let Some(comment) = self.kernel.slots.get(&LINE_COMMENTS).reviews.get(id) else {
             return false;
         };
-        let owner = &comment.snapshot.review;
+        let review::Snapshot::Hosted { review: owner, base, head } = &comment.snapshot else { return false };
         if self.active_session_id() != Some(&owner.session)
             || crate::servers::runtime::active(self).scope().as_str() != owner.server
             || self.opening.is_some()
@@ -25,6 +25,7 @@ impl App {
             return false;
         }
         let subject = match &comment.placement {
+            review::Placement::File { .. } | review::Placement::Line { .. } => return false,
             review::Placement::General => owner.url.clone(),
             review::Placement::Inline {
                 old_path,
@@ -34,8 +35,8 @@ impl App {
                 end_line,
             } => {
                 let (path, revision) = match side {
-                    review::Side::Old => (old_path, &comment.snapshot.base),
-                    review::Side::New => (new_path, &comment.snapshot.head),
+                    review::Side::Old => (old_path, base),
+                    review::Side::New => (new_path, head),
                 };
                 format!(
                     "{} · {path}:{start_line}-{end_line} @ {revision}",

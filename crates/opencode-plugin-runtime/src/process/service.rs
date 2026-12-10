@@ -14,7 +14,7 @@ use rune_psychoscript::bridge::{HostCtx, Val};
 use rune_psychoscript::{Completer, Data, JsError, JsFn, JsResult, JsVal};
 
 use super::{
-    Control, Encoding, End, Event, MAX_EXIT_ERROR_BYTES, MAX_OUTPUT_BYTES, Spec, launch,
+    Control, Encoding, End, Event, MAX_EXIT_ERROR_BYTES, MAX_OUTPUT_BYTES, Spec, launch_with_env,
     push_bounded, truncate_bounded,
 };
 use crate::bindings::{
@@ -329,6 +329,8 @@ fn spawn(
     get_waker: fn() -> Option<rune::Waker>,
     raw_spec: spec::ProcessSpec,
 ) -> JsResult<Val> {
+    let mut raw_spec = raw_spec;
+    let unset_env = raw_spec.unset_env.take().unwrap_or_default();
     let spec = spec_from_contract(raw_spec, false);
     let detached = spec.detached;
     let sig_fn = script_signal.val(ctx);
@@ -348,7 +350,7 @@ fn spawn(
     let inbox = procs.inbox.clone();
     let has_pending = procs.has_pending.clone();
     let waker = get_waker();
-    let control = launch(spec, move |event| {
+    let control = launch_with_env(spec, unset_env, move |event| {
         let mut wake = false;
         let dropped_event = {
             let lock = inbox.lock();
@@ -465,11 +467,12 @@ fn spawn(
 
 /// `Process.RunAsync(spec)`: runs to the end, then resolves with a `ProcessOutput`.
 fn run(
-    raw_spec: spec::ProcessSpec,
+    mut raw_spec: spec::ProcessSpec,
     done: TypedCompleter<Data>,
     owner: &Weak<Procs>,
     vm: u64,
 ) {
+    let unset_env = raw_spec.unset_env.take().unwrap_or_default();
     let spec = spec_from_contract(raw_spec, true);
     let detached = spec.detached;
     let is_bytes = spec.encoding == Some(Encoding::Bytes);
@@ -489,7 +492,7 @@ fn run(
     }));
     let control: Arc<Mutex<Option<Control>>> = Arc::default();
     let held = control.clone();
-    let launched = launch(spec, move |event| match event {
+    let launched = launch_with_env(spec, unset_env, move |event| match event {
         Event::Output { stream: 2, text } => {
             let guard = out.lock();
             if let Ok(mut o) = guard {
