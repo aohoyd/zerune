@@ -24,6 +24,7 @@ fn browser_note_cards(s: &mut App) {
     use opencode_kit::model::{Assistant, Message, NoteComment, Part, PromptComment};
     crate::scenes::open_settled(s);
     let commented = NoteComment {
+        review_draft: None,
         review_comment_id: None,
         origin: "browser".into(),
         label: "Browser annotation".into(),
@@ -37,6 +38,7 @@ fn browser_note_cards(s: &mut App) {
         live_href: None,
     };
     let bare = NoteComment {
+        review_draft: None,
         review_comment_id: None,
         origin: "browser".into(),
         label: "Browser annotation".into(),

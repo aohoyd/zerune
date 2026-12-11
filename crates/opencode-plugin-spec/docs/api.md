@@ -468,6 +468,8 @@ Session changes for `ui.diffView` and read-only workspace change summaries. Halv
 
 | Member | Type | Description |
 |---|---|---|
+| `.RevealLocal` | `Signal<[sessionId: string, path: string]>` | A verified navigation asks the bundled Review panel to show its local document. |
+| `.SelectionChanged` | `Signal<[]>` | The active review's completed user selection or owning session changed. Pointer drags do not notify until completion. |
 | `.Open` | `(spec: DiffOpenSpec) => DiffDocument` | Opens a set of changes. |
 | `.Mode` | `() => DiffMode` | The mode diffs draw in now. A `SetMode` or `ui.diffView` `mode` change lands with a later frame, so what sizes around the diff reads this to change with it. |
 | `.SetMode` | `(mode: DiffMode) => void` | Draws every diff in `mode`. |
@@ -3336,6 +3338,7 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 | `diff` | `DiffDocument` | The changes, from `Diff.Open`. |
 | `mode` | `DiffMode` | Split or unified. |
 | `annotations` | `DiffAnnotation[] \| undefined` | Inline cards in a custom document, in display order. |
+| `attachHunkLabel` | `string \| undefined` | Accessible hunk-header action label for session review attachments. |
 | `onAnnotation` | `UiHandler \| undefined` | Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value. |
 | `expand` | `boolean \| undefined` | Shows unchanged lines in full. |
 | `file` | `string \| undefined` | Shows only this file's changes, under its header. |
@@ -4139,8 +4142,12 @@ A set of changes for `ui.diffView`.
 | `.SetSource` | `(source: DiffSource, messageId?: string) => void` | Compares something else. |
 | `.Source` | `() => DiffSource` | What it compares. |
 | `.Sources` | `() => DiffSource[]` | What it can compare in this checkout. |
-| `.BranchRefsRevision` | `() => number` | Changes when the visible local checkout index or branch refs are invalidated. |
+| `.CheckoutAsync` | `(withRefs?: boolean, targetRepo?: string) => Promise<{ root: string, prefix: string, repository?: string, branch?: string, detached?: string, remote?: string, refs?: string[], defaultRef?: string, targetRemote?: string } \| null>` | Local checkout root and session-relative prefix (ending in slash when nonempty). With refs, includes the repository identity, local and remote refs, default ref and the remote matching an optional host/repository. Remote and custom documents return null. Async (`Promise`). |
+| `.BranchRefsRevision` | `() => number` | Changes when the visible local checkout HEAD, branch refs or remote configuration change. |
 | `.HasBranchBases` | `() => boolean` | Whether this session supports choosing a local checkout comparison base. |
+| `.Selection` | `() => any` | Compact descriptor of the last completed user selection in the owning session, or null. Read after Diff.SelectionChanged. |
+| `.CaptureSelection` | `(selection: any) => string` | Freeze a verified selection into bounded unified patch text with its comparison reference. Throws when stale or unavailable. |
+| `.RevealAsync` | `(target: any) => Promise<any>` | Reveal a verified local session file or side-aware range. Returns exact, stale or unavailable. Leaves the draft selection alone. Async (`Promise`). |
 | `.BranchBase` | `() => string \| null` | The fully qualified selected comparison branch, if any. |
 | `.SetBranchBase` | `(reference?: string) => void` | Compares against the merge base with this local or remote-tracking ref, or clears the selection. |
 | `.Status` | `() => DiffStatus` | How the read went. |

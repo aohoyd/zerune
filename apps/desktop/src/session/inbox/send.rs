@@ -336,6 +336,8 @@ impl App {
         if clear_draft {
             self.flush_pending_draft();
         }
+        let mut quotes = if command.is_none() { self.kernel.slots.get(&crate::quote::QUOTE).quotes() } else { Vec::new() };
+        if !crate::session::composer::review_attachment::freeze(self, &mut quotes) { return; }
         // Commands take no path attachments or quotes; they wait in the composer for the next prompt.
         let mut refs = if command.is_none() { std::mem::take(&mut self.composer_ext.attach.paths) } else { Vec::new() };
         for r in &mut refs {
@@ -375,7 +377,7 @@ impl App {
             Some((_, args)) => args.clone(),
             None => opencode_kit::quote::model_text(&attachments::path_lines(&wire.text, &refs), &quotes),
         };
-        if command.is_none() && let Some(review) = crate::plugin_host::services::comments::reviews::prompt(self) {
+        if command.is_none() && let Some(review) = crate::plugin_host::services::comments::reviews::prompt(self, &text) {
             text.push_str("\n\n");
             text.push_str(&review);
         }

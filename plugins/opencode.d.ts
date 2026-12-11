@@ -7394,6 +7394,8 @@ interface UiDiffViewProps {
     mode: DiffMode;
     /** Inline cards in a custom document, in display order. */
     annotations?: DiffAnnotation[];
+    /** Accessible hunk-header action label for session review attachments. */
+    attachHunkLabel?: string;
     /** Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value. */
     onAnnotation?: UiHandler;
     /** Shows unchanged lines in full. */
@@ -9011,10 +9013,18 @@ interface DiffDocument {
     Source(): DiffSource;
     /** What it can compare in this checkout. */
     Sources(): DiffSource[];
-    /** Changes when the visible local checkout index or branch refs are invalidated. */
+    /** Local checkout root and session-relative prefix (ending in slash when nonempty). With refs, includes the repository identity, local and remote refs, default ref and the remote matching an optional host/repository. Remote and custom documents return null. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
+    CheckoutAsync(withRefs?: boolean, targetRepo?: string): Promise<{ root: string, prefix: string, repository?: string, branch?: string, detached?: string, remote?: string, refs?: string[], defaultRef?: string, targetRemote?: string } | null>;
+    /** Changes when the visible local checkout HEAD, branch refs or remote configuration change. */
     BranchRefsRevision(): number;
     /** Whether this session supports choosing a local checkout comparison base. */
     HasBranchBases(): boolean;
+    /** Compact descriptor of the last completed user selection in the owning session, or null. Read after Diff.SelectionChanged. */
+    Selection(): any;
+    /** Freeze a verified selection into bounded unified patch text with its comparison reference. Throws when stale or unavailable. */
+    CaptureSelection(selection: any): string;
+    /** Reveal a verified local session file or side-aware range. Returns exact, stale or unavailable. Leaves the draft selection alone. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
+    RevealAsync(target: any): Promise<any>;
     /** The fully qualified selected comparison branch, if any. */
     BranchBase(): string | null;
     /** Compares against the merge base with this local or remote-tracking ref, or clears the selection. */
@@ -12994,6 +13004,10 @@ interface WorkspaceService {
 
 /** Session changes for `ui.diffView` and read-only workspace change summaries. The window half only: `ctx.GetService("Diff")`. */
 interface DiffService {
+    /** A verified navigation asks the bundled Review panel to show its local document. */
+    readonly RevealLocal: Signal<[sessionId: string, path: string]>;
+    /** The active review's completed user selection or owning session changed. Pointer drags do not notify until completion. */
+    readonly SelectionChanged: Signal<[]>;
     /** Opens a set of changes. */
     Open(spec: DiffOpenSpec): DiffDocument;
     /** The mode diffs draw in now. A `SetMode` or `ui.diffView` `mode` change lands with a later frame, so what sizes around the diff reads this to change with it. */

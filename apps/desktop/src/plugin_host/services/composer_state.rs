@@ -426,6 +426,7 @@ pub fn apply_attach_note(app: &mut App, plugin: &str, id: String, spec: Composer
         .unwrap_or_else(|| origin.clone());
     tx.instant();
     let key = app.kernel.slots.get_mut(&crate::quote::QUOTE).push(NoteComment {
+        review_draft: None,
         review_comment_id: None,
         origin,
         label,

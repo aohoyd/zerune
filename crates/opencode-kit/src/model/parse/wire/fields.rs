@@ -364,6 +364,7 @@ map_visitor!('de, WireOptComment, WireOptComment(None), |map| {
             "subtitle" => f.subtitle = map.next_value::<Atom<'de>>()?.into_string(),
             "icon" => f.icon = map.next_value::<Atom<'de>>()?.into_string(),
             "subject" => f.subject = map.next_value::<Atom<'de>>()?.into_string(),
+            "reviewCommentID" => f.review_comment_id = map.next_value::<Atom<'de>>()?.into_string(),
             "href" => f.href = map.next_value::<Atom<'de>>()?.into_string(),
             "text" => f.text = map.next_value::<Atom<'de>>()?.into_string(),
             "comment" => f.comment = map.next_value::<Atom<'de>>()?.into_string(),

@@ -384,7 +384,7 @@ pub static DIFF_SERVICE: ServiceSpec = ServiceSpec {
         MethodSpec { name: "FromFiles", yields: false, halves: &[], params: &[ParamSpec { name: "files", ty: "{ CustomDiffFile }", optional: false }], ret: "DiffDocument" },
         MethodSpec { name: "FromPatch", yields: false, halves: &[], params: &[ParamSpec { name: "patch", ty: "string", optional: false }], ret: "DiffDocument" },
     ],
-    signals: &[SignalSpec { name: "Changed", halves: &[] }],
+    signals: &[SignalSpec { name: "RevealLocal", halves: &[] }, SignalSpec { name: "SelectionChanged", halves: &[] }, SignalSpec { name: "Changed", halves: &[] }],
 };
 
 /// Static contract descriptor for the `Terminal` service.
@@ -866,7 +866,7 @@ impl ServiceName {
             Self::Notifications => &[],
             Self::Workspace => &["FileChanged", "Removed"],
             Self::Diff => match half {
-                Half::Window => &["Changed"],
+                Half::Window => &["RevealLocal", "SelectionChanged", "Changed"],
                 Half::App => &[],
             },
             Self::Terminal => &[],

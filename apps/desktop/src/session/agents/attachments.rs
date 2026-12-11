@@ -112,13 +112,13 @@ impl Draft {
         } else {
             let r = s.kernel.slots.get(&crate::restore::RESTORE);
             let mut parked = r.parked.get(&key).cloned().unwrap_or_default();
-            let mut text = r.drafts.get(&key).cloned().unwrap_or_default();
+            let mut text = r.draft_text_owned(&key).unwrap_or_default();
             if text == self.entry.text && parked.pills == self.entry.pills {
                 text.clear();
                 parked.pills.clear();
                 parked.caret = None;
             }
-            parked.files.retain(|v| !self.files.contains(v));
+            parked.files.retain(|v| !matches!(v, crate::restore::ParkedFile::Loaded { attachment, .. } if self.files.contains(attachment)));
             parked.paths.retain(|v| !self.paths.contains(v));
             parked.context.retain(|v| !self.selections.contains(v));
             let ids: Vec<_> = parked
@@ -147,7 +147,8 @@ pub(super) struct Payload {
 }
 
 impl Payload {
-    pub fn new(s: &App, draft: Draft) -> Self {
+    pub fn new(s: &mut App, mut draft: Draft) -> Option<Self> {
+        if !crate::session::composer::review_attachment::freeze(s, &mut draft.comments) { return None; }
         let directory = s.composer_directory();
         let server = match &*s.source {
             Source::Live { server, .. } => Some(server.clone()),
@@ -180,15 +181,16 @@ impl Payload {
             .iter()
             .map(|comment| selected_source(s, comment.file()?))
             .collect();
-        Self {
+        let review = crate::plugin_host::services::comments::reviews::prompt(s, &draft.entry.text);
+        Some(Self {
             draft,
             directory,
             server,
             mentions,
             chat_context: super::references::ready(s).map(str::to_owned),
-            review: crate::plugin_host::services::comments::reviews::prompt(s),
+            review,
             comment_sources,
-        }
+        })
     }
 
     pub fn prepare(self, cmd: &mut Value, data: &Path) -> Result<(), String> {

@@ -306,12 +306,6 @@ panel.wide = function (env, view, props) {
         );
     }
     if (path) {
-        // packages/gui-plugins/src/file/renderer.tsx opens a known file directly for comments.
-        const changes = env.changes.Get();
-        if (changes?.canComment?.(props.sessionId)) main.push(ui.row({w:"full",justify:"end",px:8},[
-            ui.button({key:"file-review-comment",text:env.I18n.T("reviewComment"),size:"small",variant:"ghost",
-                onPress:() => changes.commentOnFile(props.sessionId,path)}),
-        ]));
         main.push(ui.codeView({ doc: env.Workspace.OpenDocument(path), grow: 1 }));
     } else {
         main.push(empty(env, view));

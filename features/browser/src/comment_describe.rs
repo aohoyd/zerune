@@ -251,6 +251,7 @@ pub fn element_note(tab_id: u64, url: &str, element: &PickedElement, live: bool,
         .then(|| format_element_subject(tab_id, url, element, Some(&element.eref)));
     let live_href = (live && !element.eref.is_empty()).then(|| format!("{tab_id}#{}", element.eref));
     NoteComment {
+        review_draft: None,
         review_comment_id: None,
         origin: "browser".into(),
         label,
@@ -312,6 +313,7 @@ pub fn page_note(tab_id: u64, url: &str, title: &str, comment: &str) -> NoteComm
         write!(subject, " titled {}", JsonStr(title)).ok();
     }
     NoteComment {
+        review_draft: None,
         review_comment_id: None,
         origin: "browser".into(),
         label,

@@ -88,3 +88,10 @@ pub(super) fn restore_review_notes(app: &mut App, session: &str, admission: &str
         });
     }
 }
+
+pub(super) fn edit_context(app: &mut App) -> Option<Vec<PromptComment>> {
+    let mut selected: Vec<_> = app.kernel.slots.get(&crate::quote::QUOTE).items.iter()
+        .filter(|item| item.comment.note().is_some_and(|n| n.review_draft.is_some()))
+        .map(|item| item.comment.clone()).collect();
+    crate::session::composer::review_attachment::freeze(app, &mut selected).then_some(selected)
+}

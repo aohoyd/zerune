@@ -64,17 +64,35 @@ pub(super) fn poll(app: &mut App, tx: &mut Tx) -> bool {
     if rows.is_empty() { return false; }
     // A harness keeps running when the user switches to a different server tab. Only the
     // sidecar owns its session and review reference. Other journal events retain their order.
+    let visible_origin = app.active_session_id()
+        .filter(|_| crate::servers::runtime::active(app).is_sidecar())
+        .map(str::to_owned);
     crate::servers::runtime::with_server_no_snap(app, &opencode_kit::servers::ServerKey::sidecar(), |app| {
-        deliver(app, rows, tx)
+        deliver(app, rows, visible_origin.as_deref(), tx)
     }).unwrap_or(false)
 }
 
-fn deliver(app: &mut App, rows: Vec<Value>, tx: &mut Tx) -> bool {
+fn deliver(app: &mut App, rows: Vec<Value>, visible_origin: Option<&str>, tx: &mut Tx) -> bool {
     let received = !rows.is_empty();
     for row in rows {
         let (Some(sid), Some(id)) = (row["session"].as_str(), row["id"].as_str()) else {
             continue;
         };
+        if let Some(target) = row["args"].get("reveal") {
+            // Several windows may have loaded this session. Only the visible owner can move
+            // the viewport. An inactive window must never settle another window's request.
+            if visible_origin != Some(sid) {
+                continue;
+            }
+            let answer = match serde_json::from_value(target.clone()) {
+                Ok(target) => crate::plugin_host::native::diff::companion::reveal::apply(app, sid, target, tx),
+                Err(error) => json!({"status":"unavailable","reason":error.to_string()}),
+            };
+            if let Err(error) = super::command(app, json!({"op":"answerReviewFinding","call":id,"answer":answer})) {
+                crate::status_toast::fail(app, "Could not acknowledge review navigation", error);
+            }
+            continue;
+        }
         let store = &app.kernel.slots.get(&LINE_COMMENTS).reviews;
         let local = row["args"]["review"].as_str().is_some_and(|r| r.starts_with(reviews::local::PREFIX));
         if !(local && reviews::local::owner(app, sid).is_some())

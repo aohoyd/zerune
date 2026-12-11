@@ -180,6 +180,12 @@ pub trait QueueHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {
     /// Encodes current composer mentions into wire fields for confirming an edited queued prompt.
     fn edit_wire(&self) -> EditWire;
 
+    /// Additional context attached while editing a queued prompt. None keeps the edit
+    /// active when the host cannot capture the chosen context.
+    fn edit_context(&mut self) -> Option<Vec<PromptComment>> {
+        Some(Vec::new())
+    }
+
     /// Whether `session` currently has a staged revert boundary.
     fn has_staged_revert(&self, session: &str) -> bool {
         let _ = session;
@@ -258,6 +264,7 @@ pub fn admit_with(host: &mut dyn QueueHost, session: &str, mut prompt: Prompt, d
         files: files.clone(),
     };
     let sent = Sent::new(session, &id, Entry::of(host.composer()), files, prompt.attachments.clone(), true).with_prompt(&prompt);
+    let comments = prompt.comments.clone();
     let write = host.send_write(session, prompt);
     let journaled = host.can_write() && host.send_failed().is_some();
     if host.can_write() {
@@ -281,8 +288,8 @@ pub fn admit_with(host: &mut dyn QueueHost, session: &str, mut prompt: Prompt, d
     }
     let taken_files = host.take_composer_files();
     model::set_user_files(&id, taken_files);
-    let taken_comments = host.take_composer_comments();
-    model::set_user_comments(&id, taken_comments);
+    host.take_composer_comments();
+    model::set_user_comments(&id, comments);
     host.clear_line_comments(session);
     let waiting = host.send_failed().is_some_and(|sf| sf.unsent().state(&id) == Some(SendState::Waiting));
     if waiting {

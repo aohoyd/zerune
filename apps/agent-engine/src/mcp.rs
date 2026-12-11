@@ -137,9 +137,13 @@ async fn wait(store: &Store, session: &str, message: &str, secs: u64) -> Result<
 pub async fn call(db: &Path, origin: &str, name: &str, args: &Value, plan: bool) -> Result<Value> {
     let mut store = Store::open(db)?;
     match name {
-        "add_review_comment" => {
-            let id = store.request_finding(origin, args)?;
-            let deadline = Instant::now() + Duration::from_secs(60);
+        "add_review_comment" | "open_diff" => {
+            let payload = if name == "open_diff" { json!({"reveal":args}) } else {
+                ensure!(args.get("reveal").is_none(), "Unsupported finding argument");
+                args.clone()
+            };
+            let id = store.request_finding(origin, &payload)?;
+            let deadline = Instant::now() + Duration::from_secs(if name == "open_diff" { 5 } else { 60 });
             let result = async {
                 loop {
                     if let Some(reply) = store.finding_answer(&id)? {
@@ -148,7 +152,12 @@ pub async fn call(db: &Path, origin: &str, name: &str, args: &Value, plan: bool)
                         }
                         return Ok(reply);
                     }
-                    ensure!(Instant::now() < deadline, "The owning review window did not acknowledge the finding");
+                    if Instant::now() >= deadline {
+                        if name == "open_diff" {
+                            return Ok(json!({"status":"unavailable","reason":"No visible review window acknowledged the request"}));
+                        }
+                        bail!("The owning review window did not acknowledge the finding");
+                    }
                     tokio::time::sleep(Duration::from_millis(100)).await;
                 }
             }

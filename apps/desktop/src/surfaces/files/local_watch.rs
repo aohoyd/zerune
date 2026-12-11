@@ -21,7 +21,7 @@ type Changes = Arc<Mutex<Batch>>;
 const RETRY_DELAY: Duration = Duration::from_secs(5);
 
 #[derive(Eq, Hash, PartialEq)]
-enum ChangedPath { File(PathBuf), GitMetadata, Sibling }
+enum ChangedPath { File(PathBuf), GitMetadata, WorkingIndex, Sibling }
 
 enum Batch {
     Paths(HashMap<ChangedPath, bool>),
@@ -80,8 +80,9 @@ impl Batch {
                 *self = Self::Rewatch;
                 return;
             }
-            if git.is_some_and(|metadata| metadata.includes(&path)) {
-                paths.insert(ChangedPath::GitMetadata, true);
+            if let Some(metadata) = git.filter(|metadata| metadata.includes(&path)) {
+                let change = if metadata.is_index(&path) { ChangedPath::WorkingIndex } else { ChangedPath::GitMetadata };
+                paths.insert(change, true);
                 continue;
             }
             let Ok(relative) = path.strip_prefix(physical) else {
@@ -368,11 +369,8 @@ fn poll(app: &mut App, tx: &mut rune::Tx) -> bool {
         Effect::Paths(root, paths) => {
             let location = json!({ "directory": root });
             for (path, structural) in paths {
-                if matches!(path, ChangedPath::Sibling) { continue; }
+                if matches!(path, ChangedPath::Sibling | ChangedPath::WorkingIndex) { continue; }
                 let ChangedPath::File(relative) = path else {
-                    if let Some(sid) = app.active_session_id().map(str::to_owned) {
-                        crate::review::branch::refs_changed(app, &sid);
-                    }
                     continue;
                 };
                 let file = Path::new(&root).join(relative);

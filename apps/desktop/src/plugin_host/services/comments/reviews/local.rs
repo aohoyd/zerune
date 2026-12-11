@@ -274,13 +274,9 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
         let sid = arg_str(ctx, args, 0)?;
         let path = arg_str(ctx, args, 1)?;
         with_app("Comments.ReviewLocalSelection", |app| {
-            let Some(doc) = app.kernel.slots.get(&crate::review::REVIEW).sessions.get(&sid)
-                .filter(|_| app.active_session_id() == Some(&sid)).map(|sr| &sr.diffs) else { return Ok(Val::NULL) };
-            let Some(range) = doc.selection().filter(|r| r.start.side == r.end.side) else { return Ok(Val::NULL) };
-            let Some(f) = doc.files().get(range.file).filter(|f| f.path() == path) else { return Ok(Val::NULL) };
-            let (start, end) = (range.start.line.min(range.end.line), range.start.line.max(range.end.line));
+            let Some((sr,f,side,start,end))=crate::plugin_host::native::diff::companion::selected_lines(app,&sid,&path) else {return Ok(Val::NULL)};
+            let doc=&sr.diffs;
             if end - start >= MAX_LINES { return Err(opencode_plugin_runtime::js::JsError::runtime("Select up to 128 lines")); }
-            let side = range.start.side;
             let source_path = if side == Side::Old { &f.old_path } else { &f.new_path };
             let Some(source_path) = source_path else { return Ok(Val::NULL) };
             let excerpt = capture(f, side, start, end).or_else(|| {

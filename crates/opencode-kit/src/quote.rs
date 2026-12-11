@@ -30,7 +30,7 @@ impl<'de> serde::Deserialize<'de> for PromptComment {
         #[serde(field_identifier, rename_all = "snake_case")]
         enum Field {
             Text, Comment, Source, Path, Lines, Side, EndSide, Preview,
-            Origin, Id, Label, Title, Subtitle, Icon, Subject, Href,
+            Origin, Id, Label, Title, Subtitle, Icon, Subject, Href, ReviewCommentId, ReviewDraft,
             #[serde(other)]
             Ignore,
         }
@@ -53,6 +53,8 @@ impl<'de> serde::Deserialize<'de> for PromptComment {
             icon: Option<Option<String>>,
             subject: Option<String>,
             href: Option<Option<String>>,
+            review_comment_id: Option<Option<String>>,
+            review_draft: Option<Option<Box<ReviewSelectionDraft>>>,
         }
 
         fn take<'a, A: MapAccess<'a>, T: serde::Deserialize<'a>>(
@@ -92,6 +94,8 @@ impl<'de> serde::Deserialize<'de> for PromptComment {
                         Field::Icon => take(&mut f.icon, &mut map, "icon")?,
                         Field::Subject => take(&mut f.subject, &mut map, "subject")?,
                         Field::Href => take(&mut f.href, &mut map, "href")?,
+                        Field::ReviewCommentId => take(&mut f.review_comment_id, &mut map, "review_comment_id")?,
+                        Field::ReviewDraft => take(&mut f.review_draft, &mut map, "review_draft")?,
                         Field::Ignore => { map.next_value::<IgnoredAny>()?; }
                     }
                 }
@@ -124,6 +128,7 @@ impl<'de> serde::Deserialize<'de> for PromptComment {
                     return Ok(PromptComment::Note(NoteComment {
                         origin, label, title: f.title.flatten(), subtitle: f.subtitle.flatten(),
                         icon: f.icon.flatten(), subject, comment, href: f.href.flatten(),
+                        review_comment_id: f.review_comment_id.flatten(), review_draft: f.review_draft.flatten(),
                         live_subject: None, live_href: None,
                     }));
                 }
@@ -166,10 +171,18 @@ impl PromptComment {
     pub fn note(&self) -> Option<&NoteComment> { match self { Self::Note(n) => Some(n), _ => None } }
 }
 
+mod wire;
+pub(crate) use wire::WireCommentFields;
+mod review;
+pub use review::{ReviewSelectionDraft, ReviewSelectionPhase};
+
 /// A note attached by a plugin (Desktop's `NoteComment`, `composer/schema.ts`, `browser/comment.ts`):
 /// an element annotation or whole-page browser note with optional live ref subject kept in-process.
 #[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct NoteComment {
+    /// Kept by draft serialization. Wire metadata carries only the frozen capture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_draft: Option<Box<ReviewSelectionDraft>>,
     /// Stable Rune review record for restoring a queued note across restarts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_comment_id: Option<String>,
@@ -198,6 +211,10 @@ impl NoteComment {
     /// `formatNoteComment` (`packages/app/src/composer/comment-note.ts:55-58`).
     pub fn prompt_text(&self) -> String { let mut out = String::new(); self.write_prompt_text(&mut out); out }
     fn write_prompt_text(&self, out: &mut String) {
+        if self.origin == "review-selection" {
+            out.push_str(&self.subject);
+            return;
+        }
         let subject = self.live_subject.as_deref().unwrap_or(&self.subject);
         let trimmed = self.comment.trim();
         if trimmed.is_empty() {
@@ -236,6 +253,7 @@ impl NoteComment {
         if v["type"] != "note" { return None; }
         let opt = |k: &str| v[k].as_str().map(str::to_owned);
         Some(NoteComment {
+            review_draft: None,
             review_comment_id: v["reviewCommentID"].as_str().filter(|_| v["origin"] == "review").map(str::to_owned),
             origin: v["origin"].as_str()?.to_owned(), label: v["label"].as_str()?.to_owned(),
             title: opt("title"), subtitle: opt("subtitle"), icon: opt("icon"),
@@ -733,69 +751,4 @@ pub(crate) fn restore_user_comments(id: &str, comments: Vec<PromptComment>) {
     QUOTE_COUNT.store(store.len(), Ordering::Release);
     drop(store);
     crate::model::extras_changed();
-}
-
-/// Raw fields streamed from one `metadata.comments[]` JSON object without building a `Value` DOM.
-#[derive(Default)]
-pub(crate) struct WireCommentFields {
-    pub(crate) ty: Option<String>,
-    pub(crate) ty_non_null: bool,
-    pub(crate) origin: Option<String>,
-    pub(crate) label: Option<String>,
-    pub(crate) title: Option<String>,
-    pub(crate) subtitle: Option<String>,
-    pub(crate) icon: Option<String>,
-    pub(crate) subject: Option<String>,
-    pub(crate) href: Option<String>,
-    pub(crate) text: Option<String>,
-    pub(crate) comment: Option<String>,
-    pub(crate) source: Option<Value>,
-    pub(crate) path: Option<String>,
-    pub(crate) preview: Option<String>,
-    pub(crate) lines: Option<(u32, u32)>,
-    pub(crate) side: Option<DiffSide>,
-    pub(crate) end_side: Option<DiffSide>,
-}
-
-impl PromptComment {
-    /// Zero-DOM counterpart to [`PromptComment::parse`] over streamed [`WireCommentFields`].
-    pub(crate) fn from_wire_fields(f: WireCommentFields) -> Option<PromptComment> {
-        match f.ty.as_deref() {
-            Some("note") => Some(PromptComment::Note(NoteComment {
-                origin: f.origin?,
-                label: f.label?,
-                title: f.title,
-                subtitle: f.subtitle,
-                icon: f.icon,
-                subject: f.subject?,
-                comment: f.comment.unwrap_or_default(),
-                href: f.href,
-                live_subject: None,
-                live_href: None,
-            })),
-            Some("quote") => Some(PromptComment::Quote(Quote {
-                text: f.text?,
-                comment: f.comment,
-                source: f.source,
-            })),
-            _ if !f.ty_non_null || f.ty.as_deref() == Some("file") => {
-                let origin = match f.origin.as_deref() {
-                    Some("review") => Some(CommentOrigin::Review),
-                    Some("file") => Some(CommentOrigin::File),
-                    _ => None,
-                };
-                Some(PromptComment::File(FileComment {
-                    path: f.path?,
-                    lines: f.lines,
-                    side: f.lines.and(f.side),
-                    end_side: f.lines.and(f.end_side),
-                    comment: f.comment?,
-                    preview: f.preview,
-                    origin,
-                    id: None,
-                }))
-            }
-            _ => None,
-        }
-    }
 }

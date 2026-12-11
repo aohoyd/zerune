@@ -11,7 +11,7 @@ pub fn tools() -> Vec<McpTool> {
     tools
         .into_iter()
         // OpenCode gets this tool directly from the review plugin. Local harnesses use the journal.
-        .filter(|t| t["name"] != "add_review_comment")
+        .filter(|t| !matches!(t["name"].as_str(), Some("add_review_comment" | "open_diff")))
         .map(|t| {
             McpTool::new(
                 t["name"].as_str().unwrap_or_default(),

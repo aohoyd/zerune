@@ -519,7 +519,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, thr
             return ui.col({ w: "full", grow: 1, minH: 0 }, [ui.fileTree(treeProps)]);
         }
     );
-    return ui.col({ w: "full", h: "full" }, [header, filter, ...(totals.files || !threads?.has ? [list] : []), ...(threads?.sidebar(query) || []), ...(env.footer ? [env.footer] : env.localFooter ? [env.localFooter(sid, doc)] : [])]);
+    return ui.col({ w: "full", h: "full" }, [header, filter, ...(totals.files || !threads?.has ? [list] : []), ...(threads?.sidebar(query) || []), ...(env.footer ? [env.footer] : env.localFooter ? [env.localFooter(sid, doc, threads)] : [])]);
 }
 
 // The toolbar: with the sidebar shut its title, totals and the file's place; the file arrows;
@@ -756,9 +756,11 @@ panel.wide = function (env, view, props) {
     }
     if (env.notice) main.push(ui.text(env.notice, { px: 16, wrap: true, color: "text-weak" }));
     if (threads) {
-        const controls = [threads.addButton(active)];
-        if (threads.general.length && active) controls.push(ui.button({text:env.I18n.T("comments.group")+" ("+threads.general.length+")",size:"small",variant:"ghost",onPress:threads.selectGeneral}));
-        main.push(ui.row({w:"full",gap:4,align:"center",px:8},controls));
+        if (threads.general.length && active) {
+            main.push(ui.row({w:"full",align:"center",px:8}, [
+                ui.button({text:env.I18n.T("comments.group")+" ("+threads.general.length+")",size:"small",variant:"ghost",onPress:threads.selectGeneral}),
+            ]));
+        }
         if (!active && threads.general.length) main.push(ui.text(env.I18n.T("comments.group"), {px:8, size:13, weight:"medium"}));
         if (threads.ordered.length) main.push(ui.col({w:"full",maxH:threads.canDiff ? 190 : undefined, minH:0, grow:threads.canDiff ? 0 : 1,scrollY:true},threads.ordered.map(threads.note)));
     }
@@ -791,6 +793,8 @@ panel.wide = function (env, view, props) {
         }
         main.push(ui.diffView(diffProps));
     }
+    const maxW = Math.min(480, Math.max(200, props.width * 0.6));
+    if (!bar.opened && !env.request) main.push(env.localFooter(sid, doc, threads));
     return ui.panelSidebar({ id: "review", maxWidth: maxW }, [
         bar.opened ? sidebar(env, view, sid, doc, cur.marks, active, cur.treeVersion, bar.side, compact, threads) : ui.col({}, []),
         ui.col({ w: "full", h: "full" }, main),
@@ -825,13 +829,13 @@ panel.mobile = function (env, view, props) {
         },
         [ui.row({ align: "center" }, [panel.title(env, view, sid, "narrow-review-scope"), ...(base ? [base.button()] : []), chatButton(env,sid,doc)])]
     );
-    if (!threads) return diff;
+    if (!threads) return ui.col({w:"full",h:"full"},[diff,env.localFooter(sid,doc,threads)]);
     const loose = threads.records.filter((c) => !c.projected || c.resolution === "resolved");
     if (threads.picked && loose.includes(threads.picked)) {
         loose.splice(loose.indexOf(threads.picked), 1);
         loose.unshift(threads.picked);
     }
-    return ui.col({w:"full",h:"full"},[diff,ui.row({align:"center",px:8},[threads.addButton(null)]),
+    return ui.col({w:"full",h:"full"},[diff,env.localFooter(sid,doc,threads),
         ...(loose.length ? [ui.col({key:"review-loose-" + (threads.picked?.id || ""),w:"full",maxH:200,scrollY:true},loose.map(threads.note))] : [])]);
 };
 

@@ -1,4 +1,3 @@
-const runCheckoutGit = require("./checkout_git");
 // The official packages/gui-plugins/src/review/panel.tsx passes comments into the preview.
 // Threads outside its hunks share the file's review entry; general comments have their own entry.
 const ui = require("@opencode/ui");
@@ -25,7 +24,7 @@ function step(state, event) {
 function attach(ctx, env, refresh) {
     const comments = ctx.GetService("Comments"), sessions = env.Sessions;
     const dialog = ctx.GetService("Dialog"), workspace = ctx.GetService("Workspace");
-    const toast = ctx.GetService("Toast"), process = ctx.GetService("Process");
+    const toast = ctx.GetService("Toast");
     const tr = (key) => env.I18n.T("comments." + key);
     let state = idle, retained = null;
     const update = (event) => {
@@ -69,9 +68,9 @@ function attach(ctx, env, refresh) {
         if (!session || session.id !== sid || !owns(sid, reference)) throw new Error(tr("unavailable"));
         const doc = env.docs[sid] || require("./panel").doc(env, sid);
         if (!doc.HasBranchBases()) return "";
-        const result = await runCheckoutGit(process, session.directory, ["rev-parse", "--show-prefix"], 5);
-        if (!result.ok || !owns(sid, reference)) throw new Error(tr("unavailable"));
-        return result.stdout.replace(/[\r\n]+$/, "");
+        const checkout = await doc.CheckoutAsync();
+        if (!checkout || !owns(sid, reference)) throw new Error(tr("unavailable"));
+        return checkout.prefix;
     }
     function relative(path, directory) {
         const rel = workspace.Relative(path, directory);
@@ -248,31 +247,6 @@ function attach(ctx, env, refresh) {
                     () => update({kind : "general", sid})));
             return rows.length ? [ ui.col({maxH : 180, scrollY : true, w : "full"}, rows) ] : [];
         }
-        function addButton(path) {
-            return ui.iconButton({
-                key : "local-add-comment",
-                icon : "plus",
-                label : tr("add"),
-                help : tr("add"),
-                size : "small",
-                variant : "ghost-muted",
-                onPress : safely(async () => {
-                    let placement = {kind : "general"};
-                    if (path) {
-                        const selected = comments.ReviewLocalSelection(sid, path);
-                        const options = [
-                            {value : "file", label : tr("file")}, {value : "general", label : tr("general")}
-                        ];
-                        if (selected) options.unshift({value : "line", label : tr("selection")});
-                        const choice = await dialog.SelectAsync({title : tr("add"), options});
-                        if (!choice) return;
-                        if (choice === "file") placement = {kind : "file", path};
-                        if (choice === "line") placement = selected;
-                    }
-                    await add(sid, reference, placement);
-                })
-            });
-        }
         return {
             active,
             extras,
@@ -283,7 +257,6 @@ function attach(ctx, env, refresh) {
             annotations,
             sidebar,
             note,
-            addButton,
             has : records.length > 0,
             canDiff : changed.has(active),
             groups,

@@ -26,9 +26,9 @@ pub struct Draft {
 }
 
 impl Draft {
-    /// Nothing to send: no words, files or paths.
+    /// Whether this draft has words, files, paths or comment context to send.
     pub fn is_empty(&self) -> bool {
-        self.entry.text.trim().is_empty() && self.files.is_empty() && self.paths.is_empty()
+        self.entry.text.trim().is_empty() && self.files.is_empty() && self.paths.is_empty() && self.quotes.is_empty()
     }
 }
 
@@ -216,7 +216,9 @@ pub(super) fn confirm_edit_impl(host: &mut dyn QueueHost, alternate: bool) -> Co
             .unwrap_or_default();
     }
     let inline = opencode_kit::prompt::attachment_inputs_with_mentions(host.composer_files(), &wire.attachment_mentions);
+    let Some(comments) = host.edit_context() else { return ConfirmedEdit::None };
     let prompt = Prompt {
+        comments,
         text: opencode_kit::prompt::path_lines(&wire.text, &refs),
         files: wire.files.into_iter().chain(inline).collect(),
         agents: wire.agents,

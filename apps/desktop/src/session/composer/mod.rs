@@ -16,3 +16,4 @@ pub mod suggestions;
 pub mod undo;
 #[cfg(target_os = "windows")]
 pub(crate) mod win_clipboard;
+pub(crate) mod review_attachment;

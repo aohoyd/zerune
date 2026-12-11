@@ -18,6 +18,8 @@ To refer to another chat, type `@` in the composer and select the session from t
 
 Use **Review in chat** to ask Codex or Claude Code to review the selected changes. Agents can use `add_review_comment` to record a finding on a line, on a whole file, or under **General comments**. Local findings can cover unchanged files and lines outside the diff. Each finding includes a severity and appears in the owning session’s Review panel. When reviewing a hosted PR or MR snapshot, you can choose which findings to publish to the request.
 
+A review attachment carries its displayed diff text and a comparison reference. Use `open_diff` with the repository-relative `path`, `side` (`old` or `new`), and inclusive one-based `startLine` and `endLine` to point to a displayed range. Pass the attachment’s `comparison` object when referring back to its lines. An `exact` response includes the revealed coordinates. `stale` and `unavailable` responses include a reason and preserve the current view. An agent highlight leaves the composer’s selected attachment alone.
+
 In plan mode, proposals open in the session’s **Plan Review** tab. Select a line, write a note, and press Enter in the line editor to save it. In the session composer, press Enter or click **Send** with an empty draft and no saved notes to start implementation. Typed feedback or saved notes ask the planner for a revision. Send ordinary attachments separately. A planning command can also open a saved Markdown file with the session’s `review_plan` MCP tool. Approving a saved file returns the decision to that command.
 
 When Codex or Claude Code spawns a native subagent, select it in the **Running** popover above the composer or in the timeline to open its read-only transcript.

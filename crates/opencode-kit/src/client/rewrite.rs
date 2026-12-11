@@ -662,12 +662,14 @@ pub fn edited_admission(_session: &str, payload: &Value, prompt: &Prompt) -> Val
     let mut metadata = payload["metadata"].as_object().cloned().unwrap_or_else(Map::new);
     // Presentation metadata reads only with a comments list; when the editor showed the notes as
     // text, the edit owns them and the comments go.
-    metadata.insert("comments".into(), if notes.is_empty() { json!([]) } else { payload["metadata"]["comments"].clone() });
+    let mut comments = if notes.is_empty() { Vec::new() } else { listed(&payload["metadata"], "comments").to_vec() };
+    comments.extend(prompt.comments.iter().map(crate::quote::PromptComment::json));
+    metadata.insert("comments".into(), comments.into());
     metadata.insert("displayText".into(), text.clone().into());
     metadata.insert("attachments".into(), prompt.attachments.iter().map(crate::prompt::PathAttachment::json).collect());
     // `sessionID` is passed in the URL path only (`packages/protocol/src/groups/session.ts`).
     json!({
-        "text": format!("{}{notes}", request["text"].as_str().unwrap_or_default()),
+        "text": crate::quote::model_text(&format!("{}{notes}", request["text"].as_str().unwrap_or_default()), &prompt.comments),
         "files": files,
         "agents": agents,
         "skills": skills,

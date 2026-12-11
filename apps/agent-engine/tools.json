@@ -147,6 +147,22 @@
     }
   },
   {
+    "name": "open_diff",
+    "description": "Open a file in the originating session’s Review panel, optionally near a new-side line. Returns opened or unavailable.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": {"type":"string"},
+        "side": {"type":"string","enum":["new"]},
+        "line": {"type":"integer","minimum":1},
+        "startLine": {"type":"integer","minimum":1},
+        "endLine": {"type":"integer","minimum":1},
+        "comparison": {"type":"object"}
+      },
+      "required":["path"]
+    }
+  },
+  {
     "name": "add_review_comment",
     "description": "Record one finding for the review reference supplied with an explicit review request. A local session accepts general, file and line findings anywhere in the repository. A hosted snapshot accepts general or in-hunk inline findings.",
     "inputSchema": {

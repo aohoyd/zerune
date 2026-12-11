@@ -27,7 +27,7 @@ struct Annotation {
 
 pub(in crate::plugin_host::native) enum Origin {
     Custom(u64),
-    Session(Rc<dyn LineNotes<App>>),
+    Session(String, Rc<dyn LineNotes<App>>),
 }
 
 struct Notes {
@@ -35,6 +35,7 @@ struct Notes {
     annotations: Vec<Annotation>,
     stamp: u64,
     press: Press,
+    hunk_label: Option<String>,
 }
 
 pub(in crate::plugin_host::native) fn from_props(
@@ -57,6 +58,7 @@ pub(in crate::plugin_host::native) fn from_props(
         document,
         annotations,
         stamp: hash.finish(),
+        hunk_label: a.string("attachHunkLabel").map(str::to_owned),
         press,
     })))
 }
@@ -73,14 +75,34 @@ impl Annotation {
 }
 
 impl LineNotes<App> for Notes {
+    fn hunk_header(&self, path: &str, index: usize) -> Option<El> {
+        let Origin::Session(sid, _) = &self.document else {
+            return None;
+        };
+        let (sid, path) = (sid.clone(), path.to_owned());
+        let label = self.hunk_label.as_ref()?.clone();
+        Some(
+            rune::row()
+                .key(format!("review-attach-hunk-{index}"))
+                .role("button")
+                .label(label.clone())
+                .focusable(true)
+                .child(text(label).font(UI_SMALL))
+                .on_press(move |app: &mut App, tx: &mut Tx| {
+                    crate::plugin_host::native::diff::companion::attach_hunk(
+                        app, &sid, &path, index, tx,
+                    )
+                }),
+        )
+    }
     fn version(&self, app: &App, path: &str) -> u64 {
         match &self.document {
             Origin::Custom(_) => self.stamp,
-            Origin::Session(drafts) => self.stamp ^ drafts.version(app, path).rotate_left(1),
+            Origin::Session(_, drafts) => self.stamp ^ drafts.version(app, path).rotate_left(1),
         }
     }
     fn commented(&self, app: &App, path: &str, side: Side, line: u32) -> bool {
-        matches!(&self.document, Origin::Session(drafts) if drafts.commented(app, path, side, line))
+        matches!(&self.document, Origin::Session(_, drafts) if drafts.commented(app, path, side, line))
             || self
                 .annotations
                 .iter()
@@ -88,7 +110,7 @@ impl LineNotes<App> for Notes {
     }
     fn annotations(&self, app: &App, p: &Pal, path: &str, side: Side, line: u32) -> Vec<El> {
         let mut rows = match &self.document {
-            Origin::Session(drafts) => drafts.annotations(app, p, path, side, line),
+            Origin::Session(_, drafts) => drafts.annotations(app, p, path, side, line),
             Origin::Custom(_) => Vec::new(),
         };
         rows.extend(
@@ -132,7 +154,7 @@ impl LineNotes<App> for Notes {
     fn plus(&self, s: &mut App, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
         let document = match &self.document {
             Origin::Custom(id) => id,
-            Origin::Session(drafts) => return drafts.plus(s, path, side, line, tx),
+            Origin::Session(_, drafts) => return drafts.plus(s, path, side, line, tx),
         };
         let side = side.unwrap_or(Side::New);
         let selected = s
@@ -166,8 +188,19 @@ impl LineNotes<App> for Notes {
         );
     }
     fn handoff(&self, s: &mut App, path: &str, h: Handoff, tx: &mut Tx) {
-        if let Origin::Session(drafts) = &self.document {
+        if let Origin::Session(_, drafts) = &self.document {
             drafts.handoff(s, path, h, tx);
+            if let Origin::Session(sid, _) = &self.document {
+                match h {
+                    Handoff::Ended(Some(r)) => {
+                        crate::plugin_host::native::diff::companion::gesture(s, sid, path, r, tx)
+                    }
+                    Handoff::Unselected(_) if s.active_session_id() == Some(sid) => {
+                        crate::plugin_host::native::diff::companion::clear(s, sid, tx)
+                    }
+                    _ => {}
+                }
+            }
         }
     }
     fn text_selection(
@@ -178,16 +211,21 @@ impl LineNotes<App> for Notes {
         selected: Option<(&str, LineRange, bool)>,
         tx: &mut Tx,
     ) {
-        if let Origin::Session(drafts) = &self.document {
+        if let Origin::Session(_, drafts) = &self.document {
             drafts.text_selection(s, viewer, dragging, selected, tx);
+            if let (false, Some((path, r, _)), Origin::Session(sid, _)) =
+                (dragging, selected, &self.document)
+            {
+                crate::plugin_host::native::diff::companion::gesture(s, sid, path, r, tx);
+            }
         }
     }
     fn plus_quiet(&self, s: &App) -> bool {
-        matches!(&self.document, Origin::Session(drafts) if drafts.plus_quiet(s))
+        matches!(&self.document, Origin::Session(_, drafts) if drafts.plus_quiet(s))
     }
     fn pointer_moved(&self, s: &mut App, tx: &mut Tx) {
         match &self.document {
-            Origin::Session(drafts) => drafts.pointer_moved(s, tx),
+            Origin::Session(_, drafts) => drafts.pointer_moved(s, tx),
             Origin::Custom(_) => tx.live_only(),
         }
     }

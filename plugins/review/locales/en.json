@@ -1,4 +1,5 @@
 {
+  "comments.empty": "No comments yet",
   "base.choose": "Choose base",
   "base.server": "Server default base",
   "base.serverHelp": "This server chooses the comparison base.",

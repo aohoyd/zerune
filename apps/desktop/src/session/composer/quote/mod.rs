@@ -250,7 +250,7 @@ impl QuoteHost for App {
         if origin == "browser" {
             self.reveal_browser_note_href(href, tx);
         }
-        let _ = (origin, href, tx);
+        crate::session::composer::review_attachment::open(self, origin, href, tx);
     }
 }
 

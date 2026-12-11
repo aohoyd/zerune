@@ -20,7 +20,6 @@ pub(crate) mod split;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod story;
 mod withdrawn;
-
 pub(crate) use drafts::owns_session_draft;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 pub use opencode_feature_inbox::queue::base_rows;
@@ -365,48 +364,13 @@ impl QueueHost for App {
     fn set_parked_draft(&mut self, session: &str, draft: machine::Draft) {
         drafts::set_parked_draft(self, session, draft);
     }
-
+    fn queue_composer_shown(&self, session: &str) -> bool { withdrawn::shown(self, session) }
+    fn restore_review_notes(&mut self, session: &str, admission: &str) { withdrawn::restore_review_notes(self, session, admission); }
     fn merge_parked_draft(&mut self, session: &str, text: String, files: Vec<Attachment>, paths: Vec<PathAttachment>) {
         drafts::merge_parked_draft(self, session, text, files, paths);
     }
 
-    fn queue_composer_shown(&self, session: &str) -> bool {
-        withdrawn::shown(self, session)
-    }
-
-    fn restore_review_notes(&mut self, session: &str, admission: &str) {
-        // Prefer the local journal, then recover the note from the server's admission.
-        let wire = opencode_kit::model::user_comments(admission);
-        let source = self.unsent.get(admission)
-            .filter(|s| s.session == session)
-            .and_then(|s| s.prompt.as_ref())
-            .map_or(wire.as_ref(), |p| p.comments.as_slice());
-        let notes: Vec<_> = source.iter().filter(|c| c.note().is_some_and(|n| n.origin == "review")).cloned().collect();
-        if notes.is_empty() { return; }
-        if withdrawn::shown(self, session) {
-            let quotes = self.kernel.slots.get_mut(&crate::quote::QUOTE);
-            for note in notes {
-                if !quotes.items.iter().any(|q| withdrawn::same_note(&q.comment, &note)) {
-                    quotes.push(note);
-                }
-            }
-        } else {
-            withdrawn::defer(self, session, |draft| {
-                for note in notes {
-                    if !draft.notes.iter().any(|q| withdrawn::same_note(q, &note)) { draft.notes.push(note); }
-                }
-            });
-        }
-    }
-
-    fn merge_parked_draft(&mut self, session: &str, text: String, files: Vec<Attachment>, paths: Vec<PathAttachment>) {
-        withdrawn::defer(self, session, |draft| {
-            draft.text = machine::merged_text(&draft.text, &text);
-            draft.files.extend(files);
-            draft.paths.extend(paths);
-        });
-    }
-
+    fn edit_context(&mut self) -> Option<Vec<PromptComment>> { withdrawn::edit_context(self) }
     fn edit_wire(&self) -> EditWire {
         let wire = self.mention_wire();
         EditWire { text: wire.text, display: wire.display, agents: wire.agents, skills: wire.skills, files: wire.files, attachment_mentions: wire.attachment_mentions }
@@ -640,7 +604,10 @@ impl Feature<App> for InboxFeature {
             .register_slot(&QUEUE_OPS)
             .register_slot(&QUEUE_DRAG)
             .register_slot(&QUEUE_RUNS)
-            .register_slot(&QUEUE_HOLD);
+            .register_slot(&QUEUE_HOLD)
+            .register_slot(&withdrawn::CHECKED);
+        builder.schedule(crate::tick::stage::REACT_SHELL, "inbox.withdrawn_draft", |s, _, _| withdrawn::poll(s))
+            .after("restore.show_draft");
         builder.register_escape_layer(
             EscapeLayer::new(
                 "escape.run",

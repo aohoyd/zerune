@@ -323,7 +323,7 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
         }
         request["base"] = json!(base);
     }
-    let payload = attachments::Payload::new(s, draft.clone());
+    let Some(payload) = attachments::Payload::new(s, draft.clone()) else { return true };
     if let Err(e) = command_with_payload(s, request, Some(payload)) {
         crate::status_toast::fail(s, "Send failed", e);
     } else {
