@@ -2,11 +2,9 @@
 //! queue-panel.tsx, a stopped queue resumes from the Send action on its first row.
 use crate::App;
 use opencode_kernel::Slot;
-use opencode_ui::{
-    palette::Pal,
-    style::{UI_MED, dock_w},
-};
-use rune::{El, col, row, text};
+use opencode_ui::{palette::Pal, style::dock_w};
+use rune::{El, Icon, col, icon, row, text};
+use rune_theme_opencode::icons as ic;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -60,15 +58,16 @@ pub(crate) fn panel(s: &App, p: &Pal, session: &str) -> Option<El> {
                     .color(p.muted),
             );
         // Match the per-prompt actions in packages/app/src/session/composer/queue-panel.tsx.
-        let action = |op: &'static str, label: &'static str| {
+        let action = |op: &'static str, label: &'static str, glyph: &'static Icon| {
             let (session, message) = (session.to_owned(), prompt.message.clone());
             row()
                 .key(op)
                 .role("button")
                 .label(label)
-                .px(8.0)
-                .h(24.0)
-                .center_y()
+                .help(label)
+                .help_above()
+                .size(24.0, 24.0)
+                .center()
                 .radius(4.0)
                 .hover(p.hover)
                 .press(p.pressed)
@@ -78,24 +77,27 @@ pub(crate) fn panel(s: &App, p: &Pal, session: &str) -> Option<El> {
                         crate::status_toast::fail(s, label, error);
                     }
                 })
-                .child(text(label).font(UI_MED).color(p.faint))
+                .child(icon(glyph, 16.0).color(p.icon_muted))
         };
         if prompt.parked {
             if index == 0 {
                 item = item.child(action(
                     "resumeQueue",
                     opencode_i18n::t!("session.queue.send"),
+                    &ic::ARROW_UP,
                 ));
             }
         } else {
             item = item.child(action(
                 "steerQueued",
                 opencode_i18n::t!("session.queue.steer"),
+                &ic::ARROW_UP,
             ));
         }
         item = item.child(action(
             "removeQueued",
             opencode_i18n::t!("session.queue.remove"),
+            &ic::XMARK_SMALL,
         ));
         list = list.child(item);
     }

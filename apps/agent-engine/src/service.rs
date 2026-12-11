@@ -1,5 +1,6 @@
 mod discovery;
 mod queue;
+mod rewind;
 use queue::Delivery;
 use std::collections::HashMap;
 
@@ -79,6 +80,8 @@ enum Command {
         #[serde(skip_deserializing)]
         startup: Option<String>,
     },
+    Rewind { session: String, boundary: Option<String> },
+    Fork { session: String, destination: String, before: Option<String>, title: String },
     List,
     DecidePlan { session: String, proposal: String, feedback: Option<String> },
     CancelReview { session: String, revision: String },
@@ -107,6 +110,7 @@ enum Command {
         after: i64,
     },
     Send {
+        boundary: Option<String>,
         session: String,
         message: String,
         text: String,
@@ -264,7 +268,7 @@ impl Manager {
                     self.store.replied(key, json!({"id":id,"result":null}))?;
                     return Ok(false);
                 }
-                Ok(Envelope { id, queue_if_busy: true, command: Command::Send { session, message, .. } })
+                Ok(Envelope { id, queue_if_busy: true, command: Command::Send { session, message, boundary: None, .. } })
                     if self.busy(&session) || self.store.has_queued_prompt(&session)? => {
                     self.store.queue_prompt(&session, &message, &line)?;
                     json!({"id":id,"result":{"queued":true}})
@@ -281,25 +285,6 @@ impl Manager {
         Ok(true)
     }
 
-    fn dispatch_queue(&mut self) -> Result<()> {
-        // A follow-up waits for the current turn (packages/app/src/composer/model.ts).
-        // Keep the entire wire request so attachments and command invocations survive a restart.
-        for (session, message) in self.store.queued_heads()? {
-            if self.busy(&session) { continue; }
-            let body = self.store.queued_body(&session, &message)?;
-            let envelope: Envelope = serde_json::from_str(&body)?;
-            if let Err(error) = self.command(envelope.command) {
-                let wire: Value = serde_json::from_str(&body)?;
-                if !self.store.sent(&session, &message)? {
-                    self.store.append(&session, &message, &json!({"type":"user","text":wire["text"],"metadata":wire["extras"]["metadata"]}), None)?;
-                }
-                self.store.append(&session, &message, &json!({"type":"done","status":"errored","error":error.to_string()}), None)?;
-            }
-            self.store.dequeue_prompt(&session, &message)?;
-        }
-
-        Ok(())
-    }
     fn busy(&self, session: &str) -> bool {
         self.live.get(session).is_some_and(|live| !matches!(live.state, Turn::Settled(_)))
     }
@@ -313,7 +298,7 @@ impl Manager {
             Command::DecidePlan { session, proposal, feedback } => {
                 let opts = self.store.plan_options(&session, &proposal)?;
                 let plan = feedback.is_some();
-                self.command(Command::Send { session, message: uuid::Uuid::new_v4().to_string(),
+                self.command(Command::Send { boundary: None, session, message: uuid::Uuid::new_v4().to_string(),
                     text: feedback.unwrap_or_else(|| "Implement the plan.".into()), extras: Default::default(), encoded: None,
                     model: opts["model"].as_str().map(str::to_owned), reasoning: serde_json::from_value(opts["reasoning"].clone())?,
                     access: serde_json::from_value(opts["access"].clone())?, plan: Some(plan) })
@@ -357,7 +342,7 @@ impl Manager {
                     })?,
                 };
                 self.command(Command::Send {
-                    session,
+                    boundary: None, session,
                     message,
                     text,
                     extras,
@@ -433,8 +418,7 @@ impl Manager {
                         || self
                             .live
                             .get(&session)
-                            .is_none_or(|live| matches!(live.state, Turn::Settled(_))
-                            || (delivery == Delivery::Steer && matches!(live.state, Turn::Running))),
+                            .is_none_or(|live| matches!(live.state, Turn::Settled(_))),
                     "session has an active turn"
                 );
                 self.store.append(
@@ -445,10 +429,12 @@ impl Manager {
                 )?;
                 Ok(Value::Null)
             }
+            Command::Rewind { session, boundary } => self.rewind(&session, boundary.as_deref()),
+            Command::Fork { session, destination, before, title } => self.store.fork(&session, &destination, before.as_deref(), &title),
             Command::List => Ok(json!(self.store.sessions()?)),
             Command::Read { session, after } => Ok(json!(self.store.events(&session, after)?)),
             Command::Send {
-                session,
+                boundary, session,
                 message,
                 text,
                 extras,
@@ -468,10 +454,15 @@ impl Manager {
                 ensure!(
                     self.live
                         .get(&session)
-                        .is_none_or(|live| matches!(live.state, Turn::Settled(_))),
+                        .is_none_or(|live| {
+                            matches!(live.state, Turn::Settled(_))
+                                || (delivery == Delivery::Steer && matches!(live.state, Turn::Running))
+                        }),
                     "session already has an active turn"
                 );
-                let (id, cwd, resume) = self.store.session(&session)?;
+                ensure!(boundary == self.store.boundary(&session)?, "The rewind position changed. Open the chat and send again.");
+                let (id, cwd, mut resume) = self.store.session(&session)?;
+                if boundary.is_some() { resume = None; }
                 let harness = driver::driver(&id)?;
                 ensure!(
                     harness.installed(),
@@ -495,6 +486,7 @@ impl Manager {
                     extras.check_command(&id, &prompt)?;
                     [prompt, extras.context].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
                 };
+                let prompt = if resume.is_none() { self.store.fork_prompt(&session, boundary.as_deref(), prompt)? } else { prompt };
                 let mut request = driver::request(prompt, cwd, model, resume)?;
                 request.harness = Some(harness.id());
                 request.attachments = extras.images;
@@ -529,7 +521,7 @@ impl Manager {
                     .live
                     .get(&session)
                     .filter(|live| {
-                        live.request.plan == request.plan
+                        boundary.is_none() && live.request.plan == request.plan
                             && live.request.env == request.env
                             && !live.steering.is_closed()
                             && !live.cancel.is_cancelled()
@@ -562,7 +554,7 @@ impl Manager {
                 self.store.append(
                     &session,
                     &message,
-                    &json!({"type":"user","text":text,"options":options,"metadata":extras.metadata,
+                    &json!({"type":"user","rewoundFrom":boundary,"text":text,"options":options,"metadata":extras.metadata,
                         "imageToken":image_token,"imageInputs":request.attachments}),
                     None,
                 )?;

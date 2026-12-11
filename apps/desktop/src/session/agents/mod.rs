@@ -18,8 +18,9 @@ pub(crate) mod queue;
 mod plan;
 pub(crate) mod delegation;
 mod history;
+mod sidebar;
 mod routing;
-pub(crate) use routing::{lookup_link, offer, open_session, read_history, owns_page};
+pub(crate) use routing::{lookup_link, offer, open_session, read_history};
 mod options;
 mod timeline;
 mod ownership;
@@ -36,7 +37,6 @@ pub use connection::shutdown;
 pub(crate) use connection::checkout_snapshot_once;
 
 use opencode_kernel::{Feature, KernelBuilder, Slot};
-use opencode_kit::model::SessionInfo;
 use rune::Tx;
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -294,7 +294,7 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
         .cloned()
         .unwrap_or(Value::Null);
     let mut request = json!({"op":"send","queueIfBusy":true,"id":{"submit":scope,"message":message,"session":session},
-        "session":session,"message":message,"text":draft.entry.text,"model":options["model"],"reasoning":options["reasoning"],
+        "session":session,"boundary":s.session(&session).and_then(|i| i.revert()),"message":message,"text":draft.entry.text,"model":options["model"],"reasoning":options["reasoning"],
         "access":crate::pickers::access::selected(s),"plan":mode(s) == Some("plan")});
     if let Some((Harness::OpenCode, _, false)) = picker_scope(s)
         && let Some(pick) = s.composer_ext.pickers.selections.get(&scope)
@@ -356,9 +356,15 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     let Link::Online(c) = &s.kernel.slots.get(&STATE).link else {
         return catalog_changed;
     };
-    let updates: Vec<_> = c.events.try_iter().take(512).collect();
+    let mut updates = Vec::new();
+    for update in c.events.try_iter().take(512) {
+        let snapshot = update["replayEnds"].is_object();
+        updates.push(update);
+        // Give the sidebar a frame before applying potentially expensive transcript batches.
+        if snapshot { break; }
+    }
     let mut changed = catalog_changed || !updates.is_empty();
-    if updates.len() == 512 {
+    if updates.len() == 512 || updates.last().is_some_and(|update| update["replayEnds"].is_object()) {
         tx.wake_after(std::time::Duration::ZERO);
     }
     for update in updates {
@@ -366,9 +372,20 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             if let Ok(snapshot) = serde_json::from_value(update["ownership"].clone()) {
                 ownership::receive(snapshot);
             }
+            // packages/app/src/shell/titlebar/sidebar-view.ts groups children from session
+            // metadata. Restore those rows before the first transcript replay batch.
+            if let Some(rows) = update["sidebarRows"].as_array() {
+                sidebar::restore(s, rows, ends);
+            }
             s.kernel.slots.get_mut(&STATE).catch_up.step(history::JournalEvent::Connected(ends));
             continue;
         }
+        if let Some(id) = update["id"]["rewind"].as_str() {
+            let result = update["error"].as_str().map_or(Ok(()), |e| Err(opencode_kit::wire_error::WireError::new("rewind", id, opencode_kit::wire_error::WireKind::Shape(e.into()))));
+            opencode_feature_history::rewind::revert_settled(s, id, update["id"]["attempt"].as_u64().unwrap_or_default() as u32, result);
+            continue;
+        }
+        if routing::fork_reply(s, &update, tx) { continue; }
         if queue::receive(s, &update) { continue; }
         if saved_review::receive(s, &update, tx) || plan::receive(s, &update, tx) { continue; }
         if invocations::received(s, &update, tx) { continue; }
@@ -499,39 +516,16 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
     } else if event["type"]=="archiveChanged" {
         if event["archived"]==true {
             if let Some(info)=s.sessions.iter_mut().find(|info|info.id==id){
-                info.archived=opencode_kit::model::OptTimestamp::some(at);let filed=info.clone();s.inbox_file(filed);
+                info.set_archived(opencode_kit::model::OptTimestamp::some(at));let filed=info.clone();s.inbox_file(filed);
             }
         } else {s.unarchive_session_locally(id);}
     } else if event["type"] == "created" {
         ownership::record(id);
-        let mut info = SessionInfo {
-            id: id.into(),
-            directory: event["cwd"].as_str().unwrap_or_default().into(),
-            title: event["harness"].as_str().unwrap_or_default().into(),
-            agent: opencode_kit::model::intern_agent_opt(event["harness"].as_str().unwrap_or_default()),
-            parent: event["parent"].as_str().map(Box::from),
-            created: at,
-            updated: at,
-            ..Default::default()
-        };
-        if let Some(source) = event["sourceCheckout"].as_str()
-            && let Some(project) = s.project_for_session_in(&info, source).map(|p| p.id.clone())
-            && !opencode_kit::project::project_has_sandbox(&project, &info.directory)
-        {
-            opencode_kit::model::add_project_sandbox(&project, info.directory.clone());
-            s.worktree_updated(&project);
-        }
-        info.project = s
-            .project_for_session(&info)
-            .map(|p| opencode_kit::model::intern_project(&p.id))
-            .unwrap_or_default();
+        let info = sidebar::created(s, id, event, at);
         // packages/app/src/session/model.ts resolves the project from
         // the session directory when project metadata arrives later.
         if let Some(old) = s.sessions.iter_mut().find(|row| row.id == id) {
-            old.directory = info.directory;
-            old.agent = info.agent;
-            old.parent = info.parent;
-            if !info.project.is_empty() { old.project = info.project; }
+            sidebar::merge_created(old, info);
         } else {
             s.sessions.insert(0, info);
         }

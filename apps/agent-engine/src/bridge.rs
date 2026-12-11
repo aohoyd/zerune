@@ -67,8 +67,13 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
         let ends = store.replay_ends(cursor)?;
+        let sidebar = if cursor == 0 {
+            store.sidebar_rows(ends.values().copied().max().unwrap_or_default())?
+        } else {
+            Vec::new()
+        };
         let mut out = io::stdout().lock();
-        writeln!(out, "{}", serde_json::json!({"replayEnds": ends, "ownership": store.ownership()?}))?;
+        writeln!(out, "{}", serde_json::json!({"replayEnds": ends, "sidebarRows": sidebar, "ownership": store.ownership()?}))?;
         out.flush()?;
     }
     let mut checkouts = crate::checkout_watch::Subscriptions::default();

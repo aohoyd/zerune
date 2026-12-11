@@ -1,6 +1,8 @@
 pub(crate) mod excerpt;
 pub(crate) mod worktrees;
 mod findings;
+mod fork;
+mod rewind;
 pub(crate) mod queue;
 mod lookup;
 mod titles;
@@ -56,6 +58,7 @@ impl Store {
             CREATE TABLE IF NOT EXISTS events (
                 seq INTEGER PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id),
                 message TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL DEFAULT (unixepoch('subsec')*1000));
+            CREATE INDEX IF NOT EXISTS staged_rewinds ON events(session,seq) WHERE json_extract(body,'$.type')='rewind';
             CREATE INDEX IF NOT EXISTS events_by_session ON events(session,seq);
             CREATE INDEX IF NOT EXISTS deleted_events ON events(session) WHERE body='{\"type\":\"deleted\"}';
             CREATE VIEW IF NOT EXISTS live_sessions AS SELECT * FROM sessions AS s WHERE NOT EXISTS
@@ -81,6 +84,8 @@ impl Store {
         }
         migration.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS image_receipts ON events(session,image_receipt) WHERE image_receipt IS NOT NULL")?;
         ownership::upgrade_spawns(&migration)?;
+        migration.execute_batch("CREATE INDEX IF NOT EXISTS sidebar_session_events ON events(session,seq,json_extract(body,'$.type'),message)
+            WHERE json_extract(body,'$.type') IN ('created','titleChanged','archiveChanged','user','done','sessionStarted','error')")?;
         titles::initialize(&migration)?;
         migration.commit()?;
         Ok(Self(db))
@@ -163,6 +168,38 @@ impl Store {
         rows.map(|r|{
             let (seq,session,message,body,at)=r?;
             Ok((seq,json!({"at":at,"seq":seq,"session":session,"message":message,"event":serde_json::from_str::<Value>(&body)?})))
+        }).collect()
+    }
+
+    /// Scan sidebar-relevant journal entries and return only the latest metadata per chat.
+    pub fn sidebar_rows(&self, through: i64) -> Result<Vec<Value>> {
+        let mut query = self.0.prepare(
+            "WITH marks AS (
+                SELECT seq, session, message, json_extract(body,'$.type') AS kind,
+                    max(CASE WHEN json_extract(body,'$.type')='user' THEN seq END)
+                        OVER (PARTITION BY session ORDER BY seq) AS prompt,
+                    max(CASE WHEN json_extract(body,'$.type')='error' THEN seq END)
+                        OVER (PARTITION BY session,message ORDER BY seq) AS error_seq
+                FROM events WHERE seq<=?1
+                    AND json_extract(body,'$.type') IN ('created','titleChanged','archiveChanged','user','done','sessionStarted','error','rewind')
+             ), latest AS (
+                SELECT max(m.seq) AS seq, m.kind, m.error_seq FROM marks m
+                WHERE m.kind!='error' AND (m.kind!='done' OR m.message=(SELECT message FROM events WHERE seq=m.prompt))
+                GROUP BY m.session,m.kind
+             )
+             SELECT e.session, CASE l.kind
+                WHEN 'user' THEN json_object('type','sidebarBusy')
+                WHEN 'done' THEN json_object('type','sidebarIdle','status',json_extract(e.body,'$.status'),
+                    'failed',coalesce(json_type(e.body,'$.error')='text',0) OR coalesce(json_type(err.body,'$.message')='text',0))
+                ELSE e.body END, CAST(e.at AS INTEGER)
+             FROM latest l JOIN events e ON e.seq=l.seq LEFT JOIN events err ON err.seq=l.error_seq ORDER BY e.seq",
+        )?;
+        let rows = query.query_map([through], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?))
+        })?;
+        rows.map(|row| {
+            let (session, body, at) = row?;
+            Ok(json!({"session":session,"at":at,"event":serde_json::from_str::<Value>(&body)?}))
         }).collect()
     }
 
@@ -376,6 +413,7 @@ impl Store {
         native: Option<&str>,
     ) -> Result<i64> {
         let tx = self.0.transaction()?;
+        if let Some(boundary) = body["rewoundFrom"].as_str().filter(|_| body["type"] == "user") { rewind::commit(&tx, session, boundary)?; }
         // A stopped or interrupted turn cannot consume its outstanding MCP call.
         if body["type"] == "done" {
             tx.execute("UPDATE events SET image_receipt=NULL WHERE session=? AND message=? AND image_receipt IS NOT NULL", params![session, message])?;

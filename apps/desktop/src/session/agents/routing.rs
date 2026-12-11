@@ -5,7 +5,6 @@ use serde_json::json;
 
 use super::{command, history, owns};
 use crate::App;
-use crate::session::pages::PageOutcome;
 
 pub(crate) fn open_session(app: &mut App, session: &str, tx: &mut Tx) -> bool {
     if !owns(app, session) {
@@ -44,15 +43,6 @@ pub(crate) fn lookup_link(id: &str) -> Option<Vec<opencode_kit::model::SessionIn
     rows.iter().any(|info| info.id == id).then_some(rows)
 }
 
-/// OpenCode page reads already in flight can finish after a native chat opens.
-pub(crate) fn owns_page(app: &App, result: &PageOutcome) -> bool {
-    let session = match result {
-        Ok(page) => &page.key.id,
-        Err((key, ..)) => &key.id,
-    };
-    owns(app, session)
-}
-
 /// Returns the dispatch outcome for agent-owned sessions. Other writes use the server writer.
 pub(crate) fn offer(app: &mut App, write: &Write) -> Option<bool> {
     let session = write.session()?;
@@ -64,6 +54,19 @@ pub(crate) fn offer(app: &mut App, write: &Write) -> Option<bool> {
         return None;
     }
     let request = match write {
+        Write::Tracked { ticket, write } if matches!(write.as_ref(), Write::RevertStage { .. } | Write::RevertClear(_)) => {
+            let boundary = match write.as_ref() {
+                Write::RevertStage { message, .. } => Some(message),
+                _ => None,
+            };
+            json!({"op":"rewind","session":session,"boundary":boundary,"id":{"rewind":session,"attempt":ticket.attempt}})
+        }
+        Write::Tracked { ticket, write } if matches!(write.as_ref(), Write::Fork { .. }) => {
+            let Write::Fork { before, .. } = write.as_ref() else { unreachable!() };
+            let title = opencode_feature_history::fork::fork_title(app.session(session).map_or("", |info| &info.title));
+            json!({"op":"fork","session":session,"destination":opencode_kit::client::session_id(),
+                "before":before,"title":title,"id":{"fork":ticket.attempt}})
+        }
         Write::Rename { title, .. } => json!({"op":"rename","session":session,"title":title,"id":{"rename":session,"title":title}}),
         Write::Delete(_) => json!({"op":"delete","session":session,"id":{"delete":session}}),
         Write::Archive(_) | Write::Unarchive(_) => {
@@ -77,4 +80,22 @@ pub(crate) fn offer(app: &mut App, write: &Write) -> Option<bool> {
         }
     };
     Some(command(app, request).is_ok())
+}
+
+pub(super) fn fork_reply(app: &mut App, reply: &serde_json::Value, tx: &mut Tx) -> bool {
+    let Some(attempt) = reply["id"]["fork"].as_u64() else { return false };
+    let result = &reply["result"];
+    let outcome = if let Some(id) = result["session"].as_str() {
+        super::ownership::record(id);
+        let mut info = app.session(id).cloned().unwrap_or_else(|| {
+            super::sidebar::created(app, id, result, *app.now_ms)
+        });
+        if let Some(title) = result["title"].as_str() { info.title = title.into(); }
+        Ok(Some(info))
+    } else {
+        use opencode_kit::wire_error::{WireError, WireKind};
+        Err(WireError::new("fork", "", WireKind::Shape(reply["error"].as_str().unwrap_or("Missing fork result").into())))
+    };
+    opencode_feature_history::fork::settled(app, attempt as u32, outcome, tx);
+    true
 }

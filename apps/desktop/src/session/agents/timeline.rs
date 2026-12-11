@@ -3,6 +3,15 @@ use crate::App;
 use opencode_kit::model::{Assistant, Message, ModelRef, Part, ToolStatus, Transcript};
 use serde_json::Value;
 
+pub(super) fn outcome(status: Option<&str>, failed: bool) -> &'static str {
+    match status {
+        Some("interrupted") => "interrupted",
+        Some("errored") => "failed",
+        _ if failed => "failed",
+        _ => "succeeded",
+    }
+}
+
 pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i64) {
     let kind = event["type"].as_str().unwrap_or_default();
 
@@ -275,12 +284,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
             if let Some(info) = s.sessions.iter_mut().find(|info| info.id == id) {
                 info.updated = now;
                 info.idle = opencode_kit::model::OptTimestamp::some(now);
-                info.set_outcome(Some(match event["status"].as_str() {
-                    Some("interrupted") => "interrupted",
-                    Some("errored") => "failed",
-                    _ if a.error().is_some() => "failed",
-                    _ => "succeeded",
-                }));
+                info.set_outcome(Some(outcome(event["status"].as_str(), a.error().is_some())));
             }
             s.running.remove(id);
             clear_input(s, id);

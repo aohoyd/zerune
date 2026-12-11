@@ -89,7 +89,9 @@ impl Store {
 
     pub fn queued_heads(&self) -> Result<Vec<(String, String)>> {
         let mut query = self.0.prepare("SELECT session,message FROM queued_prompts WHERE rowid IN
-            (SELECT MIN(rowid) FROM queued_prompts WHERE session NOT IN (SELECT session FROM parked_queues) GROUP BY session) ORDER BY rowid")?;
+            (SELECT MIN(rowid) FROM queued_prompts WHERE session NOT IN (SELECT session FROM parked_queues)
+            AND (SELECT json_extract(body,'$.boundary') FROM events WHERE session=queued_prompts.session
+                 AND json_extract(body,'$.type')='rewind' ORDER BY seq DESC LIMIT 1) IS NULL GROUP BY session) ORDER BY rowid")?;
         Ok(query
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<rusqlite::Result<_>>()?)

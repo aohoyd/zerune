@@ -10,6 +10,11 @@ thread_local! {
     static POSITIONS: RefCell<HashMap<(u64,String),i64>> = RefCell::new(HashMap::new());
 }
 
+pub(super) fn applied_after(s: &App, session: &str, through: i64) -> bool {
+    let key = (rune::Tracked::id(&s.transcripts), session.to_owned());
+    POSITIONS.with_borrow(|positions| positions.get(&key).is_some_and(|&seq| seq > through))
+}
+
 /// Keep startup rows in journal order for each session. Publish the entire
 /// turn history in the frame that receives the last row from the snapshot.
 /// A new bridge continues from the received cursor, including buffered rows.
@@ -193,6 +198,15 @@ pub(super) fn live(s: &mut App, session: &str, row: &Value) {
 }
 
 fn apply_live(s: &mut App, session: &str, row: &Value) {
+    let event = &row["event"];
+    if event["type"] == "rewind" {
+        let boundary = event["boundary"].as_str();
+        let kind = if event["committed"].is_string() {
+            "session.revert.committed"
+        } else if boundary.is_some() { "session.revert.staged" } else { "session.revert.cleared" };
+        s.apply_event(kind, &json!({"sessionID":session,"revert":{"messageID":boundary},"to":event["committed"]}));
+        return;
+    }
     apply(s, session, row);
     super::capabilities::confirm_live_access(s, session, &row["event"]);
 }
@@ -201,7 +215,7 @@ fn apply(s: &mut App, session: &str, row: &Value) {
     let event = &row["event"];
     if matches!(
         event["type"].as_str(),
-        Some("created" | "archiveChanged" | "deleted" | "titleChanged")
+        Some("rewind" | "created" | "archiveChanged" | "deleted" | "titleChanged")
     ) {
         return;
     }
