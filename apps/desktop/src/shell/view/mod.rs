@@ -469,7 +469,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     let win_w = if side_mounted { measured_w } else { 0.0 };
     let home_needs_panel = s.home_shown();
     let need_panel_sz = home_needs_panel
-        || (!s.settings_open() && matches!(*s.route, Route::Draft(_) | Route::Automations))
+        || (!s.settings_open() && matches!(*s.route, Route::Draft(_) | Route::Automations | Route::PullRequests { .. }))
         || s.composer_ext.attach.drop.present();
     let panel_sz = if need_panel_sz {
         cx.layout_size("panel").map_or((0.0, 0.0), |[w, h]| (w, h))
@@ -572,6 +572,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
                     .or_else(|| cx.layout_with("zoom", |r| home::quantize_window([r[2], r[3]])))
                     .unwrap_or([0.0, 0.0]),
             ),
+            Route::PullRequests { .. } => crate::plugin_host::pull_requests_page(s, p, panel_sz.0, panel_sz.1),
             Route::Home => home::connection(s, p),
             Route::Automations => automations_region(s, p, [panel_sz.0, panel_sz.1]),
             Route::Session { id, .. } => session_page(s, p, id),

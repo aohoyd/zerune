@@ -15,6 +15,16 @@ static ARROW_RIGHT: Icon = Icon {
     view: 16.0,
     body: r#"<g transform="rotate(90 8 8)"><path d="M8 12.5V3.5M11.5 7L8 3.5L4.5 7" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" fill="none"/></g>"#,
 };
+static SINGLE_FILE: Icon = Icon {
+    name: "review-single-file",
+    view: 16.0,
+    body: r#"<path d="M1.5 2.5h13v11h-13zM2 5h12" stroke="currentColor" stroke-linejoin="round" fill="none"/>"#,
+};
+static CONTINUOUS: Icon = Icon {
+    name: "review-continuous",
+    view: 16.0,
+    body: r#"<path d="M1.5 2.5h13v11h-13zM2 5h12M2 9.5h12" stroke="currentColor" stroke-linejoin="round" fill="none"/>"#,
+};
 static UNIFIED: Icon = Icon {
     name: "review-unified",
     view: 16.0,
@@ -48,6 +58,8 @@ const ALL: &[&Icon] = &[
     &opencode_ui::request_badge::DRAFT,
     &ARROW_LEFT,
     &ARROW_RIGHT,
+    &SINGLE_FILE,
+    &CONTINUOUS,
     &UNIFIED,
     &SPLIT,
     &EXPAND_LINES,

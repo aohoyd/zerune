@@ -130,6 +130,7 @@ pub(super) fn make(
             start_line,
             end_line,
             excerpt,
+            source_version,
             ..
         } if valid_path(&path) => {
             let end_line = end_line.unwrap_or(start_line);
@@ -149,6 +150,8 @@ pub(super) fn make(
                 return Err("Excerpt must contain exactly the selected source lines");
             }
             review::Placement::Line {
+                source_version: source_version.filter(|v| v.strip_prefix("sha256:").is_some_and(|hex|
+                    hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))),
                 path,
                 side: placement_side,
                 start_line,
@@ -218,18 +221,7 @@ fn projection(app: &App, sid: &str, placement: &review::Placement) -> Option<Val
     if start != *start_line {
         // A patch may show a copy of the original lines while the original still lives in
         // a folded gap. Only relocate when the complete side confirms a single occurrence.
-        let doc = &app
-            .kernel
-            .slots
-            .get(&crate::review::REVIEW)
-            .sessions
-            .get(sid)?
-            .diffs;
-        let text = file.text(side).or_else(|| {
-            (side == Side::New)
-                .then(|| doc.working_text(file.path()))
-                .flatten()
-        })?;
+        let text = file.text(side)?;
         let mut lines = text.lines();
         let mut matched = None;
         let mut number = 0u32;
@@ -270,28 +262,10 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
             ))
         })
     });
-    method(ctx, obj, "ReviewLocalSelection", |ctx, args| {
-        let sid = arg_str(ctx, args, 0)?;
-        let path = arg_str(ctx, args, 1)?;
-        with_app("Comments.ReviewLocalSelection", |app| {
-            let Some((sr,f,side,start,end))=crate::plugin_host::native::diff::companion::selected_lines(app,&sid,&path) else {return Ok(Val::NULL)};
-            let doc=&sr.diffs;
-            if end - start >= MAX_LINES { return Err(opencode_plugin_runtime::js::JsError::runtime("Select up to 128 lines")); }
-            let source_path = if side == Side::Old { &f.old_path } else { &f.new_path };
-            let Some(source_path) = source_path else { return Ok(Val::NULL) };
-            let excerpt = capture(f, side, start, end).or_else(|| {
-                let text = (side == Side::New).then(|| doc.working_text(&path)).flatten()?;
-                let count = (end - start + 1) as usize;
-                let lines: Vec<_> = text.lines().skip(start.saturating_sub(1) as usize).take(count).collect();
-                (lines.len() == count && lines.iter().map(|l| l.len()+1).sum::<usize>() <= MAX_EXCERPT).then(|| lines.join("\n"))
-            });
-            Ok(json_to_val(ctx, &json!({"kind":"inline","path":source_path,"side":if side == Side::Old {"old"} else {"new"},
-                "startLine":start,"endLine":end,"excerpt":excerpt})))
-        })
-    });
     method(ctx, obj, "ReviewLocalList", |ctx, args| {
         let sid = arg_str(ctx, args, 0)?;
         let id = opencode_plugin_runtime::js::arg_opt_str(ctx, args, 1)?;
+        let context = opencode_plugin_runtime::js::arg_opt_bool(args, 2)?.unwrap_or(false);
         with_app("Comments.ReviewLocalList", |app| {
             cx::read(Dep::Comments(sid.clone()));
             cx::read(Dep::Diff(sid.clone()));
@@ -309,8 +283,10 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
                 .map(|comment| {
                     let mut value = json!(comment);
                     value["resolution"] = json!(comment.resolution);
-                    value["projected"] =
-                        projection(app, &sid, &comment.placement).unwrap_or(Value::Null);
+                    value["projected"] = projection(app, &sid, &comment.placement).unwrap_or(Value::Null);
+                    if context {
+                        value["context"] = json!({"status":"unavailable","reason":"Only the displayed patch is available"});
+                    }
                     value
                 })
                 .collect::<Vec<_>>();

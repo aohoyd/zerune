@@ -468,8 +468,6 @@ Session changes for `ui.diffView` and read-only workspace change summaries. Halv
 
 | Member | Type | Description |
 |---|---|---|
-| `.RevealLocal` | `Signal<[sessionId: string, path: string]>` | A verified navigation asks the bundled Review panel to show its local document. |
-| `.SelectionChanged` | `Signal<[]>` | The active review's completed user selection or owning session changed. Pointer drags do not notify until completion. |
 | `.Open` | `(spec: DiffOpenSpec) => DiffDocument` | Opens a set of changes. |
 | `.Mode` | `() => DiffMode` | The mode diffs draw in now. A `SetMode` or `ui.diffView` `mode` change lands with a later frame, so what sizes around the diff reads this to change with it. |
 | `.SetMode` | `(mode: DiffMode) => void` | Draws every diff in `mode`. |
@@ -770,11 +768,10 @@ Inline draft line comments unified with the host's code and diff comment store. 
 | Member | Type | Description |
 |---|---|---|
 | `.ReviewLocalContext` | `(sessionId: string) => { repository: string, reference: string } \| null` | Reads the routed session review owner and the reference used to create local comments. |
-| `.ReviewLocalSelection` | `(sessionId: string, file: string) => { kind: string, path: string, side: string, startLine: number, endLine: number, excerpt?: string } \| null` | Reads the selected line range in the routed review preview as a local placement. |
 | `.ReviewLocalVersion` | `(sessionId: string) => number` | Invalidates local thread projections when the review store changes. Combine with the active diff version. |
 | `.ReviewPromotions` | `(sessionId: string, messageId: string) => Record<string, string>` | Returns the persisted local thread ids by source offset in the originating assistant message. |
 | `.ReviewPromoteAsync` | `(sessionId: string, reference: string, messageId: string, offset: number, body: string, placement: ReviewPlacementInput) => Promise<string>` | Promotes an assistant message finding to one durable session review thread. Repeated promotions return the original id. Async (`Promise`). |
-| `.ReviewLocalList` | `(sessionId: string, id?: string) => LocalReviewCommentRecord[]` | Reads open local findings or a single finding by ID, including resolved ones, with their current projection. |
+| `.ReviewLocalList` | `(sessionId: string, id?: string, withContext?: boolean) => LocalReviewCommentRecord[]` | Reads open local findings or a single finding by ID, including resolved ones, with their current projection. Pass withContext=true to request comparison-side context for line placements. A loading context settles asynchronously. Read again when the diff document version changes. |
 | `.ReviewContext` | `(sessionId: string) => ReviewContextInfo \| null` | Reads the selected review for a session. |
 | `.ReviewSelect` | `(sessionId: string, review?: ReviewSnapshotSpec) => void` | Binds or clears the routed session review snapshot. |
 | `.ReviewList` | `(sessionId: string, url: string) => ReviewCommentRecord[]` | Reads local review comments for the canonical request. |
@@ -3338,7 +3335,6 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 | `diff` | `DiffDocument` | The changes, from `Diff.Open`. |
 | `mode` | `DiffMode` | Split or unified. |
 | `annotations` | `DiffAnnotation[] \| undefined` | Inline cards in a custom document, in display order. |
-| `attachHunkLabel` | `string \| undefined` | Accessible hunk-header action label for session review attachments. |
 | `onAnnotation` | `UiHandler \| undefined` | Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value. |
 | `expand` | `boolean \| undefined` | Shows unchanged lines in full. |
 | `file` | `string \| undefined` | Shows only this file's changes, under its header. |
@@ -4076,7 +4072,6 @@ A file open for `ui.codeView`. The host closes it when the plugin half goes away
 |---|---|---|
 | `.Path` | `string` | Its path. |
 | `.Version` | `() => number` | Changes when its content does: put it in a memo's version. |
-| `.SelectedLines` | `() => { startLine: number, endLine: number, excerpt: string } \| null` | The selected source lines and their text in the routed file tab, bounded to 128 lines and 16 KiB. |
 | `.Missing` | `() => boolean` | The file no longer exists. |
 | `.Binary` | `() => boolean` | The file is not text. |
 | `.Reload` | `() => void` | Reads it again. |
@@ -4141,20 +4136,12 @@ A set of changes for `ui.diffView`.
 | `.Files` | `() => DiffFile[]` | Its files. |
 | `.SetSource` | `(source: DiffSource, messageId?: string) => void` | Compares something else. |
 | `.Source` | `() => DiffSource` | What it compares. |
-| `.Sources` | `() => DiffSource[]` | What it can compare in this checkout. |
-| `.CheckoutAsync` | `(withRefs?: boolean, targetRepo?: string) => Promise<{ root: string, prefix: string, repository?: string, branch?: string, detached?: string, remote?: string, refs?: string[], defaultRef?: string, targetRemote?: string } \| null>` | Local checkout root and session-relative prefix (ending in slash when nonempty). With refs, includes the repository identity, local and remote refs, default ref and the remote matching an optional host/repository. Remote and custom documents return null. Async (`Promise`). |
-| `.BranchRefsRevision` | `() => number` | Changes when the visible local checkout HEAD, branch refs or remote configuration change. |
-| `.HasBranchBases` | `() => boolean` | Whether this session supports choosing a local checkout comparison base. |
-| `.Selection` | `() => any` | Compact descriptor of the last completed user selection in the owning session, or null. Read after Diff.SelectionChanged. |
-| `.CaptureSelection` | `(selection: any) => string` | Freeze a verified selection into bounded unified patch text with its comparison reference. Throws when stale or unavailable. |
-| `.RevealAsync` | `(target: any) => Promise<any>` | Reveal a verified local session file or side-aware range. Returns exact, stale or unavailable. Leaves the draft selection alone. Async (`Promise`). |
-| `.BranchBase` | `() => string \| null` | The fully qualified selected comparison branch, if any. |
-| `.SetBranchBase` | `(reference?: string) => void` | Compares against the merge base with this local or remote-tracking ref, or clears the selection. |
+| `.Sources` | `() => DiffSource[]` | What it can compare in this folder: `branch` only on a branch other than the default one. |
 | `.Status` | `() => DiffStatus` | How the read went. |
 | `.Retry` | `() => void` | Reads again after a failure. |
 | `.Error` | `() => string \| null` | Why the read failed, in the app's words, while `Status` is `error` or `offline`. |
 | `.Active` | `() => string \| null` | The file the preview shows: the one focused last while it still changed, else the first the server lists. |
-| `.Focus` | `(path: string, line?: number, side?: string) => void` | Shows a changed file, optionally revealing a line on its old or new side in the session preview. |
+| `.Focus` | `(path: string) => void` | Shows a changed file in the preview, and selects it in the tree. |
 | `.Tree` | `() => FileTreeModel` | Its changed files as a tree for `ui.fileTree`, every folder open until the user shuts it. |
 | `.Loading` | `() => boolean` | A read is in flight. |
 | `.Version` | `() => number` | Changes when the changes do. |
@@ -5731,15 +5718,21 @@ Selected review and its tool reference.
 
 ### ReviewPlacementInput
 
-General, repository-relative file or side-aware line range. Hosted snapshots require inline coordinates in one hunk. For a local line outside the diff, supply the original selected source lines in excerpt.
+General, repository-relative file or side-aware line range. Hosted snapshots require inline coordinates in one hunk. For a local line outside the diff, supply the original selected source lines in excerpt. Forward sourceVersion when provided by the selecting view.
 
-`type ReviewPlacementInput = { kind: "general" } | { kind: "file", path: string } | { kind: "inline", path: string, otherPath?: string, side: CommentSide, startLine: number, endLine?: number, excerpt?: string }`
+`type ReviewPlacementInput = { kind: "general" } | { kind: "file", path: string } | { kind: "inline", path: string, otherPath?: string, side: CommentSide, startLine: number, endLine?: number, excerpt?: string, sourceVersion?: string }`
+
+### LocalReviewContextWindow
+
+Source excerpt verified against its comparison side, or its read state.
+
+`type LocalReviewContextWindow = { status: "loading" } | { status: "unavailable", reason: string } | { status: "ready", path: string, side: CommentSide, startLine: number, endLine: number, firstLine: number, totalLines: number, text: string }`
 
 ### LocalReviewCommentRecord
 
 Session-owned finding and its current confident inline placement, when available.
 
-`type LocalReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { local: { server: string, session: string, repository: string } }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, resolution: "open" | "resolved", placement: { kind: "general" } | { kind: "file", path: string } | { kind: "line", path: string, side: CommentSide, startLine: number, endLine: number, excerpt: string }, projected?: { path: string, side: CommentSide, startLine: number, endLine: number } }`
+`type LocalReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { local: { server: string, session: string, repository: string } }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, resolution: "open" | "resolved", placement: { kind: "general" } | { kind: "file", path: string } | { kind: "line", path: string, side: CommentSide, startLine: number, endLine: number, excerpt: string, sourceVersion?: string }, projected?: { path: string, side: CommentSide, startLine: number, endLine: number }, context?: LocalReviewContextWindow }`
 
 ### ReviewCommentRecord
 

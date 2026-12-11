@@ -145,7 +145,6 @@ panel.setStyle = function (env, style) {
 
 // Compares `mode` in session `sid`, and remembers it.
 panel.setSource = function (env, sid, mode) {
-    env.bases.reset();
     const entry = { mode };
     const existing = env.source.Get(sid);
     if (existing && existing.file != null) {
@@ -158,10 +157,6 @@ panel.setSource = function (env, sid, mode) {
 // Shows `path` in session `sid`'s preview, and remembers it (`focusFile`).
 panel.focus = function (env, sid, path) {
     if (env.request) { env.request.focus(path); return; }
-    if (env.threads) {
-        if (panel.cachedTree(env,sid).order.includes(path)) env.threads.reset();
-        else env.threads.focusPath(sid,path);
-    }
     const entry = { file: path };
     const existing = env.source.Get(sid);
     if (existing && existing.mode != null) {
@@ -185,16 +180,16 @@ function sourceLabel(env, mode) {
 // this folder has; with one source, just its name (`ps-2 pe-1`).
 panel.title = function (env, view, sid, key) {
     const request = env.request;
-
+    const choice = request ? { label: "MR/PR" } : env.requestChoice?.(sid);
     const doc = panel.doc(env, sid);
     const sources = request ? request.localSources() : doc.Sources();
     // No source to name yet (`ReviewTitle`, `parts.tsx`: nothing until `canReview` and an option):
     // the session isn't listed, so its saved source can't be read.
-    if (sources.length === 0 && !request) {
+    if (sources.length === 0 && !choice) {
         return ui.row({ key: `${key}-held`, h: 24 }, []);
     }
     const current = doc.Source();
-    const label = ui.text(request ? "MR/PR" : sourceLabel(env, current), {
+    const label = ui.text(request ? choice.label : sourceLabel(env, current), {
         size: 13,
         weight: "medium",
         lineHeight: 16,
@@ -204,7 +199,7 @@ panel.title = function (env, view, sid, key) {
         shrink: true,
         minW: 0,
     });
-    if (request ? sources.length === 0 : sources.length <= 1) {
+    if (sources.length + (choice ? 1 : 0) <= 1) {
         return ui.row({ key: `${key}-static`, h: 24, pl: 8, pr: 4, align: "center" }, [label]);
     }
     const chevron = ui.icon("select-chevron", { size: 16, color: "icon-weak", shrink: false });
@@ -229,10 +224,12 @@ panel.title = function (env, view, sid, key) {
             onPress: async () => {
                 const items = [];
                 for (const mode of sources) {
-                    items.push({ id: mode, title: sourceLabel(env, mode), checked: !request && mode === current });
+                    items.push({ id: mode, title: sourceLabel(env, mode), checked: mode === current });
                 }
+                if (choice) items.push({id:"request", title:choice.label, checked: !!request});
                 const picked = await env.Menu.OpenAsync({ anchorKey: key, items, minWidth: 164 });
-                if (picked != null && (request || picked !== current)) {
+                if (picked === "request" && choice) { choice.select?.(); return; }
+                if (picked != null && picked !== current) {
                     if (request) request.selectLocal(picked);
                     else panel.setSource(env, sid, picked);
                 }
@@ -417,14 +414,13 @@ function noGit(env) {
 
 // Shared with the forge view, following packages/session-ui/src/v2/components/session-review-v2.tsx.
 // The sidebar: its header (source, totals, Open in without changes), the filter and the tree.
-function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, threads) {
+function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact) {
     const totals = doc.Totals();
     const status = doc.Status();
     const query = env.filter.Text();
     const look = `${env.I18n.Locale().id}:${String(view.dark)}`;
-    const base = baseControl(env, sid, doc);
-    const titleNode = view.Memo("review-title-sidebar-slot", `${sid}:${doc.Source()}:${doc.Sources().length}:${base?.version ?? ""}:${look}`, () =>
-        ui.row({ align: "center", shrink: true, minW: 0 }, [panel.title(env, view, sid, "review-mode-btn"), ...(base ? [base.button()] : [])])
+    const titleNode = view.Memo("review-title-sidebar-slot", `${sid}:${doc.Source()}:${doc.Sources().length}:${look}`, () =>
+        ui.row({ align: "center", shrink: true, minW: 0 }, [panel.title(env, view, sid, "review-mode-btn")])
     );
     const headerEnd = [];
     if (totals.added + totals.removed > 0) {
@@ -519,7 +515,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, thr
             return ui.col({ w: "full", grow: 1, minH: 0 }, [ui.fileTree(treeProps)]);
         }
     );
-    return ui.col({ w: "full", h: "full" }, [header, filter, ...(totals.files || !threads?.has ? [list] : []), ...(threads?.sidebar(query) || []), ...(env.footer ? [env.footer] : env.localFooter ? [env.localFooter(sid, doc, threads)] : [])]);
+    return ui.col({ w: "full", h: "full" }, [header, filter, list, ...(env.footer ? [env.footer] : env.localFooter ? [env.localFooter(sid, doc)] : [])]);
 }
 
 // The toolbar: with the sidebar shut its title, totals and the file's place; the file arrows;
@@ -530,11 +526,10 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
     const diffStyle = env.style.Get().diffStyle;
     const themeKey = `${env.Theme.Current().id}:${String(view.dark)}`;
     const look = `${env.I18n.Locale().id}:${themeKey}`;
-    const base = opened ? null : baseControl(env, sid, doc);
     let shutMeta = "";
     if (!opened) {
         const totals = doc.Totals();
-        shutMeta = `${doc.Source()}:${doc.Sources().length}:${totals.added}:${totals.removed}:${base?.version ?? ""}`;
+        shutMeta = `${doc.Source()}:${doc.Sources().length}:${totals.added}:${totals.removed}`;
     }
     return view.Memo(
         "review-toolbar-slot",
@@ -545,7 +540,6 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
             if (!opened) {
                 const totals = doc.Totals();
                 const meta = [panel.title(env, view, sid, "review-mode-btn")];
-                if (base) meta.push(base.button());
                 if (env.requestHeading) meta.push(env.requestHeading);
                 meta.push(counts(totals.added, totals.removed));
                 if (order.length > 0) {
@@ -605,7 +599,18 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
                 )
             );
             const segments = env.headerActions ? [...env.headerActions] : [
-                chatButton(env,sid,doc),
+                ui.iconButton({ key: "local-review-chat", icon: "comment", label: "Review in chat", help: "Review in chat", variant: "ghost-muted", size: "small",
+                    onPress: () => {
+                        const session = env.Sessions.Get(sid);
+                        if (!session) return;
+                        const local = env.Sessions.Routed()?.id === sid && env.comments.ReviewLocalContext(sid);
+                        if (!local) return;
+                        const text = "Review the " + sourceLabel(env, doc.Source()) + ". Record findings using add_review_comment with review reference " + local.reference + ".";
+                        const existing = env.composer.Text();
+                        env.composer.SetText(existing ? existing + "\n\n" + text : text);
+                        env.composer.Focus();
+                    },
+                }),
             ];
             if (active && !env.request) {
                 segments.push(ui.openInButton({ key: "review-open-in", path: active }));
@@ -739,9 +744,8 @@ panel.wide = function (env, view, props) {
     const doc = panel.doc(env, sid);
     const status = doc.Status();
     const cur = panel.cachedTree(env, sid);
-    const threads = env.request ? null : env.threads.model(sid, doc, cur.order);
-    const order = threads?.extras.length ? kinds.sorted(cur.order.concat(threads.extras)) : cur.order;
-    const active = threads ? threads.active : doc.Active();
+    const order = cur.order;
+    const active = doc.Active();
     const bar = env.Layout.PanelSidebar();
     const compact = props.width > 0 && props.width < 420;
     const maxW = Math.min(480, Math.max(200, props.width * 0.6));
@@ -751,22 +755,11 @@ panel.wide = function (env, view, props) {
     const mainWidth = props.width > 0 ? Math.max(0, props.width - sidebarW) : 0;
     const main = [];
     const hasRows = doc.Totals().files > 0;
-    if (hasRows || !bar.opened || env.request || threads) {
+    if (hasRows || !bar.opened || env.request) {
         main.push(toolbar(env, view, sid, doc, order, active, bar.opened, cur.treeVersion, bar.side, compact));
     }
     if (env.notice) main.push(ui.text(env.notice, { px: 16, wrap: true, color: "text-weak" }));
-    if (threads) {
-        if (threads.general.length && active) {
-            main.push(ui.row({w:"full",align:"center",px:8}, [
-                ui.button({text:env.I18n.T("comments.group")+" ("+threads.general.length+")",size:"small",variant:"ghost",onPress:threads.selectGeneral}),
-            ]));
-        }
-        if (!active && threads.general.length) main.push(ui.text(env.I18n.T("comments.group"), {px:8, size:13, weight:"medium"}));
-        if (threads.ordered.length) main.push(ui.col({w:"full",maxH:threads.canDiff ? 190 : undefined, minH:0, grow:threads.canDiff ? 0 : 1,scrollY:true},threads.ordered.map(threads.note)));
-    }
-    if (threads?.has && !threads.canDiff && status !== "error" && status !== "offline") {
-        // The selected comment group supplies this file's content even when it has zero hunks.
-    } else if (status === "loading" && order.length === 0) {
+    if (status === "loading" && order.length === 0) {
         main.push(loading(env));
     } else if ((status === "error" || status === "offline") && order.length === 0) {
         main.push(failed(env, view, doc, doc.Error() || ""));
@@ -782,8 +775,8 @@ panel.wide = function (env, view, props) {
             revealLine: env.request?.revealLine,
             revealSide: env.request?.revealSide,
             revealToken: env.request?.revealToken,
-            annotations: env.request?.annotations ?? threads?.annotations(false),
-            onAnnotation: env.request?.onAnnotation ?? threads?.onAnnotation,
+            annotations: env.request?.annotations,
+            onAnnotation: env.request?.onAnnotation,
             mode: env.style.Get().diffStyle,
             expand: env.expand.Get().expandMode === "expand",
             grow: 1,
@@ -794,49 +787,26 @@ panel.wide = function (env, view, props) {
         main.push(ui.diffView(diffProps));
     }
     const maxW = Math.min(480, Math.max(200, props.width * 0.6));
-    if (!bar.opened && !env.request) main.push(env.localFooter(sid, doc, threads));
     return ui.panelSidebar({ id: "review", maxWidth: maxW }, [
-        bar.opened ? sidebar(env, view, sid, doc, cur.marks, active, cur.treeVersion, bar.side, compact, threads) : ui.col({}, []),
+        bar.opened ? sidebar(env, view, sid, doc, cur.marks, active, cur.treeVersion, bar.side, compact) : ui.col({}, []),
         ui.col({ w: "full", h: "full" }, main),
     ]);
 };
-
-function chatButton(env, sid, doc) {
-    const label = env.I18n.T("finding.review");
-    return ui.iconButton({ key:"local-review-chat", icon:"comment", label, help:label,
-        variant:"ghost-muted", size:"small", onPress:() => env.findings.begin(sid,doc) });
-}
-
-function baseControl(env, sid, doc) {
-    return !env.request && doc.Source() === "branch" ? env.bases.control(sid, doc) : null;
-}
 
 // The narrow Changes view: every file in one list, its source picker at the header's start.
 panel.mobile = function (env, view, props) {
     const sid = props.sessionId;
     const doc = panel.doc(env, sid);
-    const base = baseControl(env, sid, doc);
-    const threads = env.threads.model(sid, doc, panel.cachedTree(env,sid).order);
-    const diff = ui.diffView(
+    return ui.diffView(
         {
             diff: doc,
-            annotations: threads?.annotations(true),
-            onAnnotation: threads?.onAnnotation,
             mode: env.style.Get().diffStyle,
             expand: env.expand.Get().expandMode === "expand",
             list: true,
             grow: 1,
         },
-        [ui.row({ align: "center" }, [panel.title(env, view, sid, "narrow-review-scope"), ...(base ? [base.button()] : []), chatButton(env,sid,doc)])]
+        [panel.title(env, view, sid, "narrow-review-scope")]
     );
-    if (!threads) return ui.col({w:"full",h:"full"},[diff,env.localFooter(sid,doc,threads)]);
-    const loose = threads.records.filter((c) => !c.projected || c.resolution === "resolved");
-    if (threads.picked && loose.includes(threads.picked)) {
-        loose.splice(loose.indexOf(threads.picked), 1);
-        loose.unshift(threads.picked);
-    }
-    return ui.col({w:"full",h:"full"},[diff,env.localFooter(sid,doc,threads),
-        ...(loose.length ? [ui.col({key:"review-loose-" + (threads.picked?.id || ""),w:"full",maxH:200,scrollY:true},loose.map(threads.note))] : [])]);
 };
 
 module.exports = panel;

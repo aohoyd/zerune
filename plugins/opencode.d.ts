@@ -7394,8 +7394,6 @@ interface UiDiffViewProps {
     mode: DiffMode;
     /** Inline cards in a custom document, in display order. */
     annotations?: DiffAnnotation[];
-    /** Accessible hunk-header action label for session review attachments. */
-    attachHunkLabel?: string;
     /** Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value. */
     onAnnotation?: UiHandler;
     /** Shows unchanged lines in full. */
@@ -8931,8 +8929,6 @@ interface CodeDocument {
     readonly Path: string;
     /** Changes when its content does: put it in a memo's version. */
     Version(): number;
-    /** The selected source lines and their text in the routed file tab, bounded to 128 lines and 16 KiB. */
-    SelectedLines(): { startLine: number, endLine: number, excerpt: string } | null;
     /** The file no longer exists. */
     Missing(): boolean;
     /** The file is not text. */
@@ -9011,24 +9007,8 @@ interface DiffDocument {
     SetSource(source: DiffSource, messageId?: string): void;
     /** What it compares. */
     Source(): DiffSource;
-    /** What it can compare in this checkout. */
+    /** What it can compare in this folder: `branch` only on a branch other than the default one. */
     Sources(): DiffSource[];
-    /** Local checkout root and session-relative prefix (ending in slash when nonempty). With refs, includes the repository identity, local and remote refs, default ref and the remote matching an optional host/repository. Remote and custom documents return null. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
-    CheckoutAsync(withRefs?: boolean, targetRepo?: string): Promise<{ root: string, prefix: string, repository?: string, branch?: string, detached?: string, remote?: string, refs?: string[], defaultRef?: string, targetRemote?: string } | null>;
-    /** Changes when the visible local checkout HEAD, branch refs or remote configuration change. */
-    BranchRefsRevision(): number;
-    /** Whether this session supports choosing a local checkout comparison base. */
-    HasBranchBases(): boolean;
-    /** Compact descriptor of the last completed user selection in the owning session, or null. Read after Diff.SelectionChanged. */
-    Selection(): any;
-    /** Freeze a verified selection into bounded unified patch text with its comparison reference. Throws when stale or unavailable. */
-    CaptureSelection(selection: any): string;
-    /** Reveal a verified local session file or side-aware range. Returns exact, stale or unavailable. Leaves the draft selection alone. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
-    RevealAsync(target: any): Promise<any>;
-    /** The fully qualified selected comparison branch, if any. */
-    BranchBase(): string | null;
-    /** Compares against the merge base with this local or remote-tracking ref, or clears the selection. */
-    SetBranchBase(reference?: string): void;
     /** How the read went. */
     Status(): DiffStatus;
     /** Reads again after a failure. */
@@ -9037,8 +9017,8 @@ interface DiffDocument {
     Error(): string | null;
     /** The file the preview shows: the one focused last while it still changed, else the first the server lists. */
     Active(): string | null;
-    /** Shows a changed file, optionally revealing a line on its old or new side in the session preview. */
-    Focus(path: string, line?: number, side?: string): void;
+    /** Shows a changed file in the preview, and selects it in the tree. */
+    Focus(path: string): void;
     /** Its changed files as a tree for `ui.fileTree`, every folder open until the user shuts it. */
     Tree(): FileTreeModel;
     /** A read is in flight. */
@@ -11672,11 +11652,14 @@ type ReviewSnapshotSpec = { url: string, base: string, head: string, files: Revi
 /** Selected review and its tool reference. */
 type ReviewContextInfo = { url: string, base: string, head: string, reference: string };
 
-/** General, repository-relative file or side-aware line range. Hosted snapshots require inline coordinates in one hunk. For a local line outside the diff, supply the original selected source lines in excerpt. */
-type ReviewPlacementInput = { kind: "general" } | { kind: "file", path: string } | { kind: "inline", path: string, otherPath?: string, side: CommentSide, startLine: number, endLine?: number, excerpt?: string };
+/** General, repository-relative file or side-aware line range. Hosted snapshots require inline coordinates in one hunk. For a local line outside the diff, supply the original selected source lines in excerpt. Forward sourceVersion when provided by the selecting view. */
+type ReviewPlacementInput = { kind: "general" } | { kind: "file", path: string } | { kind: "inline", path: string, otherPath?: string, side: CommentSide, startLine: number, endLine?: number, excerpt?: string, sourceVersion?: string };
+
+/** Source excerpt verified against its comparison side, or its read state. */
+type LocalReviewContextWindow = { status: "loading" } | { status: "unavailable", reason: string } | { status: "ready", path: string, side: CommentSide, startLine: number, endLine: number, firstLine: number, totalLines: number, text: string };
 
 /** Session-owned finding and its current confident inline placement, when available. */
-type LocalReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { local: { server: string, session: string, repository: string } }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, resolution: "open" | "resolved", placement: { kind: "general" } | { kind: "file", path: string } | { kind: "line", path: string, side: CommentSide, startLine: number, endLine: number, excerpt: string }, projected?: { path: string, side: CommentSide, startLine: number, endLine: number } };
+type LocalReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { local: { server: string, session: string, repository: string } }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, resolution: "open" | "resolved", placement: { kind: "general" } | { kind: "file", path: string } | { kind: "line", path: string, side: CommentSide, startLine: number, endLine: number, excerpt: string, sourceVersion?: string }, projected?: { path: string, side: CommentSide, startLine: number, endLine: number }, context?: LocalReviewContextWindow };
 
 /** A local review-owned comment and its current panel state. */
 type ReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { review: { server: string, session: string, url: string }, base: string, head: string }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, placement: { kind: "general" } | { kind: "inline", oldPath: string, newPath: string, side: CommentSide, startLine: number, endLine: number }, visibility: "visible" | "pinned" | "sent" | "pinnedSent", publication: Record<string, any> };
@@ -13004,10 +12987,6 @@ interface WorkspaceService {
 
 /** Session changes for `ui.diffView` and read-only workspace change summaries. The window half only: `ctx.GetService("Diff")`. */
 interface DiffService {
-    /** A verified navigation asks the bundled Review panel to show its local document. */
-    readonly RevealLocal: Signal<[sessionId: string, path: string]>;
-    /** The active review's completed user selection or owning session changed. Pointer drags do not notify until completion. */
-    readonly SelectionChanged: Signal<[]>;
     /** Opens a set of changes. */
     Open(spec: DiffOpenSpec): DiffDocument;
     /** The mode diffs draw in now. A `SetMode` or `ui.diffView` `mode` change lands with a later frame, so what sizes around the diff reads this to change with it. */
@@ -13709,16 +13688,14 @@ interface TimelineService {
 interface CommentsService {
     /** Reads the routed session review owner and the reference used to create local comments. */
     ReviewLocalContext(sessionId: string): { repository: string, reference: string } | null;
-    /** Reads the selected line range in the routed review preview as a local placement. */
-    ReviewLocalSelection(sessionId: string, file: string): { kind: string, path: string, side: string, startLine: number, endLine: number, excerpt?: string } | null;
     /** Invalidates local thread projections when the review store changes. Combine with the active diff version. */
     ReviewLocalVersion(sessionId: string): number;
     /** Returns the persisted local thread ids by source offset in the originating assistant message. */
     ReviewPromotions(sessionId: string, messageId: string): Record<string, string>;
     /** Promotes an assistant message finding to one durable session review thread. Repeated promotions return the original id. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
     ReviewPromoteAsync(sessionId: string, reference: string, messageId: string, offset: number, body: string, placement: ReviewPlacementInput): Promise<string>;
-    /** Reads open local findings or a single finding by ID, including resolved ones, with their current projection. */
-    ReviewLocalList(sessionId: string, id?: string): LocalReviewCommentRecord[];
+    /** Reads open local findings or a single finding by ID, including resolved ones, with their current projection. Pass withContext=true to request comparison-side context for line placements. A loading context settles asynchronously. Read again when the diff document version changes. */
+    ReviewLocalList(sessionId: string, id?: string, withContext?: boolean): LocalReviewCommentRecord[];
     /** Reads the selected review for a session. */
     ReviewContext(sessionId: string): ReviewContextInfo | null;
     /** Binds or clears the routed session review snapshot. */

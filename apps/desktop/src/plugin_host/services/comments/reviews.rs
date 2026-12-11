@@ -164,6 +164,7 @@ pub(crate) enum InputPlacement {
     File { path: String },
     Inline {
         excerpt: Option<String>,
+        source_version: Option<String>,
         path: String,
         other_path: Option<String>,
         side: review::Side,
@@ -196,6 +197,7 @@ pub(crate) fn make_comment(
         InputPlacement::Inline {
             path,
             other_path,
+            source_version: _,
             excerpt: _,
             side,
             start_line,
@@ -258,7 +260,12 @@ fn read_comment(ctx: &HostCtx<'_>, args: DirectArgs<'_>) -> JsResult<review::Com
             }
             _ => return Err(invalid("Review belongs to another session")),
         };
-        let id = opencode_kit::browser_rpc::uuid_v4();
+        let mut bytes = [0u8; 16];
+        getrandom::fill(&mut bytes).map_err(|_| invalid("Could not allocate a review comment ID"))?;
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        let hex = format!("{:032x}", u128::from_be_bytes(bytes));
+        let id = format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]);
         make_comment(app, id, &sid, &reference, body, author, input).map_err(invalid)
     })
 }

@@ -60,15 +60,7 @@ In **Settings → Appearance → Theme**, **Cendre**, **Cendre Medium**, and **C
 
 ### Review branch and working-copy changes
 
-Open the session’s **Review** panel and select **Branch changes** to compare the current checkout with its merge base. The diff includes branch commits, staged and unstaged edits, and nonignored untracked files. Local branch comparison requires Git on PATH. On a local desktop checkout, click the base branch button to choose a local or remote-tracking ref. Rune remembers your choice for that repository and branch. Without a usable saved choice, the base defaults to the current local branch, so Review shows uncommitted changes. Pick another base to include branch commits. On detached HEAD, Rune falls back to the remote default when available. **Git changes** shows the current uncommitted changes.
-
-Use **Review in chat** to prepare a review request in the session composer. Once sent, the agent can record individual findings in Review. In ordinary chat, open an assistant message’s menu and choose **Add to review** to promote a finding. **Open in review** returns to the saved thread. Findings can appear beside a hunk, under a file outside the diff, or under **General comments**. Changing source or base keeps the thread in the session until you resolve it.
-
-#### Ask about a hunk
-
-In a session’s local Review panel, select lines in the unified or split diff to attach them to chat. Expand **Comments** to browse session findings and file notes. The composer shows the selected file and range. Remove the attachment from the draft with its close button.
-
-Send or queue the question to capture the displayed patch. Rune rechecks the selection if the comparison changed. If the selected content changed or its new location is ambiguous, the draft stays open for reselection or removal. Queued and retried messages use the captured text. Capture includes up to 512 patch lines within a 64 KiB budget and marks truncation in the attachment. Agents can use `open_diff` to highlight a related range on either side while the next draft keeps its own selection.
+Open **Review** to choose a comparison and a changed file. Switch between split and unified views, show unchanged lines, or click a hunk in the overview rail to jump to it.
 
 ### Review pull and merge requests
 

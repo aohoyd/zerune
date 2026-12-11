@@ -1,4 +1,6 @@
 {
+  "singleFile": "Single file",
+  "continuous": "Continuous",
   "comments.empty": "No comments yet",
   "base.choose": "Choose base",
   "base.server": "Server default base",
@@ -49,6 +51,8 @@
   "comments.warning": "Warning",
   "comments.critical": "Critical",
   "comments.old": "Old side",
+  "comments.show": "Show comments",
+  "comments.noFileComments": "No files with open comments",
   "comments.new": "New side",
   "comments.pinned": "Pinned",
   "comments.sent": "Sent",

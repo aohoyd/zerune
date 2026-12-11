@@ -45,6 +45,18 @@ function attach(ctx, panel, localEnv) {
         if (info.selection === "local" || info.selection === "request") return info.selection === "local";
         return localFor.Get(key).generation >= (info.generation || 0);
     }
+    localEnv.requestChoice = (key) => {
+        return (
+            live.Get() && ctx.GetService("Server").IsLocal() && {
+                label: "MR/PR",
+                select() {
+                    if (!live.Get()?.info(key)) return live.Get()?.openRequest();
+                    live.Get()?.selectSource(key, "request");
+                    redraw();
+                },
+            }
+        );
+    };
     function localSource(key, mode) {
         live.Get()?.selectSource(key, "local");
         if (mode) panel.setSource(localEnv, key, mode);
@@ -71,7 +83,7 @@ function attach(ctx, panel, localEnv) {
             paths = files.map((f) => f.path);
         const added = files.reduce((a, f) => a + f.added, 0),
             removed = files.reduce((a, f) => a + f.removed, 0);
-        const env = { ...localEnv, filter: surface.editor, docs: {}, cache: {}, kindsCache: {} };
+        const env = { ...localEnv, filter: surface.editor, docOrder: [], docs: {}, cache: {}, kindsCache: {} };
         env.filter.SetText(query);
         e = {
             kind: r.kind,
@@ -187,6 +199,7 @@ function attach(ctx, panel, localEnv) {
         if (current === viewServer) {
             for (const [key, e] of views) {
                 if (key === "board" || key === session?.id) continue;
+                if (bookmarks.size >= 32) bookmarks.delete(bookmarks.keys().next().value);
                 bookmarks.set(key, { url: e.url, generation: e.generation, path: e.active,
                     query: sessionFilter.key === key ? sessionFilter.editor.Text() : e.query || "" });
                 release(key);

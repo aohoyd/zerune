@@ -466,24 +466,13 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
             if narrow { cx::read(Dep::Files(sid.clone())); }
             cx::read(Dep::FilesTreeView(sid.clone()));
         }
-        let pick = a.press_later("onSelect").map(|press| {
-            Rc::new(move |r: El, path: String| press.attach(r, vec![("path", Data::String(path))]))
-                as crate::files::split::TreePickAttach
+        let pick = a.press_later("onSelect");
+        let allowed = a.data("allowed").and_then(|data| match data {
+            Data::List(paths) => Some(paths.iter().filter_map(|p| p.as_str().map(str::to_owned)).collect()),
+            Data::Map(paths) if paths.is_empty() => Some(Vec::new()),
+            _ => None,
         });
-        let args = crate::files::split::FileTreeArgs {
-            sid: sid.clone(),
-            workspace: is_workspace,
-            narrow,
-            width,
-            kinds,
-            selected,
-            highlighted,
-            filter,
-            pick,
-        };
-        crate::files::split::request_load_from_render(app, false);
-        let key = if is_workspace { format!("files-tree-split-{sid}") } else { format!("review-tree-split-{sid}") };
-        Ok(crate::files::split::render_lazy(app, &pal, &key, "Files", true, |m| (m.tree_view)(app, &pal, args)))
+        Ok(if filter.is_empty() && allowed.is_none() { change_tree(app, &pal, &sid, kinds, selected, pick) } else { filtered(app, &pal, &sid, &filter, kinds, selected, highlighted, pick, allowed) })
     })
     .ok_or_else(|| "ui.fileTree draws only in a render".to_owned())?
 }
@@ -727,11 +716,10 @@ fn change_tree_key(s: &mut App, sid: &str, ev: &rune::KeyEvent, tx: &mut Tx) -> 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn filtered(app: &App, p: &Pal, sid: &str, query: &str, _kinds: Rc<HashMap<String, String>>, selected: Option<String>, highlighted: Option<String>, pick: Option<crate::files::split::TreePickAttach>) -> El {
-    let Some((found, version)) = session_review(app, sid)
-        .map(|r| r.filtered_paths_cached(query))
-        .filter(|(list, _)| !list.is_empty())
-    else {
+fn filtered(app: &App, p: &Pal, sid: &str, query: &str, _kinds: Rc<HashMap<String, String>>, selected: Option<String>, highlighted: Option<String>, pick: Option<Press>, allowed: Option<Vec<String>>) -> El {
+    let all: Vec<String> = allowed.unwrap_or_else(|| app.kernel.slots.get(&crate::review::REVIEW).sessions.get(sid).map(|r| r.meta.iter().map(|m| m.path.clone()).collect()).unwrap_or_default());
+    let found = filter_review_files(&all, query);
+    if found.is_empty() {
         return col().key("review-filter-empty").w_full().grow(1.0).px(10.0).pt(8.0).child(text(opencode_i18n::t!("rune.files.noMatches")).font(UI_SMALL).color(p.muted));
     };
     let effective_highlight = highlighted

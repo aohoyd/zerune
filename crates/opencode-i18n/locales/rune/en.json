@@ -1,4 +1,8 @@
 {
+  "rune.openIn.zedPreview": "Zed Preview",
+  "rune.review.contextFallback": "Line {{line}} · Inline context unavailable",
+  "rune.review.projectionLimit": "{{count}} more comments are available in Comments. The review reached its file limit.",
+  "rune.review.viewed": "Viewed",
   "rune.session.finishedWork": "Finished work",
   "rune.session.noFinishedWork": "No finished work",
   "rune.activity.showSubchats": "Show subchats ({{count}})",
@@ -321,6 +325,9 @@
   "rune.diff.modeChanged": "File mode changed",
   "rune.diff.moved": "File moved without changes",
   "rune.diff.noNewline": "No newline at end of file",
+  "rune.diff.showUnmodified": "Show unmodified lines",
+  "rune.diff.hideUnmodified": "Hide unmodified lines",
+  "rune.diff.retryContext": "{{reason}}. Retry loading context",
   "rune.diff.showAbove": "Show {{count}} more lines above",
   "rune.diff.showAll": "Show all {{count}} lines",
   "rune.diff.showBelow": "Show {{count}} more lines below",
