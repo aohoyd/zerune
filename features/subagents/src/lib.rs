@@ -26,14 +26,13 @@ pub use panel::panel;
 use std::collections::HashSet;
 
 use opencode_kit::model::{SessionInfo, Transcript};
-use rune::{Edge, Effect, El, KeyEvent, Reveal, SpringPair, Transition, Tx, col, el, icon, row, text};
+use rune::{El, Tx, el, row, text};
 use rune_knobs::Knobs;
 use session_view::focus::FocusExt;
 use session_view::odometer::odometer;
 use session_view::palette::Pal;
 use session_view::roll::SLIDE;
-use session_view::style::{UI, activity_ring_sized, activity_ring_static};
-use session_view::virtual_key::{with_prefixed_key, with_stack_key_parts};
+use session_view::style::UI;
 
 pub use session_view::knobs::{CAPSULE_FILL, CAPSULE_RADIUS, CAPSULE_RING};
 pub use session_view::subagent_card::{elapsed, run_time};
@@ -396,7 +395,7 @@ pub fn counts(host: &dyn SubagentsHost, id: &str) -> (usize, usize, usize) {
 /// The session's counts as the shells, background jobs (scripts and media generations) and
 /// subagents stand right now.
 pub(crate) fn live_counts(host: &dyn SubagentsHost, id: &str) -> (usize, usize, usize) {
-    let subs = cache::running_subagents_rc(host, id);
+    let subs = active_children(host, id);
     let scr = jobs::scripts(host, id);
     let media = jobs::media(host, id);
     let sh = shells::running_for(host, id);
@@ -409,6 +408,10 @@ pub(crate) fn live_counts(host: &dyn SubagentsHost, id: &str) -> (usize, usize, 
     (subs.len(), scr.len() + media.len() + extra_scr, sh.len() + extra_sh)
 }
 
+fn activity_chip_key(id: &str) -> String {
+    format!("activity-chip-{id}")
+}
+
 /// The native activity capsule (packages/app/src/session/composer/activity-chips.tsx).
 pub fn capsule<H: SubagentsHost + 'static>(host: &H, p: &Pal, id: &str) -> Option<El> {
     let (agents, scripts, shells) = counts(host, id);
@@ -416,10 +419,10 @@ pub fn capsule<H: SubagentsHost + 'static>(host: &H, p: &Pal, id: &str) -> Optio
     if count == 0 {
         // The last shell can finish while its output is open. Keep the popover's anchor until dismissal.
         return host.shells().activity.shown().filter(|(sh, ..)| sh.session == id)
-            .map(|_| el().key("activity-chip").w(0.0).h(CHIP_H).inert());
+            .map(|_| el().key(activity_chip_key(id)).w(0.0).h(CHIP_H).inert());
     }
     let label = activity::summary(count);
-    let mut chip = chip(host, p, "activity-chip", label.clone(), host.shells().activity.is_open())
+    let mut chip = chip(host, p, &activity_chip_key(id), label.clone(), host.shells().activity.is_open())
         .pl(8.0).gap(6.0)
         .child(session_view::style::activity_ring_sized(p, 16.0));
     let count_text = count.to_string();
@@ -431,122 +434,6 @@ pub fn capsule<H: SubagentsHost + 'static>(host: &H, p: &Pal, id: &str) -> Optio
         chip = chip.child(text(label).font(UI).color(p.text));
     }
     Some(chip.on_press(|s: &mut H, tx: &mut Tx| toggle_activity(s, tx)))
-}
-
-/// How fast an outgoing activity group (and the separator before it) fades, ahead of the
-/// pill's `SLIDE` width shrink so its clipped right edge never cuts through the words.
-const CAPSULE_EXIT: rune::Spring = rune::Spring::new(0.1, 0.0);
-
-struct CapsuleStyle<'a> {
-    p: &'a Pal,
-    id: &'a str,
-    seen: bool,
-    reduced: bool,
-}
-
-fn capsule_group(st: &CapsuleStyle<'_>, key: &str, label: &str, n: usize, trailing_sep: Option<&str>, is_trailing: bool) -> El {
-    let (p, id, seen, reduced) = (st.p, st.id, st.seen, st.reduced);
-    let num_end = label.find(char::is_whitespace).unwrap_or(label.len());
-    let num_str = &label[..num_end];
-    let (count_el, noun_str) = if num_str.parse::<usize>().is_ok() {
-        let num = if reduced {
-            text(num_str).key("n").font(UI.features("'tnum' 1")).color(p.text)
-        } else {
-            odometer(["chip-", key, "-", id].concat(), num_str.to_owned(), n as f64, UI, p.text)
-        };
-        (Some(num), &label[num_end..])
-    } else {
-        (None, label)
-    };
-
-    let mut grp = with_stack_key_parts(&["chip-grp-", key, "-", id], |k| row().key(k)).gap(0.0).center_y();
-    if !reduced {
-        grp = grp.animate_layout().animated_changes().motion(SLIDE);
-    }
-    if let Some(num) = count_el {
-        grp = grp.child(num);
-    }
-    if !noun_str.is_empty() {
-        grp = grp.child(
-            InlineSwap::new(["chip-word-", key, "-", id].concat(), noun_str, UI, p.text)
-                .extend(true)
-                .reduced(reduced)
-                .build(),
-        );
-    }
-    if let Some(sep) = trailing_sep {
-        let mut sep_el = text(sep).key("sep").px(8.0).font(UI).color(p.faint);
-        if seen && !reduced {
-            sep_el = sep_el.transition(
-                Transition::opacity()
-                    .springs(SpringPair::new(SLIDE, CAPSULE_EXIT))
-                    .hold_layout(),
-            );
-        }
-        grp = grp.child(sep_el);
-    }
-    if seen && !reduced {
-        // Trailing groups fade cleanly behind the pill's clipped right edge on both add and
-        // remove; front/middle groups use a tight 8 pt leading wipe while gliding.
-        let fade = Effect { opacity: 0.0, ..Effect::IDENTITY };
-        let wipe = Effect {
-            reveal: Some(Reveal { edge: Edge::Leading, feather: 8.0 }),
-            ..Effect::IDENTITY
-        };
-        let effect = if is_trailing { fade } else { wipe };
-        // A trailing group fades out on `CAPSULE_EXIT`, well before the pill's width glide
-        // (`SLIDE`) brings its clipped right edge in: at the same speed the clip sliced
-        // "1 script · 1 she" mid-frame while the words were still leaving.
-        let exit = if is_trailing { CAPSULE_EXIT } else { SLIDE };
-        grp = grp.transition(
-            Transition { insertion: effect, removal: effect, ..Transition::identity() }
-                .springs(SpringPair::new(SLIDE, exit))
-                .hold_layout(),
-        );
-    }
-    grp
-}
-
-fn build_capsule_shell(host: &dyn SubagentsHost, p: &Pal, id: &str, subs: usize, scr: usize, sh: usize) -> El {
-    let sw_quiet = host.software_decorative_reduced();
-    let reduced = host.reduced_motion() || sw_quiet;
-    let seen = host.shells().capsule_seen(id);
-    let summary = activity::summary(subs, scr, jobs::media_count(&jobs::media(host, id)), sh);
-    // Leading glyph sits 8 in and 6 from the words, which keep their own 8 apart
-    // (`composer-lane.css:62-66`, `session-activity-summary`'s `gap-2`).
-    let glyph = if sw_quiet { activity_ring_static(p, 16.0) } else { activity_ring_sized(p, 16.0) };
-    let mut chip = with_prefixed_key("activity-chip-", id, |k| chip(host, p, k, summary.label, host.shells().activity.is_open()))
-        .pl(8.0)
-        .gap(6.0)
-        .child(glyph);
-    if !reduced {
-        chip = chip.animate_layout().animated_changes().motion(SLIDE);
-    }
-    // Clip words horizontally at the capsule's animated inner width so the odometer's vertical
-    // roll and glyph ink stay unclipped, while keeping the outer chip's raised box_shadow intact.
-    let mut words = with_prefixed_key("chip-summary-", id, |k| row().key(k)).h(session_view::jump::chip_height()).gap(0.0).center_y().clip_x();
-    if !reduced {
-        words = words.animate_layout().animated_changes().motion(SLIDE);
-    }
-    let mut active = [("", "", 0usize); 3];
-    let mut len = 0usize;
-    for group in [
-        ("count", summary.subagents.as_str(), subs),
-        ("scripts", summary.jobs.as_str(), scr),
-        ("shells", summary.shells.as_str(), sh),
-    ] {
-        if group.2 > 0 {
-            active[len] = group;
-            len += 1;
-        }
-    }
-    let style = CapsuleStyle { p, id, seen, reduced };
-    for (i, &(key, label, n)) in active[..len].iter().enumerate() {
-        let sep = (i + 1 < len).then_some(summary.between.as_str());
-        let is_trailing = i > 0 && i + 1 == len;
-        words = words.child(capsule_group(&style, key, label, n, sep, is_trailing));
-    }
-    chip.child(words)
 }
 
 /// The capsule every pill over the composer shares (`[data-composer-pill]`,

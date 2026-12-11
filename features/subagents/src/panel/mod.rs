@@ -218,7 +218,7 @@ fn prepare_panel_layout(host: &dyn SubagentsHost, id: &str) -> Option<PanelLayou
     let has_sep = !items.is_empty() && (!scripts.is_empty() || !media.is_empty() || !shell_items.is_empty());
     let row_h = panel_row();
     let total_h = n as f32 * row_h + if has_sep { SEP_H } else { 0.0 } + 2.0 * PANEL_PAD;
-    let label = activity::summary(items.len(), scripts.len() + media.len(), jobs::media_count(&media), shell_items.len()).label;
+    let label = activity::summary(n);
     Some(PanelLayout { items, scripts, media, shell_items, has_sep, row_h, time_w, width, total_h, h: total_h.min(PANEL_MAX_H), overflows: total_h > PANEL_MAX_H + 0.5, label })
 }
 
