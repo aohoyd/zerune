@@ -589,7 +589,7 @@ fn finish_refresh_connection(
 
 /// Recommended default model + variant applied right after signing in to a provider
 /// (`signInDefaults`, `packages/app/src/providers/connect/controller.ts:33,113-126`, `opencode#67447`).
-const SIGN_IN_DEFAULTS: &[(&str, &str, &str)] = &[("google-ai-plan", "gemini-4-hydrogen", "high")];
+const SIGN_IN_DEFAULTS: &[(&str, &str, &str)] = &[("google-ai-plan", "gemini-2.5-pro", "high")];
 
 fn sign_in_model(host: &dyn ConnectHost, provider: &str) -> Option<crate::dialog::ModelChoice> {
     let &(_, model_id, preset_variant) = SIGN_IN_DEFAULTS.iter().find(|&&(p, _, _)| p == provider)?;

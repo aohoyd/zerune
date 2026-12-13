@@ -93,7 +93,7 @@ fn catalog() -> (Value, Value) {
         model("glm-5p3", "console-fireworks-ai", "GLM-5.3", "glm", 1.0, THREE),
         model("glm-5p3-turbo", "console-fireworks-ai", "GLM-5.3 Turbo", "glm", 1.5, THREE),
         // Its letters hold "glm" in order: a search for GLM used to list it among them.
-        model("gemini-4-gallium-eap", "console-google", "Gemini 4 Gallium", "gemini", 2.0, &["low", "high"]),
+        model("gemini-2.5-flash", "console-google", "Gemini 2.5 Flash", "gemini", 2.0, &["low", "high"]),
         model("glm-5.3", "console-manhattan-glm", "GLM-5.3", "glm", 1.0, THREE),
         model("glm-5.3", "console-z-ai", "GLM-5.3", "glm", 1.0, THREE),
         model("glm-5.4", "console-z-ai", "GLM-5.4", "glm", 1.2, THREE),
