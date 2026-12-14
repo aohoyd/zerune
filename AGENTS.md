@@ -2,6 +2,12 @@
 
 `packages/desktop` in `anomalyco/opencode` houses **OpenCode (Rune)** (`apps/desktop`, `apps/web`, `apps/installer`) and the shared Rust crates (`crates/*`) that any Rune app can embed by git dependency (`git = "https://github.com/anomalyco/opencode"`). All paths below are relative to `packages/desktop/`, and all Cargo and `scripts/*` commands run with `packages/desktop` as the working directory.
 
+## Code search with fff MCP
+
+For any file search or grep in the current git-indexed directory, use fff tools.
+Include the known directory or module in the first search. Use definitions_only
+for declarations. Read more source only when the returned lines need context.
+
 ## Layout (Progressive Disclosure)
 
 Start at the top and go deeper only when a feature needs lower-level control. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the complete crate inventory, dependency graph, and "Which file do I touch?" wiring guide.
@@ -109,3 +115,15 @@ Write low-bloat, allocation-disciplined, strict-provenance Rust across desktop, 
 - **Loops, maps & math:** narrow slices once before loops (`chunks_exact`), drain `try_recv()` channels in bounded batches before mutating `Tracked<T>`, use `FxHashMap`/`FxHashSet` + `.entry()` on trusted internal keys (`SipHash` `HashMap` on untrusted inputs), use `select_nth_unstable*` / `sort_unstable*` only with deterministic tie-breakers, prefer `x * x` over `powi(2)`/`powf(2.0)` and `[u8; 256]` LUTs over byte ladders, cache launch `env::var_os` flags in `OnceLock`, and use `rune::time::Instant` (never `std::time::Instant` in `wasm32`).
 - **Locks & filesystem I/O:** lift `.lock()` / `.read()` / `.write()` into standalone `let` bindings outside `if let` / `while let` / `match` headers, swap and `drop` heavy collections outside locks, prefer OS `Mutex` + RAII unwind guards + Reserve-First over spinlocks, check `#[must_use]` `flush()` results (`let_underscore_must_use`), use `DirEntry::file_type()` + caller scratch buffers, preserve `O_NOFOLLOW | O_NONBLOCK` / `FILE_FLAG_OPEN_REPARSE_POINT` (+ component-wise parent walks) symlink safety, and respect `ENGINE_REVISION` / `OFFICE_ENGINE_REVISION` sidecar input hashes.
 - **Unsafe & FFI:** keep `#![forbid(unsafe_code)]` in core/feature crates; in platform/FFI code use `.addr()` / `.wrapping_byte_add()` / `without_provenance*` / `ptr::from_ref` (never `usize` round-trips), `&raw const` / `&raw mut` place projections, `read_unaligned`, full-slice `.as_mut_ptr()`, `u8` FFI bool out-params, and immediate `OwnedFd` / Win32 RAII handle wrappers.
+
+## Maintaining the fork
+
+For upstream comparisons, syncs and ports from `anomalyco/opencode-rune`, use the [upstream-sync skill](.claude/skills/upstream-sync/SKILL.md). Codex loads the same directory through `.agents/skills/upstream-sync`. The app's behavior reference and the Rune dependency are described separately above.
+
+Keep `dev` as a linear series of fork commits on top of upstream `dev`. Sync by rebasing onto the pinned upstream commit. Preserve the order and purpose of the fork commits, and fold conflict resolutions into the commit that owns the behavior. The fork-only range must contain zero merge commits.
+
+Put fork-specific state, policy, callbacks and fixtures in files owned by the feature. Reuse an existing extension point first. When an upstream host needs to participate, keep its diff to the wiring the feature requires, such as a module declaration and a short call at the decision point. A Rust child module can use the host’s private types. Keep shared trait signatures and defaults compatible with other embedders. Preserve persisted keys, enum representations, tool names and session ownership.
+
+Review the final diff against the pinned upstream tree. For each changed upstream-owned file, check whether any fork behavior can move into its owning module and whether unrelated formatting or moves can be dropped.
+
+The local-agent sidecar lives in `apps/agent-engine`, its desktop integration in `apps/desktop/src/session/agents`, and its MCP catalog policy in `features/workspace-tools/src/rune_mcp/ext_local.rs`. The Projects sidebar lives under `apps/desktop/src/shell/view/sidebar/project_panel` and in its sibling `project_panel.rs`. Check these consumers whenever upstream changes their host APIs, including clean merges.
