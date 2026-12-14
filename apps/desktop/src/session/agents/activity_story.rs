@@ -18,6 +18,12 @@ fn open(s: &mut App, _: &mut Play<App>) {
         json!({"type":"reasoningDelta","text":"**Checking the build**"}),
         json!({"type":"toolCall","id":"story_build","call":{"kind":"exec","command":"kiln build"}}),
         json!({"type":"toolResult","id":"story_build","output":"Missing build profile","exitCode":1,"isError":true}),
+        json!({"type":"awaitingInput","request":"story_profile","questions":[
+            {"id":"profile","header":"Build profile","question":"Which profile should I use?","options":["Debug","Release"],"allowCustom":true}
+        ]}),
+        json!({"type":"inputResolved","request":"story_profile","questions":[
+            {"question":"Which profile should I use?"}
+        ],"answers":[["Release"]]}),
     ];
     let now = *s.now_ms;
     for (i, event) in events.iter().enumerate() {

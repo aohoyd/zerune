@@ -105,7 +105,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
         "textDelta" => {
             if !matches!(a.parts.last(), Some(Part::Text { .. })) {
                 a.parts.push(Part::Text {
-                    text: String::new(),
+                    text: Default::default(),
                 });
             }
             a.parts.update_last(|part| {
@@ -115,7 +115,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
         "reasoningDelta" => {
             if !matches!(a.parts.last(), Some(Part::Reasoning { .. })) {
                 a.parts.push(Part::Reasoning {
-                    text: String::new(),
+                    text: Default::default(),
                     started: now,
                     completed: opencode_kit::model::OptTimestamp::NONE,
                 });
@@ -257,6 +257,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 })
                 .collect();
             s.add_pending(Pending::Form {
+                secret: None,
                 id: request,
                 session: id.into(),
                 directory: None,
@@ -265,7 +266,21 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
             });
         }
         "inputResolved" => {
-            clear_input(s, id);
+            let Some(request) = event["request"].as_str() else { return };
+            // packages/desktop/crates/session-view/src/question_row.rs keeps the prompt
+            // in the dock until resolution, then shows ordered answers or a dismissal.
+            if let Some(answers) = event["answers"].as_array() {
+                use opencode_kit::model::{ToolPayload, tool_error_metadata};
+                let (status, metadata) = if answers.is_empty() {
+                    (ToolStatus::Error, tool_error_metadata("The user dismissed this question"))
+                } else {
+                    (ToolStatus::Completed, serde_json::json!({"answers": answers}))
+                };
+                let input = serde_json::json!({"questions": event["questions"]});
+                a.parts.push(Part::tool(request, "question", status, vec![],
+                    ToolPayload::new("question", input, metadata)));
+            }
+            s.forget(request);
         }
         "error" => a.set_error(event["message"].as_str().map(str::to_owned)),
         "done" => {
@@ -277,7 +292,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 && let Some(result) = event["result"].as_str()
             {
                 a.parts.push(Part::Text {
-                    text: result.to_owned(),
+                    text: result.to_owned().into(),
                 });
             }
             if !ends_current_turn { return; }

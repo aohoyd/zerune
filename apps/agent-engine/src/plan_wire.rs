@@ -13,13 +13,19 @@ use zeron_proto::{AccessMode, RunRequest};
 pub const GATE: &str = "RUNE_PLAN_GATE";
 const BINARY: &str = "RUNE_PLAN_PROVIDER_BINARY";
 const AFTER: &str = "RUNE_PLAN_AFTER_MODE";
-// UserInputQuestion drops the Codex RPC method. Carry its free-text capability through
-// the normalized header until the sidecar serializes the question for the desktop.
+// UserInputQuestion drops the Codex RPC method and isSecret. Preserve both in
+// the normalized header until the sidecar builds the form and its journal entry.
 const CUSTOM_ANSWER: &str = "\u{1e}rune-custom-answer\u{1f}";
+const SECRET_ANSWER: &str = "\u{1e}rune-secret-answer\u{1f}";
+
+pub fn timeline_question(q: &zeron_proto::UserInputQuestion) -> bool {
+    q.header.ends_with(CUSTOM_ANSWER)
+}
 
 pub fn question_json(q: &zeron_proto::UserInputQuestion, claude_question: bool) -> Value {
     let mut field = json!(q);
-    let header = q.header.strip_suffix(CUSTOM_ANSWER);
+    let header = q.header.strip_suffix(CUSTOM_ANSWER)
+        .or_else(|| q.header.strip_suffix(SECRET_ANSWER));
     if let Some(header) = header {
         field["header"] = header.into();
     }
@@ -160,7 +166,12 @@ impl Gates {
             for q in questions.iter_mut().filter(|q| q.is_object()) {
                 let header = ["header", "title", "label"].iter().find_map(|key| q[*key].as_str())
                     .filter(|s| !s.is_empty()).unwrap_or("Codex question");
-                q["header"] = format!("{header}{CUSTOM_ANSWER}").into();
+                let marker = if q["isSecret"] == true || q["is_secret"] == true {
+                    SECRET_ANSWER
+                } else {
+                    CUSTOM_ANSWER
+                };
+                q["header"] = format!("{header}{marker}").into();
             }
             return true;
         }

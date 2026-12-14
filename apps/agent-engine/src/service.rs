@@ -1,6 +1,8 @@
 mod discovery;
+mod input;
 mod queue;
 mod rewind;
+use input::Input;
 use queue::Delivery;
 use std::collections::HashMap;
 
@@ -142,7 +144,7 @@ enum Turn {
     Awaiting {
         request: String,
         reply: oneshot::Sender<Vec<UserInputAnswer>>,
-        plan: bool,
+        input: Input,
     },
     Stopping,
     Settled(std::time::Instant),
@@ -151,7 +153,7 @@ enum Turn {
 enum Event {
     Replace(Box<(Live, Run)>),
     Closed,
-    Ask(oneshot::Sender<Vec<UserInputAnswer>>, bool),
+    Ask(oneshot::Sender<Vec<UserInputAnswer>>, Input),
     Answer(String, Vec<UserInputAnswer>),
     Stop,
     Done,
@@ -163,7 +165,7 @@ enum Effect {
     Interrupted(String),
     None,
     Request(String),
-    Answer(oneshot::Sender<Vec<UserInputAnswer>>, Vec<UserInputAnswer>),
+    Answer(oneshot::Sender<Vec<UserInputAnswer>>, Vec<UserInputAnswer>, Value),
     Interrupt,
 }
 
@@ -182,11 +184,11 @@ fn step(state: &mut Turn, event: Event) -> Result<Effect> {
             Turn::ReplacementStopped(message) => Effect::Interrupted(message),
             _ => Effect::None,
         }),
-        Event::Ask(reply, plan) if matches!(state, Turn::Running) => {
+        Event::Ask(reply, input) if matches!(state, Turn::Running) => {
             let request = uuid::Uuid::new_v4().to_string();
             *state = Turn::Awaiting {
                 request: request.clone(),
-                reply, plan,
+                reply, input,
             };
             Ok(Effect::Request(request))
         }
@@ -195,10 +197,11 @@ fn step(state: &mut Turn, event: Event) -> Result<Effect> {
                 matches!(state,Turn::Awaiting {request,..} if *request == id),
                 "input request expired"
             );
-            let Turn::Awaiting { reply, .. } = std::mem::replace(state, Turn::Running) else {
+            let Turn::Awaiting { reply, input, .. } = std::mem::replace(state, Turn::Running) else {
                 unreachable!()
             };
-            Ok(Effect::Answer(reply, answers))
+            let resolved = input.resolve(&id, &answers);
+            Ok(Effect::Answer(reply, answers, resolved))
         }
         Event::Stop if matches!(state, Turn::Running | Turn::Awaiting { .. }) => {
             *state = Turn::Stopping;
@@ -634,21 +637,14 @@ impl Manager {
                 answers,
             } => {
                 let live = self.live.get_mut(&session).context("turn has ended")?;
-                let approved_plan = matches!(live.state, Turn::Awaiting { plan: true, .. }) &&
-                    matches!(answers.as_slice(), [answer] if answer.labels.as_slice() == ["Approve"]);
-                if let Effect::Answer(reply, answers) =
-                    step(&mut live.state, Event::Answer(request.clone(), answers))?
+                if let Effect::Answer(reply, answers, resolved) =
+                    step(&mut live.state, Event::Answer(request, answers))?
                 {
                     reply
                         .send(answers)
                         .map_err(|_| anyhow::anyhow!("agent stopped waiting"))?;
+                    self.store.append(&session, &live.message, &resolved, None)?;
                 }
-                self.store.append(
-                    &session,
-                    &live.message,
-                    &json!({"type":"inputResolved","request":request,"approvedPlan":approved_plan}),
-                    None,
-                )?;
                 Ok(Value::Null)
             }
         }
@@ -708,7 +704,11 @@ impl Manager {
             Update::Input(questions, reply) => {
                 let plan = questions.first().filter(|q| questions.len() == 1
                     && live.request.env.get(crate::plan_wire::GATE) == Some(&q.header));
-                let Effect::Request(request) = step(&mut live.state, Event::Ask(reply, plan.is_some()))? else {
+                let input = match plan {
+                    Some(_) => Input::Plan,
+                    None => Input::form(live.request.harness, &questions),
+                };
+                let Effect::Request(request) = step(&mut live.state, Event::Ask(reply, input))? else {
                     return Ok(());
                 };
                 (
