@@ -314,7 +314,7 @@ impl DiffDocState {
         if self.find_open() { self.refind(); }
     }
 
-    fn attach_shared_text(&mut self, f: usize, shared: Arc<str>, active: Option<usize>) -> bool {
+    pub(super) fn attach_shared_text(&mut self, f: usize, shared: Arc<str>, active: Option<usize>) -> bool {
         #[cfg(target_arch = "wasm32")]
         {
             return super::split_bridge::attach_shared_text(self, f, shared, active);

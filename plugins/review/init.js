@@ -20,20 +20,16 @@ function getPanel() {
 const TAB = "changes";
 
 module.exports = plugin.defineWindow((ctx) => {
-    require("./ext_findings").register(ctx);
     const I18n = ctx.GetService("I18n");
     const Sessions = ctx.GetService("Sessions");
     const Layout = ctx.GetService("Layout");
     const Store = ctx.GetService("Store");
     const Contracts = ctx.GetService("Contracts");
     const App = ctx.GetService("App");
-    const Workspace = ctx.GetService("Workspace");
     const initialRouted = Sessions.Routed();
     const env = {
         I18n,
         Sessions,
-        composer: ctx.GetService("Composer"),
-        comments: ctx.GetService("Comments"),
         Diff: ctx.GetService("Diff"),
         Layout,
         Menu: ctx.GetService("Menu"),
@@ -56,7 +52,8 @@ module.exports = plugin.defineWindow((ctx) => {
         env.routedId = s != null ? s.id : null;
     });
 
-    const requests = require("./ext_requests").attach(ctx, getPanel(), env);
+    const workflow = require("./workflow").attach(ctx, env, getPanel(), () => reviewHandle.Refresh());
+    const requests = workflow.requests;
     env.Diff.SetMode(env.style.Get().diffStyle);
 
     // Enter in the filter shows the first file that matches (`applyFileListKeyDown`).
@@ -69,7 +66,7 @@ module.exports = plugin.defineWindow((ctx) => {
         const p = getPanel();
         const k = getKinds();
         const doc = p.doc(env, session.id);
-        for (const path of k.sorted(k.paths(doc.Files()))) {
+        for (const path of workflow.paths(session.id, k.sorted(k.paths(doc.Files())))) {
             if (path.toLowerCase().includes(query)) {
                 p.focus(env, session.id, path);
                 return;
@@ -106,7 +103,7 @@ module.exports = plugin.defineWindow((ctx) => {
         // Closed, it lists as "Review" rather than its count.
         closed: { title: I18n.T("tab.title"), icon: "review" },
         mobile: { title: I18n.T("mobile.title", { count: 0 }), order: 10, kind: "tab" },
-        onClose(props) { requests.release(props.sessionId); },
+        onClose(props) { env.bases.reset(); requests.release(props.sessionId); },
         render(view, props) {
             const source = requests.source(view, props);
             if (!source && props.sessionId === "board") return requests.emptyBoard(props.placement);
@@ -116,35 +113,6 @@ module.exports = plugin.defineWindow((ctx) => {
             return getPanel().wide(source || env, view, props);
         },
     });
-
-    const comments = ctx.GetService("Comments");
-    let expandedSession = null;
-    Sessions.RoutedChanged.Connect(() => { expandedSession = null; });
-    const drawer = require("./ext_comments");
-    env.localFooter = (sid, doc) => {
-        const notes = Sessions.Routed()?.id === sid ? comments.List() : [];
-        const ui = require("@opencode/ui");
-        const findings = Sessions.Routed()?.id === sid ? comments.ReviewLocalList(sid).filter(c => c.resolution === "open") : [];
-        if (!notes.length && !findings.length) return ui.col({}, []);
-        const state = expandedSession === sid ? {kind:"expanded"} : drawer.collapsed;
-        const rows = [ui.divider({ color: "border-base" }), drawer.disclosure(notes.length + findings.length, state.kind === "expanded", () => {
-            expandedSession = state.kind === "expanded" ? null : sid;
-            reviewHandle.Refresh();
-        })];
-        if (state.kind === "expanded") rows.push(ui.col({ maxH: 180, scrollY: true }, notes.map((note) =>
-            drawer.commentRow(note.id, note.file + ":" + note.startLine + " · " + note.comment, () => {
-                    doc.Focus(note.file);
-                    comments.SetFocused(note.id);
-                }))));
-        if (state.kind === "expanded") {
-            for (const finding of findings) {
-                const path = finding.projected?.path || finding.placement.path;
-                rows.push(drawer.commentRow(finding.id, path ? path + " · " + finding.body : finding.body,
-                    () => { if (path) doc.Focus(path); }));
-            }
-        }
-        return ui.col({ w: "full", px: 8 }, rows);
-    };
 
     requests.bind(reviewHandle);
 
@@ -245,6 +213,7 @@ module.exports = plugin.defineWindow((ctx) => {
     // `Changes` (`@opencode/plugin/gui/review`): the routed session's changes as the panel shows
     // them, for the Files tree's change letters and the session details.
     Contracts.Provide("review.changes", {
+        ...workflow.contract,
         diffs(sid) {
             return getPanel().cached(env, sid).files;
         },

@@ -18,5 +18,10 @@ rune-kit.workspace = true
 rune-theme-opencode.workspace = true
 serde_json.workspace = true
 
+sha2 = "0.10"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tempfile = "3"
+
 [lints]
 workspace = true

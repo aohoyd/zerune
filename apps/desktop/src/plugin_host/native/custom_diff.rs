@@ -2,7 +2,7 @@
 //! rendered natively inside `ui.diffView` using `opencode_code_view::DiffViewer` and reaped on
 //! plugin reload or stop.
 
-mod annotations;
+pub(super) mod annotations;
 
 use std::cell::RefCell;
 

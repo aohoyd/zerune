@@ -90,17 +90,10 @@ fn deliver(app: &mut App, rows: Vec<Value>, visible_origin: Option<&str>, tx: &m
                     crate::status_toast::fail(app,"Could not acknowledge review navigation",error);
                 }
             };
-            let Some(path) = target["path"].as_str().filter(|p| reviews::local::valid_path(p)) else {
-                reply(app, json!({"status":"unavailable","reason":"Invalid review path"}));
-                continue;
-            };
-            if !target["comparison"].is_null() || target["side"] == "old" {
-                reply(app, json!({"status":"unavailable","reason":"This comparison cannot be verified in the current review"}));
-                continue;
+            match serde_json::from_value(target.clone()) {
+                Ok(target)=>crate::plugin_host::native::diff::companion::reveal::request(app,sid.into(),target,tx,reply),
+                Err(error)=>reply(app,json!({"status":"unavailable","reason":error.to_string()})),
             }
-            let line = target["line"].as_u64().or_else(|| target["startLine"].as_u64()).and_then(|n| u32::try_from(n).ok());
-            app.open_review_for_session(sid, None, None, Some(path), line, tx);
-            reply(app, json!({"status":"opened"}));
             continue;
         }
         let store = &app.kernel.slots.get(&LINE_COMMENTS).reviews;

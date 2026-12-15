@@ -151,7 +151,8 @@ pub(super) fn make(
             }
             review::Placement::Line {
                 source_version: source_version.filter(|v| v.strip_prefix("sha256:").is_some_and(|hex|
-                    hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit()))),
+                    hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())))
+                    .or_else(|| crate::review::context::anchor_version(app, sid, &path, side(placement_side))),
                 path,
                 side: placement_side,
                 start_line,
@@ -221,7 +222,17 @@ fn projection(app: &App, sid: &str, placement: &review::Placement) -> Option<Val
     if start != *start_line {
         // A patch may show a copy of the original lines while the original still lives in
         // a folded gap. Only relocate when the complete side confirms a single occurrence.
-        let text = file.text(side)?;
+        let doc = app
+            .kernel
+            .slots
+            .get(&crate::review::REVIEW)
+            .sessions
+            .get(sid)?;
+        let text = file.text(side).or_else(|| {
+            (side == Side::New)
+                .then(|| doc.working_text(file.path()))
+                .flatten()
+        })?;
         let mut lines = text.lines();
         let mut matched = None;
         let mut number = 0u32;
@@ -247,6 +258,46 @@ fn projection(app: &App, sid: &str, placement: &review::Placement) -> Option<Val
     )
 }
 
+/// Preserve the original placement and hunk-only projection for existing consumers.
+fn comparison_context(app: &App, sid: &str, p: &review::Placement) -> (Value, Value) {
+    use crate::review::context::{Status, read_anchor};
+    let review::Placement::Line {path, side: original, start_line, end_line, excerpt, source_version} = p else {
+        return (Value::Null, Value::Null);
+    };
+    if excerpt.trim().is_empty() {
+        return (json!({"status":"unavailable","reason":"No saved excerpt to verify this location"}), Value::Null);
+    }
+    let side = side(*original);
+    let status = read_anchor(app, sid, path, side, *start_line, *end_line, Some(excerpt), 3, source_version.as_deref());
+    match status {
+        Status::Pending => (json!({"status":"loading"}), Value::Null),
+        Status::Unavailable(reason) => (json!({"status":"unavailable","reason":reason}), Value::Null),
+        Status::NoSource(reason) => {
+            if let Some(saved) = source_version
+                && crate::review::context::anchor_version(app, sid, path, side).as_ref() != Some(saved)
+            {
+                return (json!({"status":"unavailable","reason":reason}), Value::Null);
+            }
+            // Patch-only history can still provide the saved lines at the original coordinates.
+            let fallback = file(app, sid, path, side).and_then(|f| {
+                let idx = f.hunks.partition_point(|h| h.first(side) <= *start_line);
+                let h = f.hunks.get(idx.checked_sub(1)?)?;
+                let actual = h.lines.iter().filter_map(|line| Some((line.number(side)?, line.text.as_str())))
+                    .filter(|(n,_)| (*start_line..=*end_line).contains(n));
+                actual.eq((*start_line..=*end_line).zip(excerpt.split('\n'))).then(||
+                    json!({"path":f.path(),"side":original,"startLine":start_line,"endLine":end_line}))
+            });
+            (json!({"status":"unavailable","reason":reason}), fallback.unwrap_or(Value::Null))
+        }
+        Status::Ready(w) => {
+            let display = file(app, sid, path, side).map_or(path.as_str(), FileDiff::path);
+            (json!({"status":"ready","path":display,"side":original,"startLine":w.start,
+                "endLine":w.end,"firstLine":w.first,"totalLines":w.total,"text":w.text}),
+             json!({"path":display,"side":original,"startLine":w.start,"endLine":w.end}))
+        }
+    }
+}
+
 pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
     method(ctx, obj, "ReviewLocalContext", |ctx, args| {
         let sid = arg_str(ctx, args, 0)?;
@@ -260,6 +311,30 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
                 ctx,
                 &json!({"repository":owner.repository,"reference":reference(&owner)}),
             ))
+        })
+    });
+    method(ctx, obj, "ReviewLocalSelection", |ctx, args| {
+        let sid = arg_str(ctx, args, 0)?;
+        let path = arg_str(ctx, args, 1)?;
+        with_app("Comments.ReviewLocalSelection", |app| {
+            let Some((sr,f,side,start,end))=crate::plugin_host::native::diff::companion::selected_lines(app,&sid,&path) else {return Ok(Val::NULL)};
+            let doc=sr.display();
+            if end - start >= MAX_LINES { return Err(opencode_plugin_runtime::js::JsError::runtime("Select up to 128 lines")); }
+            let source_path = if side == Side::Old { &f.old_path } else { &f.new_path };
+            let Some(source_path) = source_path else { return Ok(Val::NULL) };
+            let excerpt = capture(f, side, start, end).or_else(|| {
+                let index = doc.file_index(&path)?;
+                let mut text = String::new();
+                for n in start..=end {
+                    let line = doc.side_line(index, side, n)?;
+                    if text.len() + line.len() + 1 > MAX_EXCERPT { return None }
+                    if n > start { text.push('\n') }
+                    text.push_str(line);
+                }
+                Some(text)
+            });
+            Ok(json_to_val(ctx, &json!({"kind":"inline","path":source_path,"side":if side == Side::Old {"old"} else {"new"},
+                "startLine":start,"endLine":end,"excerpt":excerpt})))
         })
     });
     method(ctx, obj, "ReviewLocalList", |ctx, args| {
@@ -283,9 +358,12 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
                 .map(|comment| {
                     let mut value = json!(comment);
                     value["resolution"] = json!(comment.resolution);
-                    value["projected"] = projection(app, &sid, &comment.placement).unwrap_or(Value::Null);
                     if context {
-                        value["context"] = json!({"status":"unavailable","reason":"Only the displayed patch is available"});
+                        let (window, projected) = comparison_context(app, &sid, &comment.placement);
+                        value["context"] = window;
+                        value["projected"] = projected;
+                    } else {
+                        value["projected"] = projection(app, &sid, &comment.placement).unwrap_or(Value::Null);
                     }
                     value
                 })

@@ -76,47 +76,9 @@ pub(super) fn review_totals(sr: Option<&SessionReview>) -> (usize, u32, u32) {
     })
 }
 
-fn saved_review_mode(app: &App, sid: &str) -> ChangeMode {
-    if let Some(sr) = session_review(app, sid) {
-        return sr.mode;
-    }
-    stored_mode(app, sid).unwrap_or_default()
-}
-
-/// The source the bundled Review keeps for session `sid` in its store, when it kept one.
-fn stored_mode(app: &App, sid: &str) -> Option<ChangeMode> {
-    use std::borrow::Cow;
-
-    use crate::plugin_host::{services::store, stores};
-
-    // Matches `opencode_storage::plugin_namespace("review")` without allocating.
-    const REVIEW_NS: &str = "plugin.review";
-
-    // Wrap `Cow<'a, str>` in a newtype so `serde_derive`'s `#[serde(borrow)]` routes through
-    // `borrow_cow_str` (it only special-cases direct `Cow` fields, not `Option<Cow<...>>`).
-    #[derive(serde::Deserialize)]
-    struct BorrowedMode<'a>(#[serde(borrow)] Cow<'a, str>);
-
-    #[derive(serde::Deserialize)]
-    struct StoredReviewMode<'a> {
-        #[serde(borrow, default)]
-        mode: Option<BorrowedMode<'a>>,
-    }
-
-    let key = stores::key("session", &store::scope_session(app, sid));
-    let text = store::session_text("review", REVIEW_NS, "session", sid, &key)?;
-    if !text.trim_ascii_start().starts_with('{') {
-        return None;
-    }
-    let stored: StoredReviewMode<'_> = serde_json::from_str(&text).ok()?;
-    let mode = stored.mode?;
-    ChangeMode::parse(&mode.0)
-}
-
-/// [`stored_mode`] for the review engine (`ReviewHost::saved_mode`): reads the bundled Review's
-/// saved change mode even while `review` is dormant (never for disabled or third-party panels).
-pub(crate) fn stored_review_mode(app: &App, sid: &str) -> Option<ChangeMode> {
-    bundled_review_listed(app).then(|| stored_mode(app, sid)).flatten()
+/// The bundled Git changes workflow owns its source. Other plugins still choose theirs.
+pub(crate) fn stored_review_mode(app: &App, _sid: &str) -> Option<ChangeMode> {
+    bundled_review_listed(app).then_some(ChangeMode::Branch)
 }
 
 /// A routed session with the built-in Review already on screen needs its saved source in
@@ -135,7 +97,7 @@ pub(crate) fn prepare_route_impl(app: &mut App, sid: &str) {
         }
         return;
     }
-    let mode = saved_review_mode(app, sid);
+    let mode = ChangeMode::Branch;
     app.set_session_change_mode(sid, mode);
 }
 
@@ -148,7 +110,7 @@ pub(crate) fn open_review_impl(app: &mut App, sid: &str) {
         app.refresh_review_on_open(sid);
         return;
     }
-    let mode = saved_review_mode(app, sid);
+    let mode = ChangeMode::Branch;
     if session_review(app, sid).is_some_and(|sr| sr.mode == mode) {
         app.refresh_review_on_open(sid);
     } else {

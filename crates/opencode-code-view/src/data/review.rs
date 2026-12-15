@@ -481,6 +481,11 @@ async fn fetch_live_review(server: &Server, spec: ReviewFetchSpec, scope: Review
         }
     };
 
+    prepare_review_reply(server, spec, scope, raw_diff)
+}
+
+/// Local comparison providers supply parsed changes to the same worker preparation path.
+pub fn prepare_review_reply(server: &Server, spec: ReviewFetchSpec, scope: ReviewFetchScope, raw_diff: Result<ChangeList, WireError>) -> FetchedDiffs {
     let changes = raw_diff.map(|parsed| {
         let meta: Vec<Arc<ReviewFileMeta>> = parsed.meta.into_iter().map(Arc::new).collect();
         let mut by_server: Vec<_> = meta.iter().collect();

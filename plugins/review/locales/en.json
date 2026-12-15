@@ -36,7 +36,7 @@
   "offline": "Can't reach this server",
   "settings.wrapLines.title": "Wrap lines",
   "settings.wrapLines.description": "Wrap long lines in mobile diffs instead of scrolling horizontally",
-  "finding.review": "Review in chat",
+  "finding.attach": "Attach hunk",
   "finding.add": "Add to review",
   "finding.open": "Open in review",
   "finding.choose": "Choose a finding",

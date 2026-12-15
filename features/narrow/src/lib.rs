@@ -290,6 +290,7 @@ pub fn settle(host: &mut dyn NarrowHost, tx: &mut Tx) -> bool {
         } else {
             more_drawer(host, MoreEvent::Close, tx);
         }
+        host.on_narrow_crossing(*narrow, tx);
     }
     !crossed.is_empty()
 }

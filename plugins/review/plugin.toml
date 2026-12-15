@@ -21,3 +21,7 @@ scope = "session"
 
 [[stores]]
 name = "branch-bases"
+
+[[stores]]
+name = "reading"
+scope = "session"

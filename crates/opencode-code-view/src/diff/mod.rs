@@ -6,6 +6,7 @@ pub mod overview;
 #[cfg(target_arch = "wasm32")]
 #[doc(hidden)]
 pub mod split_bridge;
+pub mod review_context;
 pub mod state;
 pub mod view;
 

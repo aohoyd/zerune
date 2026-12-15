@@ -45,21 +45,8 @@ function attach(ctx, panel, localEnv) {
         if (info.selection === "local" || info.selection === "request") return info.selection === "local";
         return localFor.Get(key).generation >= (info.generation || 0);
     }
-    localEnv.requestChoice = (key) => {
-        return (
-            live.Get() && ctx.GetService("Server").IsLocal() && {
-                label: "MR/PR",
-                select() {
-                    if (!live.Get()?.info(key)) return live.Get()?.openRequest();
-                    live.Get()?.selectSource(key, "request");
-                    redraw();
-                },
-            }
-        );
-    };
-    function localSource(key, mode) {
+    function localSource(key) {
         live.Get()?.selectSource(key, "local");
-        if (mode) panel.setSource(localEnv, key, mode);
         redraw();
     }
     function prepare(key, r, api) {
@@ -123,7 +110,7 @@ function attach(ctx, panel, localEnv) {
         if (paths.length) loadFile(paths.includes(selected) ? selected : paths[0]);
         else e.preview = env.Diff.FromPatch("");
         e.localSources = () => key === "board" ? [] : panel.doc(localEnv, key).Sources();
-        e.selectLocal = (mode) => localSource(key, mode);
+        e.selectLocal = () => localSource(key);
         e.viewKey = "request:" + key + ":" + r.generation + ":" + r.kind;
         env.docs[e.viewKey] = {
             Files: () => files,
@@ -155,30 +142,7 @@ function attach(ctx, panel, localEnv) {
                 if (current?.info(key)?.kind === "pinned" && !showsLocal(key, current.info(key))) current.acquire(key);
             });
         const e = prepare(key, r, api);
-        const headerActions = r.kind === "ready" ? [
-            iconAction("request-chat", "comment", "Review in chat", () => {
-                const snapshot = api.snapshot(key);
-                if (
-                    !snapshot ||
-                    snapshot.url !== r.url ||
-                    snapshot.head !== r.head ||
-                    snapshot.base !== r.base
-                )
-                    return;
-                localEnv.Layout.NewDraft(
-                    r.directory,
-                    [
-                        "Review " + r.url,
-                        "Base: " + r.target + " " + r.baseBranch + " at " + r.base,
-                        "Head: " + r.source + " " + r.headBranch + " at " + r.head,
-                        "Inspect these revisions without switching the current checkout. Record individual findings with add_review_comment.",
-                    ].join("\n"),
-                    snapshot,
-                );
-            }),
-        ] : [];
-        if (props.placement === "mobile" && key === "board")
-            headerActions.unshift(boardBack());
+        const headerActions = props.placement === "mobile" && key === "board" ? [boardBack()] : [];
         const requestHeading = r.kind === "ready" ? ui.row({
             key: "review-request-title", role: "link", label: r.title, focusable: true, minW: 0, shrink: true,
             help: [label(r), r.headBranch + " → " + r.baseBranch, r.author && "@" + r.author].filter(Boolean).join("\n"),

@@ -60,13 +60,17 @@ In **Settings → Appearance → Theme**, **Cendre**, **Cendre Medium**, and **C
 
 ### Review branch and working-copy changes
 
-Open **Review** to choose a comparison and a changed file. Switch between split and unified views, show unchanged lines, or click a hunk in the overview rail to jump to it.
+Open **Review → Git changes**. On a local checkout, the current branch shows staged, unstaged and nonignored untracked changes. Choose a different local or remote-tracking branch to include commits since the merge base. The picker remembers your choice for each repository and branch. Remote sessions use their server’s comparison.
+
+**Single file** previews the selected path. **Continuous** shows one scrollable diff with folding file headers, **Viewed** checkboxes and an overview rail. **Show comments** limits the tree and diff to discussions. Use the chevrons to expand nearby lines, click the count to expand both edges, or Shift-click for the whole gap. **Hide unmodified lines** folds that gap again.
+
+Select lines or attach a hunk to include its text in a question. **Add to review** on an assistant message saves a finding in this session. Open **Comments** to revisit findings and file notes, including those outside the changed hunks.
 
 In **Files** or **Review**, drag the gutter `+` to comment on a range. A fresh press starts a new range. Press `Escape` during the drag to restore the previous selection.
 
 ### Review pull and merge requests
 
-On desktop, open **Pull requests**, choose a local project, and select a request to open its diff in the native **Files Changed** panel. In a session, run **Open PR or MR**. Enter the request URL or source branch, or leave the field blank for the current branch. Click the request title to open it on GitHub or GitLab. Hover over the title for the request number, branches, and author. **Review in chat** starts a draft pinned to the displayed revisions. Sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.
+On desktop, open **Pull requests**, choose a local project, and select a request to open its diff in the native **Files Changed** panel. In a session, run **Open PR or MR**. Enter the request URL or source branch, or leave the field blank for the current branch. Click the request title to open it on GitHub or GitLab. Hover over the title for the request number, branches, and author. Sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.
 
 Expand **Comments** at the bottom of the file list to read forge discussions and local findings. Select a line comment to jump to its location in the displayed revision. In the session that owns a review, use the diff gutter to add a line comment. Open a local comment’s actions to pin it, send it to the agent, or preview a post to the PR or MR.
 

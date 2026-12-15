@@ -190,6 +190,9 @@ pub trait NarrowHost: opencode_kernel::AppEnv {
     fn open_tab_menu(&mut self, uid: &str, press: PointerPress, tx: &mut Tx) {
         let _ = (uid, press, tx);
     }
+    /// An actual breakpoint crossing can transfer an active reading surface between hosts.
+    fn on_narrow_crossing(&mut self, _narrow: bool, _tx: &mut Tx) {}
+
     /// Whether any mobile More-drawer (`menu` / `drawer`) views exist even while their plugins
     /// stay dormant or deferred, so the narrow top bar keeps the More button visible with zero
     /// eager VM boots.

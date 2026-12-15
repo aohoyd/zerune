@@ -25,6 +25,7 @@ pub fn meta_version(app: &App, session: &str) -> u64 {
 pub(crate) fn meta_version_impl(app: &App, session: &str) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     let sr = session_review(app, session);
+    sr.map(|r| (&r.git.branch_base, r.git.branch_refs_revision)).hash(&mut h);
     (sr.map_or(ChangeMode::Git, |r| r.mode).name(), status(sr), sr.and_then(|r| r.load.failed()), sr.and_then(|r| r.active_path.as_deref()), sources(app, session)).hash(&mut h);
     h.finish()
 }
@@ -52,9 +53,9 @@ pub fn version(app: &App, session: &str) -> DiffVersion {
 pub(crate) fn version_impl(app: &App, session: &str) -> DiffVersion {
     let review = app.kernel.slots.get(&crate::review::REVIEW);
     let sr = review.session_for(session, live_review_base_of(&app.source));
-    let find = sr.map(|sr| &sr.diffs).filter(|d| d.find_open()).map(|d| (d.find_count(), d.find_index(), d.find.input.text.clone(), d.find.input.focused));
+    let find = sr.map(|sr| sr.display()).filter(|d| d.find_open()).map(|d| (d.find_count(), d.find_index(), d.find.input.text.clone(), d.find.input.focused));
     let diff_mode = sr.map_or(review.diff_mode, |sr| sr.effective_diff_mode(review.diff_mode));
-    (sr.map_or(0, |sr| sr.stamp), sr.map_or(0, |sr| sr.diffs.keys_rev()), sr.map_or(0, |sr| sr.diffs.rev()), diff_mode == DiffMode::Split, review.expand_mode == ExpandMode::Expand, sr.and_then(|sr| sr.diffs.sticky_file()), find)
+    (sr.map_or(0, |sr| sr.stamp), sr.map_or(0, |sr| sr.display().keys_rev()), sr.map_or(0, |sr| sr.display().rev()), diff_mode == DiffMode::Split, review.expand_mode == ExpandMode::Expand, sr.and_then(|sr| sr.display().sticky_file()), find)
 }
 
 pub fn view_version(app: &App, session: &str) -> u64 {

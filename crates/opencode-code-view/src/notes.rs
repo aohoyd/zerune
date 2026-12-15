@@ -113,6 +113,10 @@ pub enum Handoff {
 
 /// The host of a view's line comments. `path` is the file the lines belong to.
 pub trait LineNotes<S> {
+    /// Optional per-document decorations for embedders of the Rune Kit viewer.
+    fn file_action(&self, _s: &S, _p: &Pal, _file: usize) -> Option<El> { None }
+    fn visible_file(&self, _s: &mut S, _file: usize) {}
+    fn decorate_diff(&self, _s: &S, _p: &Pal, _doc: &crate::DiffDocState, _row: rune_kit::diff::DiffRowMeta, el: El) -> El { el }
     fn text_selection(&self, s: &mut S, viewer: &str, dragging: bool, selected: Option<(&str, LineRange, bool)>, tx: &mut Tx);
     /// Changes whenever anything the other reads show for `path` changes (the rows' memos).
     fn version(&self, s: &S, path: &str) -> u64;

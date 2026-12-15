@@ -25,7 +25,7 @@ use crate::js::{
 
 pub const SERVICE: &str = "Diff";
 pub const HALVES: &[spec::Half] = &[spec::Half::Window];
-pub const SIGNALS: &[&str] = &["Changed"];
+pub const SIGNALS: &[&str] = &["RevealLocal", "SelectionChanged", "Changed"];
 /// Methods opted out with `"rust": false` in `contract.json` (registered manually alongside [`register`]).
 pub const HANDWRITTEN: &[&str] = &["SetMode"];
 pub const KEY_OPEN: Key = Key::new("Open");

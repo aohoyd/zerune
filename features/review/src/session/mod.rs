@@ -109,6 +109,7 @@ impl DiffPayloads {
 }
 
 pub struct SessionReview {
+    pub git: crate::reading::Workflow,
     pub mode: ChangeMode,
     pub(crate) server_base: String,
     pub payloads: DiffPayloads,
@@ -165,7 +166,8 @@ struct ReviewFilterCache {
 impl Default for SessionReview {
     fn default() -> Self {
         Self {
-            mode: ChangeMode::Git, server_base: String::new(), payloads: DiffPayloads::Empty, diffs: DiffDocState::default(),
+            git: Default::default(),
+            mode: ChangeMode::Git, payloads: DiffPayloads::Empty, diffs: DiffDocState::default(),
             diff_width: DiffWidthMode::Wide, deferred_pane_width: std::cell::Cell::new(None),
             seeded_pane_width: std::cell::Cell::new(None),
             meta: SharedSlice::default(), root_count: 0,
@@ -390,8 +392,7 @@ impl SessionReview {
     }
 
     pub(crate) fn retained_bytes(&self) -> usize {
-        diff_bytes(self.diffs.files()).saturating_add(self.diffs.full_text_bytes())
-            .saturating_add(self.narrow.retained_bytes()).saturating_add(self.file_text_failures.estimated_bytes())
+        self.git.bytes().saturating_add(diff_bytes(self.diffs.files())).saturating_add(self.diffs.full_text_bytes()).saturating_add(self.narrow.retained_bytes())
     }
 
     pub(crate) fn has_full_texts(&self) -> bool { self.diffs.full_text_bytes() > 0 || self.narrow.has_full_texts() }
@@ -471,6 +472,7 @@ impl SessionReview {
     /// Resets a session's diff state when switching to an uncached mode so the previous mode's
     /// rows do not linger while the new mode loads.
     pub(crate) fn clear_for_mode_switch(&mut self) {
+        self.git.reset_comparison();
         drop_review_parts_off_ui(
             std::mem::take(&mut self.diffs), std::mem::take(&mut self.meta), std::mem::take(&mut self.listed),
             std::mem::replace(&mut self.tree, TreeModel::new().key("review-tree")),

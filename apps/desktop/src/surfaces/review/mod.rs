@@ -1,6 +1,7 @@
 //! Desktop host adapter for `opencode-feature-review` (`features/review`).
 
 pub use opencode_feature_review::*;
+mod transfer;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod stories;
@@ -17,7 +18,11 @@ use crate::{App, Route};
 pub(crate) static REVIEW: Slot<ReviewPane> = Slot::new();
 
 impl ReviewHost for App {
-    crate::kernel::impl_app_slot_methods!(REVIEW => get: review, untracked: review_untracked, mut: review_mut -> ReviewPane);
+    fn local_branch_review(&self, sid: &str) -> bool { self.supports_checkout_review(sid) }
+    fn reveal_local_review(&mut self, sid: &str, path: &str, clear: bool) -> bool {
+        self.route_local_review(sid, path, clear)
+    }
+    crate::kernel::impl_app_slot_methods!(REVIEW => get: review, mut: review_mut -> ReviewPane);
     crate::kernel::delegate_app_host_methods!(
         session_directory, live_server_ref, server_label_active, format_wire_error_user,
     );
@@ -384,6 +389,7 @@ impl Feature<App> for ReviewFeature {
     fn register(&self, builder: &mut KernelBuilder<App>) {
         #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
         builder.register_slot(&REVIEW);
+        builder.register_slot(&crate::plugin_host::native::diff::companion::SELECTION);
         builder.register_slot(&REVIEW_REHYDRATE_STAMP);
         // Precaution: `panels.poll` reconciles side tabs and `files.split` drains the chunk first.
         builder

@@ -144,7 +144,7 @@ impl NarrowHost for App {
         let srv = canonical_route_server(self.checkout.active_untracked());
         match rune::Tracked::untracked(&self.route) {
             Route::Home => write!(out, "{}:{}:h", srv.len(), srv),
-            Route::Automations => write!(out, "{}:{}:a", srv.len(), srv),
+            Route::Automations | Route::PullRequests { .. } => write!(out, "{}:{}:a", srv.len(), srv),
             Route::Draft(id) => write!(out, "{}:{}:d:{id}", srv.len(), srv),
             Route::Session { server, id } => {
                 let rsrv = canonical_route_server(server);
@@ -461,6 +461,10 @@ impl NarrowHost for App {
         if self.active_session_id().is_some() && !self.settings_open() {
             crate::plugin_host::panels::wake_narrow_tab_panels(self);
         }
+    }
+
+    fn on_narrow_crossing(&mut self, narrow: bool, tx: &mut Tx) {
+        self.transfer_continuous_review(narrow, tx);
     }
 
     fn on_narrow_more_open(&mut self) {

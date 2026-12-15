@@ -371,6 +371,9 @@ fn poll(app: &mut App, tx: &mut rune::Tx) -> bool {
             for (path, structural) in paths {
                 if matches!(path, ChangedPath::Sibling | ChangedPath::WorkingIndex) { continue; }
                 let ChangedPath::File(relative) = path else {
+                    if let Some(sid) = app.active_session_id().map(str::to_owned) {
+                        crate::review::branch::refs_changed(app, &sid);
+                    }
                     continue;
                 };
                 let file = Path::new(&root).join(relative);

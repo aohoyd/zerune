@@ -10,10 +10,10 @@ use crate::App;
 /// matching `SessionReviewV2` (`packages/session-ui/src/v2/components/session-review-v2.tsx:215-262`).
 fn step_review_file(app: &mut App, sid: &str, forward: bool, tx: &mut Tx) -> bool {
     let target = {
-        let Some(sr) = session_review(app, sid).filter(|sr| !sr.listed.is_empty()) else {
+        let Some(sr) = session_review(app, sid) else {
             return false;
         };
-        let order = opencode_code_view::data::review::sort_review_paths(&sr.listed);
+        let order = if sr.git.continuous() { sr.display().files().iter().map(|f| f.path().to_owned()).collect() } else { opencode_code_view::data::review::sort_review_paths(&sr.listed) };
         if order.is_empty() {
             return false;
         }
@@ -23,8 +23,7 @@ fn step_review_file(app: &mut App, sid: &str, forward: bool, tx: &mut Tx) -> boo
     };
     tx.instant();
     with_review_mut(app, sid, |sr| {
-        sr.show(&target);
-        sr.reveal_in_tree(&target, tx);
+        sr.navigate(&target, None, tx);
     });
     crate::review::request_missing_file_texts(app, sid);
     crate::plugin_host::bump_scope(crate::plugin_host::SurfaceScope::Panels);
@@ -76,7 +75,7 @@ pub(crate) fn key_impl(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         && (stage || !side_focused || active_pane_focus == review_pane)
     {
         let diff_find_focused =
-            session_review(app, &sid).is_some_and(|sr| sr.diffs.find_open() && sr.diffs.find.input.focused);
+            session_review(app, &sid).is_some_and(|sr| sr.display().find_open() && sr.display().find.input.focused);
         let in_tree = tx.focused().is_some_and(|k| k.starts_with("rt:") || k.starts_with("ft:"));
         let in_comment = {
             let server = app.comment_server_for_session(&sid);
@@ -113,7 +112,7 @@ pub(crate) fn key_impl(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let mut handled = false;
     with_review_mut(app, &sid, |sr| {
-        handled = sr.diffs.handle_key(ev, tx, &crate::code_view::DesktopKeys);
+        handled = sr.display_mut().handle_key(ev, tx, &crate::code_view::DesktopKeys);
     });
     handled
 }

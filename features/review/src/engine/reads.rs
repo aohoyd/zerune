@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use opencode_code_view::data::review::{
-    FetchedDiffs, FetchedVcs, ReviewFetchScope, ReviewFetchSpec, collapsed_folders,
-    fetch_live_diff_only, fetch_live_summary_only, fetch_live_vcs, load_fixture_diffs,
+    FetchedVcs, ReviewFetchScope, ReviewFetchSpec, collapsed_folders,
+    fetch_live_vcs, load_fixture_diffs,
 };
 use opencode_kit::wire_error::WireKind;
 use rune::time::Instant;
@@ -131,27 +131,35 @@ fn ensure_session_with_scope(host: &mut dyn ReviewHost, session_id: &str, scope:
     {
         return set_session_mode(host, session_id, mode);
     }
+    let local = host.local_branch_review(session_id);
     let active = host.active_session_id().map(str::to_owned);
     let (diff_mode, expand_mode, rev, mode, already_loaded, hydrated, cleared_fetch) = {
         let review = host.review_mut();
-        let (diff_mode, expand_mode, rev, mode, already_loaded, hydrated, rebound) = {
-            let ReviewPane { sessions, cache, vcs_cache, refresh, waiting, diff_mode, expand_mode, revision, session_seq, .. } = review;
-            refresh.step(RefreshEvent::Clear);
-            waiting.remove(session_id);
-            let (preferred_mode, expand_mode, rev) = (*diff_mode, *expand_mode, *revision);
-            let sr = touch_session(sessions, session_seq, session_id);
-            let rebound = sr.bind_server(server_base);
-            let keep_multi = !rebound && is_multi_file(sr);
-            let (diff_mode, expand_mode) = if !rebound && sr.payloads.is_full() {
-                (sr.diffs.mode(), sr.diffs.expand_mode())
-            } else {
-                (sr.effective_diff_mode(preferred_mode), expand_mode)
-            };
-            let mode = sr.mode;
-            let already_loaded = sr.satisfies_read(mode, rev, scope);
-            let mut hydrated = false;
-            if !already_loaded
-                && ((scope == ReviewFetchScope::Full && !sr.payloads.is_full()) || !sr.load.ready())
+        let ReviewPane { sessions, cache, vcs_cache, refresh, waiting, diff_mode, expand_mode, revision, session_seq, .. } = review;
+        refresh.step(RefreshEvent::Clear);
+        waiting.remove(session_id);
+        let (preferred_mode, expand_mode, rev) = (*diff_mode, *expand_mode, *revision);
+        let sr = touch_session(sessions, session_seq, session_id);
+        let diff_mode = sr.effective_diff_mode(preferred_mode);
+        let mode = sr.mode;
+        let already_loaded = sr.satisfies_read(mode, rev, scope);
+        let mut hydrated = false;
+        if already_loaded {
+            if scope == ReviewFetchScope::Full {
+                sr.diffs.set_mode(diff_mode);
+                sr.diffs.set_expand_mode(expand_mode);
+            }
+        } else if (scope == ReviewFetchScope::Full && !sr.payloads.is_full()) || !sr.load.ready() {
+            let server_base = live_server.as_ref().map_or("", |s| s.base.as_str());
+            let vcs_cached = cached_vcs(vcs_cache, server_base, &directory);
+            if !(local && mode == ChangeMode::Branch) && let Some(cached) = cached_review(cache, server_base, &directory, session_id, mode) {
+                match scope {
+                    ReviewFetchScope::Full => sr.hydrate_from_cache(cached, vcs_cached, diff_mode, expand_mode, wrap),
+                    ReviewFetchScope::SummaryOnly => sr.hydrate_summary_from_cache(cached, vcs_cached),
+                }
+                hydrated = true;
+            } else if let Some(vcs) = vcs_cached
+                && (sr.branch_current != vcs.branch_current || sr.branch_default != vcs.branch_default)
             {
                 let vcs_cached = cached_vcs(vcs_cache, server_base, &directory);
                 if let Some(cached) = cached_review(cache, server_base, &directory, session_id, mode) {
@@ -295,7 +303,8 @@ pub(super) fn apply_fetched_vcs(host: &mut dyn ReviewHost, server_base: String, 
 }
 
 /// Lands a read; returns whether visible review state changed and any deferred focus target.
-pub(super) fn apply_fetched_diffs(host: &mut dyn ReviewHost, fetched: FetchedDiffs) -> (bool, Option<(String, Option<Anchor>)>) {
+pub(super) fn apply_fetched_diffs(host: &mut dyn ReviewHost, reply: crate::branch::Reply) -> (bool, Option<(String, Option<Anchor>)>) {
+    let Some(crate::branch::Reply { fetched, target, ancestor }) = reply.current(host) else { return (false, None) };
     let swap = Instant::now();
     let stale_server = !fetched.server_base.is_empty() && host.live_server().is_none_or(|s| s.base != fetched.server_base);
     // Desktop drops the answer of a target it no longer waits for (`machine.ts:137, 212`): a
@@ -365,7 +374,7 @@ pub(super) fn apply_fetched_diffs(host: &mut dyn ReviewHost, fetched: FetchedDif
         let branch_current = fetched.branch_current.or_else(|| vcs.as_ref().and_then(|v| v.branch_current.clone()));
         let branch_default = fetched.branch_default.or_else(|| vcs.as_ref().and_then(|v| v.branch_default.clone()));
         let no_git = fetched.no_git || (vcs.as_ref().is_some_and(|v| v.lacks_provider) && prepared.count == 0);
-        let cache_key = (!fetched.server_base.is_empty()).then(|| ReviewCacheKey::for_target(&fetched.server_base, &fetched.directory, &fetched.session_id, fetched.mode));
+        let cache_key = (target == crate::branch::Target::Server && !fetched.server_base.is_empty()).then(|| ReviewCacheKey::for_target(&fetched.server_base, &fetched.directory, &fetched.session_id, fetched.mode));
         // Only skip replacing an unchanged cache entry for per-session `Turn` keys; shared `Vcs`
         // keys always update the shared `Rc` entry so another session's stale diff is never kept.
         let skip_unchanged_cache = matches!(&cache_key, Some(k @ ReviewCacheKey::Turn { .. }) if review.cache.contains_key(k));
@@ -382,10 +391,11 @@ pub(super) fn apply_fetched_diffs(host: &mut dyn ReviewHost, fetched: FetchedDif
             let keep_multi =
                 is_multi_file(sr) && super::matches_server(sr, &fetched.server_base);
             let existing = cache_key.as_ref().and_then(|k| cache.get(k));
-            let applied = sr.apply_prepared(prepared, (fetched.mode, fetched.revision, no_git, cache_key.is_some(), skip_unchanged_cache), (branch_current, branch_default), (diff_mode, expand_mode, wrap), existing);
-            if keep_multi && applied.changed && applied.focus.is_none() {
-                restore_multi_file(sr);
-            }
+            let context_changed = review.contexts.refreshes(&fetched.session_id, fetched.revision);
+            let comparison_changed = sr.install_comparison_revision(ancestor);
+            let mut applied = sr.apply_prepared(prepared, (fetched.mode, fetched.revision, no_git, cache_key.is_some(), skip_unchanged_cache), (branch_current, branch_default), (diff_mode, expand_mode, wrap), existing);
+            applied.changed |= comparison_changed || context_changed;
+            if applied.changed { sr.review_landed(); }
             (applied, sr.meta.len())
         };
         if let Some(key) = cache_key {
@@ -420,6 +430,7 @@ pub fn set_session_mode(host: &mut dyn ReviewHost, sid: &str, mode: ChangeMode) 
 
 pub(super) fn set_session_mode_with_scope(host: &mut dyn ReviewHost, sid: &str, mode: ChangeMode, scope: ReviewFetchScope) {
     let directory = host.session_directory(sid).unwrap_or_default().to_owned();
+    let local = host.local_branch_review(sid);
     let server_base = host.live_server().map(|s| s.base.clone()).unwrap_or_default();
     let wrap = host.wrap_lines();
     let (changed, cleared_fetch) = {
@@ -433,7 +444,7 @@ pub(super) fn set_session_mode_with_scope(host: &mut dyn ReviewHost, sid: &str, 
             let diff_mode = sr.effective_diff_mode(preferred_mode);
             if sr.mode != mode {
                 sr.mode = mode;
-                if let Some(cached) = cached_review(cache, &server_base, &directory, sid, mode) {
+                if !(local && mode == ChangeMode::Branch) && let Some(cached) = cached_review(cache, &server_base, &directory, sid, mode) {
                     let vcs = cached_vcs(vcs_cache, &server_base, &directory);
                     match scope {
                         ReviewFetchScope::Full => {

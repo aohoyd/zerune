@@ -283,7 +283,9 @@ impl NoteGutters {
 fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, s: &S, pal: Pal, get: Get<S>, notes: Rc<dyn LineNotes<S>>, gutters: NoteGutters) -> DiffView<S> {
     let quiet = notes.plus_quiet(s);
     let (sg, sn, cg, cn, mg, mn) = (get.clone(), notes.clone(), get.clone(), notes.clone(), get.clone(), notes.clone());
+    let visible = notes.clone();
     dv.touch_select_code(true)
+        .on_visible_file(move |s, file| visible.visible_file(s, file))
         .on_select_event(move |s: &mut S, ev: DiffSelectEvent, tx: &mut Tx| {
             let Some(path) = state_ops::files(&(sg)(s).state).get(ev.file).map(|f| f.path().to_owned()) else { return };
             sn.handoff(s, &path, select_event_handoff(ev), tx);
@@ -297,7 +299,8 @@ fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, s: &S, pal: Pal, get: Get<S>, n
             let doc = (get)(s);
             let gutter = gutters.get(meta.file).copied().unwrap_or(0.0);
             let line = if quiet { row_el } else { drag.decorate(doc, meta, gutter, pal.interactive, row_el) };
-            decorate_notes_row::<S>(s, &pal, doc, notes.as_ref(), meta, gutter, line)
+            let line = decorate_notes_row::<S>(s, &pal, doc, notes.as_ref(), meta, gutter, line);
+            notes.decorate_diff(s, &pal, doc, meta, line)
         })
 }
 

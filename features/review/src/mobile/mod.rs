@@ -710,7 +710,7 @@ pub(crate) fn poll_syntax(host: &mut dyn ReviewHost, tx: &mut Tx) -> bool {
         .review()
         .sessions
         .values()
-        .any(|sr| sr.diffs.has_pending_highlights() || sr.narrow.has_pending_highlights());
+        .any(|sr| sr.display().has_pending_highlights() || sr.narrow.has_pending_highlights());
     if !any {
         return false;
     }
@@ -720,7 +720,7 @@ pub(crate) fn poll_syntax(host: &mut dyn ReviewHost, tx: &mut Tx) -> bool {
     }
     let mut changed_sids = Vec::new();
     for (sid, sr) in &mut host.review_mut().sessions {
-        if sr.diffs.poll_highlights() | sr.narrow.poll_highlights() {
+        if sr.display_mut().poll_highlights() | sr.narrow.poll_highlights() {
             sr.stamp += 1;
             changed_sids.push(sid.clone());
         }

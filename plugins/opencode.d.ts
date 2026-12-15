@@ -7394,6 +7394,16 @@ interface UiDiffViewProps {
     mode: DiffMode;
     /** Inline cards in a custom document, in display order. */
     annotations?: DiffAnnotation[];
+    /** Use the multi-file session review viewport. */
+    continuous?: boolean;
+    /** Limit a continuous session diff to discussions and their anchored ranges. */
+    commentsOnly?: boolean;
+    /** File order shared by the continuous viewport and its navigation controls. */
+    reviewOrder?: string[];
+    /** Session-owned review ranges and verified source windows for the continuous viewport. */
+    reviewRanges?: { path: string, side?: CommentSide, startLine?: number, endLine?: number, firstLine?: number, totalLines?: number, text?: string, draft?: boolean, pending?: boolean }[];
+    /** Accessible hunk-header action label for session review attachments. */
+    attachHunkLabel?: string;
     /** Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value. */
     onAnnotation?: UiHandler;
     /** Shows unchanged lines in full. */
@@ -8929,6 +8939,8 @@ interface CodeDocument {
     readonly Path: string;
     /** Changes when its content does: put it in a memo's version. */
     Version(): number;
+    /** The selected source lines and their text in the routed file tab, bounded to 128 lines and 16 KiB. When available, sourceVersion identifies the full source for exact-coordinate verification. */
+    SelectedLines(): { startLine: number, endLine: number, excerpt: string, sourceVersion?: string } | null;
     /** The file no longer exists. */
     Missing(): boolean;
     /** The file is not text. */
@@ -9007,8 +9019,24 @@ interface DiffDocument {
     SetSource(source: DiffSource, messageId?: string): void;
     /** What it compares. */
     Source(): DiffSource;
-    /** What it can compare in this folder: `branch` only on a branch other than the default one. */
+    /** What it can compare in this checkout. */
     Sources(): DiffSource[];
+    /** Local checkout root and session-relative prefix (ending in slash when nonempty). With refs, includes the repository identity, local and remote refs, default ref and the remote matching an optional host/repository. Remote and custom documents return null. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
+    CheckoutAsync(withRefs?: boolean, targetRepo?: string): Promise<{ root: string, prefix: string, repository?: string, branch?: string, detached?: string, remote?: string, refs?: string[], defaultRef?: string, targetRemote?: string } | null>;
+    /** Changes when the visible local checkout HEAD, branch refs or remote configuration change. */
+    BranchRefsRevision(): number;
+    /** Whether this session supports choosing a local checkout comparison base. */
+    HasBranchBases(): boolean;
+    /** Compact descriptor of the last completed user selection in the owning session, or null. Read after Diff.SelectionChanged. */
+    Selection(): any;
+    /** Freeze a verified hunk or physical source range into bounded text with its comparison reference. Throws when stale or unavailable. */
+    CaptureSelection(selection: any): string;
+    /** Reveal a verified local session file or side-aware range. Returns exact, stale or unavailable. Leaves the draft selection alone. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
+    RevealAsync(target: any): Promise<any>;
+    /** The fully qualified selected comparison branch, if any. */
+    BranchBase(): string | null;
+    /** Compares against the merge base with this local or remote-tracking ref, or clears the selection. */
+    SetBranchBase(reference?: string): void;
     /** How the read went. */
     Status(): DiffStatus;
     /** Reads again after a failure. */
@@ -9017,8 +9045,8 @@ interface DiffDocument {
     Error(): string | null;
     /** The file the preview shows: the one focused last while it still changed, else the first the server lists. */
     Active(): string | null;
-    /** Shows a changed file in the preview, and selects it in the tree. */
-    Focus(path: string): void;
+    /** Navigates to a file in the current reading mode, optionally revealing a physical line on its old or new side. */
+    Focus(path: string, line?: number, side?: string): void;
     /** Its changed files as a tree for `ui.fileTree`, every folder open until the user shuts it. */
     Tree(): FileTreeModel;
     /** A read is in flight. */
@@ -12987,6 +13015,10 @@ interface WorkspaceService {
 
 /** Session changes for `ui.diffView` and read-only workspace change summaries. The window half only: `ctx.GetService("Diff")`. */
 interface DiffService {
+    /** A verified navigation asks the bundled Review panel to show its local document. */
+    readonly RevealLocal: Signal<[sessionId: string, path: string, clearFilter: boolean]>;
+    /** The active review's completed user selection or owning session changed. Pointer drags do not notify until completion. */
+    readonly SelectionChanged: Signal<[]>;
     /** Opens a set of changes. */
     Open(spec: DiffOpenSpec): DiffDocument;
     /** The mode diffs draw in now. A `SetMode` or `ui.diffView` `mode` change lands with a later frame, so what sizes around the diff reads this to change with it. */
@@ -13688,6 +13720,8 @@ interface TimelineService {
 interface CommentsService {
     /** Reads the routed session review owner and the reference used to create local comments. */
     ReviewLocalContext(sessionId: string): { repository: string, reference: string } | null;
+    /** Reads the selected line range in the routed review preview as a local placement. */
+    ReviewLocalSelection(sessionId: string, file: string): { kind: string, path: string, side: string, startLine: number, endLine: number, excerpt?: string } | null;
     /** Invalidates local thread projections when the review store changes. Combine with the active diff version. */
     ReviewLocalVersion(sessionId: string): number;
     /** Returns the persisted local thread ids by source offset in the originating assistant message. */

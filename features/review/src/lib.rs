@@ -7,6 +7,13 @@
 
 #![forbid(unsafe_code)]
 
+pub mod branch;
+pub mod context;
+mod file_text;
+pub use file_text::advance as advance_file_text;
+mod viewed;
+mod reading;
+pub use reading::{Reading, Excerpt, focus_path};
 pub mod chrome;
 mod engine;
 mod focus;
@@ -19,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use opencode_code_view::data::review::{ChangeList, FetchedDiffs, FetchedVcs, ReviewFetchScope, ReviewFileMeta};
+use opencode_code_view::data::review::{FetchedVcs, ReviewFetchScope, ReviewFileMeta};
 use opencode_code_view::SharedFileDiffs;
 use opencode_code_view::prepared::{drop_off_ui, into_send_files};
 use opencode_code_view::{DiffDocState, ExpandMode};
@@ -291,9 +298,10 @@ pub struct ReviewPane {
     pub expand_mode: ExpandMode,
     pub refresh: Refresh,
     pub revision: u64,
-    pub(crate) diff_fetch: AsyncLatest<FetchedDiffs>,
-    pub(crate) vcs_fetch: AsyncLatest<(String, String, Option<FetchedVcs>)>,
-    pub(crate) file_fetch: AsyncLatest<FetchedFileText>,
+    pub(crate) diff_fetch: Latest<branch::Reply>,
+    pub(crate) contexts: context::Reader,
+    pub(crate) vcs_fetch: Latest<(String, String, Option<FetchedVcs>)>,
+    pub(crate) file_fetch: Latest<file_text::Reply>,
     pub(crate) file_fetch_session: Option<String>,
     pub(crate) asked: Option<(String, ChangeMode, u64, ReviewFetchScope)>,
     /// Desktop's `waiting` (`packages/gui-plugins/src/review/machine.ts:22-28, 50, 92`): sessions
@@ -317,7 +325,7 @@ impl Default for ReviewPane {
             sessions: HashMap::new(), empty_diffs: DiffDocState::default(),
             // Desktop's `review.diffStyle` starts split; `FILESYSTEM_DEBOUNCE` runs in `Refresh`.
             diff_mode: DiffMode::Split, expand_mode: ExpandMode::Collapse, refresh: Refresh::Idle, revision: 1,
-            diff_fetch: AsyncLatest::default(), vcs_fetch: AsyncLatest::default(), file_fetch: AsyncLatest::default(),
+            contexts: Default::default(), diff_fetch: Latest::default(), vcs_fetch: Latest::default(), file_fetch: Latest::default(),
             file_fetch_session: None, asked: None, waiting: HashSet::new(), vcs_asked: None,
             vcs_cache: HashMap::new(), cache: HashMap::new(), cache_seq: 0, session_seq: 0,
             wake_due: std::cell::Cell::new(None),
@@ -416,6 +424,7 @@ impl ReviewPane {
     pub fn set_waker(&mut self, waker: Waker) {
         self.diff_fetch.set_waker(waker.clone());
         self.vcs_fetch.set_waker(waker.clone());
+        self.contexts.set_waker(waker.clone());
         self.file_fetch.set_waker(waker);
     }
 
@@ -505,6 +514,8 @@ pub trait ReviewHost: opencode_kernel::AppEnv {
     /// Whether the currently routed session targets the currently checked-out server.
     fn route_matches_server(&self) -> bool { true }
 
+    fn reveal_local_review(&mut self, _sid: &str, _path: &str, _clear: bool) -> bool { false }
+    fn local_branch_review(&self, _sid: &str) -> bool { false }
     fn session_directory(&self, sid: &str) -> Option<&str>;
     fn session_project_root(&self, sid: &str) -> Option<String> { self.session_directory(sid).map(str::to_owned) }
     fn live_server(&self) -> Option<&Server>;

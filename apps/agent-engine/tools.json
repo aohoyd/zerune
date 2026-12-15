@@ -148,12 +148,12 @@
   },
   {
     "name": "open_diff",
-    "description": "Open a file in the originating session’s Review panel, optionally near a new-side line. Returns opened or unavailable.",
+    "description": "Reveal a file, hunk or line range in the originating local session's displayed comparison. Supply the attached comparison reference to revalidate its original location. Returns exact, stale or unavailable.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "path": {"type":"string"},
-        "side": {"type":"string","enum":["new"]},
+        "side": {"type":"string","enum":["old","new"]},
         "line": {"type":"integer","minimum":1},
         "startLine": {"type":"integer","minimum":1},
         "endLine": {"type":"integer","minimum":1},

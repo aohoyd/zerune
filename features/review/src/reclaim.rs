@@ -117,7 +117,7 @@ const CLOSED_CACHE_MAX_BYTES: usize = 512 * 1024;
 
 impl SessionReview {
     pub(crate) fn has_heavy_diffs(&self) -> bool {
-        !self.diffs.files().is_empty()
+        self.git.continuous() || !self.diffs.files().is_empty()
             || self.diffs.full_text_bytes() > 0
             || self.narrow.has_heavy_diffs()
     }
@@ -132,6 +132,7 @@ impl SessionReview {
         if !self.has_heavy_diffs() {
             return false;
         }
+        self.git.release();
         let mut fresh = DiffDocState::default();
         fresh.carry_find_from(&self.diffs);
         let old_diffs = std::mem::replace(&mut self.diffs, fresh);
@@ -416,7 +417,7 @@ impl ReviewPane {
             !self.is_heavy_pinned(id, ctx, mode) && sr.has_full_texts()
         });
         let extra_cache = self.has_extra_cache(ctx, mode);
-        closed_removable || extra_heavy || cold_full_texts || extra_cache
+        self.contexts.cold(ctx, mode) || closed_removable || extra_heavy || cold_full_texts || extra_cache
     }
 
     /// Trims Review diff payloads and excess snapshots according to `mode`:
@@ -435,6 +436,7 @@ impl ReviewPane {
         ctx: ReviewSweepContext<'_>,
         mode: ReviewSweepMode,
     ) {
+        if self.contexts.cold(ctx, mode) { self.contexts.clear(); }
         let (session_cap, cache_cap) = Self::maintenance_caps(mode);
         let closed: Vec<String> = self
             .sessions
@@ -714,6 +716,7 @@ pub(crate) fn session_extra_bytes(sid_cap: usize, sr: &SessionReview, seen: &mut
         .saturating_mul(std::mem::size_of::<String>() + std::mem::size_of::<Listing>() + 1)
         .saturating_add(sr.folders.keys().fold(0usize, |b, k| b.saturating_add(k.capacity())));
     sid_cap
+        .saturating_add(sr.git.estimated_bytes(seen))
         .saturating_add(sr.diffs.estimated_bytes_dedup(seen))
         .saturating_add(sr.file_text_failures.estimated_bytes())
         .saturating_add(sr.narrow.estimated_bytes_dedup(seen))

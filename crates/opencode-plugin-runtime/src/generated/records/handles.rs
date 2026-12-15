@@ -82,6 +82,7 @@ pub mod code_document {
     use rune_psychoscript::bridge::Key;
     pub const KEY_PATH: Key = Key::new("Path");
     pub const KEY_VERSION: Key = Key::new("Version");
+    pub const KEY_SELECTED_LINES: Key = Key::new("SelectedLines");
     pub const KEY_MISSING: Key = Key::new("Missing");
     pub const KEY_BINARY: Key = Key::new("Binary");
     pub const KEY_RELOAD: Key = Key::new("Reload");
@@ -104,6 +105,14 @@ pub mod diff_document {
     pub const KEY_SET_SOURCE: Key = Key::new("SetSource");
     pub const KEY_SOURCE: Key = Key::new("Source");
     pub const KEY_SOURCES: Key = Key::new("Sources");
+    pub const KEY_CHECKOUT_ASYNC: Key = Key::new("CheckoutAsync");
+    pub const KEY_BRANCH_REFS_REVISION: Key = Key::new("BranchRefsRevision");
+    pub const KEY_HAS_BRANCH_BASES: Key = Key::new("HasBranchBases");
+    pub const KEY_SELECTION: Key = Key::new("Selection");
+    pub const KEY_CAPTURE_SELECTION: Key = Key::new("CaptureSelection");
+    pub const KEY_REVEAL_ASYNC: Key = Key::new("RevealAsync");
+    pub const KEY_BRANCH_BASE: Key = Key::new("BranchBase");
+    pub const KEY_SET_BRANCH_BASE: Key = Key::new("SetBranchBase");
     pub const KEY_STATUS: Key = Key::new("Status");
     pub const KEY_RETRY: Key = Key::new("Retry");
     pub const KEY_ERROR: Key = Key::new("Error");

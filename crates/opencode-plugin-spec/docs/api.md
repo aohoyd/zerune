@@ -468,6 +468,8 @@ Session changes for `ui.diffView` and read-only workspace change summaries. Halv
 
 | Member | Type | Description |
 |---|---|---|
+| `.RevealLocal` | `Signal<[sessionId: string, path: string, clearFilter: boolean]>` | A verified navigation asks the bundled Review panel to show its local document. |
+| `.SelectionChanged` | `Signal<[]>` | The active review's completed user selection or owning session changed. Pointer drags do not notify until completion. |
 | `.Open` | `(spec: DiffOpenSpec) => DiffDocument` | Opens a set of changes. |
 | `.Mode` | `() => DiffMode` | The mode diffs draw in now. A `SetMode` or `ui.diffView` `mode` change lands with a later frame, so what sizes around the diff reads this to change with it. |
 | `.SetMode` | `(mode: DiffMode) => void` | Draws every diff in `mode`. |
@@ -768,6 +770,7 @@ Inline draft line comments unified with the host's code and diff comment store. 
 | Member | Type | Description |
 |---|---|---|
 | `.ReviewLocalContext` | `(sessionId: string) => { repository: string, reference: string } \| null` | Reads the routed session review owner and the reference used to create local comments. |
+| `.ReviewLocalSelection` | `(sessionId: string, file: string) => { kind: string, path: string, side: string, startLine: number, endLine: number, excerpt?: string } \| null` | Reads the selected line range in the routed review preview as a local placement. |
 | `.ReviewLocalVersion` | `(sessionId: string) => number` | Invalidates local thread projections when the review store changes. Combine with the active diff version. |
 | `.ReviewPromotions` | `(sessionId: string, messageId: string) => Record<string, string>` | Returns the persisted local thread ids by source offset in the originating assistant message. |
 | `.ReviewPromoteAsync` | `(sessionId: string, reference: string, messageId: string, offset: number, body: string, placement: ReviewPlacementInput) => Promise<string>` | Promotes an assistant message finding to one durable session review thread. Repeated promotions return the original id. Async (`Promise`). |
@@ -3335,6 +3338,11 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 | `diff` | `DiffDocument` | The changes, from `Diff.Open`. |
 | `mode` | `DiffMode` | Split or unified. |
 | `annotations` | `DiffAnnotation[] \| undefined` | Inline cards in a custom document, in display order. |
+| `continuous` | `boolean \| undefined` | Use the multi-file session review viewport. |
+| `commentsOnly` | `boolean \| undefined` | Limit a continuous session diff to discussions and their anchored ranges. |
+| `reviewOrder` | `string[] \| undefined` | File order shared by the continuous viewport and its navigation controls. |
+| `reviewRanges` | `{ path: string, side?: CommentSide, startLine?: number, endLine?: number, firstLine?: number, totalLines?: number, text?: string, draft?: boolean, pending?: boolean }[] \| undefined` | Session-owned review ranges and verified source windows for the continuous viewport. |
+| `attachHunkLabel` | `string \| undefined` | Accessible hunk-header action label for session review attachments. |
 | `onAnnotation` | `UiHandler \| undefined` | Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value. |
 | `expand` | `boolean \| undefined` | Shows unchanged lines in full. |
 | `file` | `string \| undefined` | Shows only this file's changes, under its header. |
@@ -4072,6 +4080,7 @@ A file open for `ui.codeView`. The host closes it when the plugin half goes away
 |---|---|---|
 | `.Path` | `string` | Its path. |
 | `.Version` | `() => number` | Changes when its content does: put it in a memo's version. |
+| `.SelectedLines` | `() => { startLine: number, endLine: number, excerpt: string, sourceVersion?: string } \| null` | The selected source lines and their text in the routed file tab, bounded to 128 lines and 16 KiB. When available, sourceVersion identifies the full source for exact-coordinate verification. |
 | `.Missing` | `() => boolean` | The file no longer exists. |
 | `.Binary` | `() => boolean` | The file is not text. |
 | `.Reload` | `() => void` | Reads it again. |
@@ -4136,12 +4145,20 @@ A set of changes for `ui.diffView`.
 | `.Files` | `() => DiffFile[]` | Its files. |
 | `.SetSource` | `(source: DiffSource, messageId?: string) => void` | Compares something else. |
 | `.Source` | `() => DiffSource` | What it compares. |
-| `.Sources` | `() => DiffSource[]` | What it can compare in this folder: `branch` only on a branch other than the default one. |
+| `.Sources` | `() => DiffSource[]` | What it can compare in this checkout. |
+| `.CheckoutAsync` | `(withRefs?: boolean, targetRepo?: string) => Promise<{ root: string, prefix: string, repository?: string, branch?: string, detached?: string, remote?: string, refs?: string[], defaultRef?: string, targetRemote?: string } \| null>` | Local checkout root and session-relative prefix (ending in slash when nonempty). With refs, includes the repository identity, local and remote refs, default ref and the remote matching an optional host/repository. Remote and custom documents return null. Async (`Promise`). |
+| `.BranchRefsRevision` | `() => number` | Changes when the visible local checkout HEAD, branch refs or remote configuration change. |
+| `.HasBranchBases` | `() => boolean` | Whether this session supports choosing a local checkout comparison base. |
+| `.Selection` | `() => any` | Compact descriptor of the last completed user selection in the owning session, or null. Read after Diff.SelectionChanged. |
+| `.CaptureSelection` | `(selection: any) => string` | Freeze a verified hunk or physical source range into bounded text with its comparison reference. Throws when stale or unavailable. |
+| `.RevealAsync` | `(target: any) => Promise<any>` | Reveal a verified local session file or side-aware range. Returns exact, stale or unavailable. Leaves the draft selection alone. Async (`Promise`). |
+| `.BranchBase` | `() => string \| null` | The fully qualified selected comparison branch, if any. |
+| `.SetBranchBase` | `(reference?: string) => void` | Compares against the merge base with this local or remote-tracking ref, or clears the selection. |
 | `.Status` | `() => DiffStatus` | How the read went. |
 | `.Retry` | `() => void` | Reads again after a failure. |
 | `.Error` | `() => string \| null` | Why the read failed, in the app's words, while `Status` is `error` or `offline`. |
 | `.Active` | `() => string \| null` | The file the preview shows: the one focused last while it still changed, else the first the server lists. |
-| `.Focus` | `(path: string) => void` | Shows a changed file in the preview, and selects it in the tree. |
+| `.Focus` | `(path: string, line?: number, side?: string) => void` | Navigates to a file in the current reading mode, optionally revealing a physical line on its old or new side. |
 | `.Tree` | `() => FileTreeModel` | Its changed files as a tree for `ui.fileTree`, every folder open until the user shuts it. |
 | `.Loading` | `() => boolean` | A read is in flight. |
 | `.Version` | `() => number` | Changes when the changes do. |

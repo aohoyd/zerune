@@ -453,6 +453,7 @@ fn document(ctx: &mut HostCtx<'_>, sid: &str, path: &str, tab_scoped: bool) -> V
         Ok(Val::num(v))
     });
 
+    super::diff::file_selection::install(ctx, obj, sid, path);
     let (s_miss, p_miss) = (sid.to_owned(), path.to_owned());
     method(ctx, obj, "Missing", move |_, _| {
         cx::read(Dep::FilesMissing(s_miss.clone(), p_miss.clone()));

@@ -1,0 +1,330 @@
+//! Fork session workflow. Keep the provider's canonical diff, totals and tree independent
+//! of the rows mounted by Rune Kit (packages/desktop/features/review/src/session/mod.rs).
+mod projection;
+
+use crate::{ReviewHost, SessionReview, viewed::Viewed};
+use opencode_code_view::{DiffDocState, ExpandMode};
+use rune::Tx;
+use rune_kit::diff::{LineRef, Side};
+use std::collections::HashSet;
+
+#[derive(Default)]
+pub struct Workflow {
+    pub branch_base: Option<String>,
+    pub comparison_revision: Option<String>,
+    pub branch_refs_revision: u64,
+    pub(crate) viewed: Viewed,
+    pub(crate) reading: State,
+}
+
+#[derive(Default)]
+pub(crate) enum State {
+    #[default]
+    Single,
+    Continuous {
+        key: u64,
+        filter: Filter,
+        doc: Box<DiffDocState>,
+        work: TextWork,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Filter {
+    All,
+    Comments,
+}
+
+/// Show-all streams one file per completion. Switching the projection cancels the cursor.
+pub(crate) enum TextWork {
+    Idle,
+    ExpandFrom(usize),
+}
+
+pub struct Excerpt {
+    pub path: String,
+    pub anchor: Option<(Side, u32, u32)>,
+    pub window: Option<(u32, String)>,
+}
+
+/// A plugin render supplies a complete desired document, scoped to a session generation.
+pub enum Reading {
+    Single,
+    Continuous { key: u64, filtered: bool, expanded: bool, order: Vec<String>, ranges: Vec<Excerpt> },
+}
+
+struct Effects {
+    retired: State,
+    scroll: Option<(usize, Option<LineRef>)>,
+}
+
+impl State {
+    pub(crate) fn doc<'a>(&'a self, single: &'a DiffDocState) -> &'a DiffDocState {
+        match self {
+            Self::Single => single,
+            Self::Continuous { doc, .. } => doc,
+        }
+    }
+
+    fn dispose(self) {
+        if let Self::Continuous { doc, .. } = self {
+            opencode_code_view::prepared::drop_off_ui(doc.into_send_drop());
+        }
+    }
+}
+
+impl Workflow {
+    pub fn continuous(&self) -> bool {
+        matches!(self.reading, State::Continuous { .. })
+    }
+    pub fn filtered(&self) -> bool {
+        matches!(self.reading, State::Continuous { filter: Filter::Comments, .. })
+    }
+    pub fn matches(&self, stamp: u64) -> bool {
+        matches!(&self.reading, State::Continuous { key, .. } if *key == stamp)
+    }
+    pub(crate) fn next_text(&self) -> Option<usize> {
+        let State::Continuous { work: TextWork::ExpandFrom(start), doc, .. } = &self.reading else { return None };
+        (*start..doc.files().len()).find(|&i| {
+            let f = &doc.files()[i];
+            !f.binary && f.new_path.is_some() && !f.hunks.is_empty() && !doc.can_expand(i)
+        })
+    }
+
+    pub(crate) fn advance(&mut self, file: usize) {
+        if let State::Continuous { work, .. } = &mut self.reading {
+            *work = TextWork::ExpandFrom(file + 1);
+        }
+    }
+
+    pub fn release(&mut self) {
+        std::mem::take(&mut self.reading).dispose();
+    }
+    pub(crate) fn reset_comparison(&mut self) {
+        self.release();
+        self.viewed = Viewed::default();
+        self.comparison_revision = None;
+    }
+    pub(crate) fn bytes(&self) -> usize {
+        self.estimated_bytes(&mut HashSet::new())
+    }
+    pub(crate) fn estimated_bytes(&self, seen: &mut HashSet<usize>) -> usize {
+        self.viewed.bytes()
+            + self.branch_base.as_ref().map_or(0, String::capacity)
+            + self.comparison_revision.as_ref().map_or(0, String::capacity)
+            + match &self.reading {
+                State::Single => 0,
+                State::Continuous { doc, .. } => std::mem::size_of::<DiffDocState>() + doc.estimated_bytes_dedup(seen),
+            }
+    }
+}
+
+impl SessionReview {
+    pub fn display(&self) -> &DiffDocState {
+        self.git.reading.doc(&self.diffs)
+    }
+    pub fn display_mut(&mut self) -> &mut DiffDocState {
+        match &mut self.git.reading {
+            State::Single => &mut self.diffs,
+            State::Continuous { doc, .. } => doc,
+        }
+    }
+
+    pub fn working_text(&self, path: &str) -> Option<&str> {
+        [&self.diffs, self.display()]
+            .into_iter()
+            .find_map(|doc| doc.state.attached_text(doc.file_index(path)?).map(AsRef::as_ref))
+    }
+
+    pub(crate) fn review_landed(&mut self) {
+        self.revalidate_patches();
+        if self.diffs.files().is_empty() {
+            self.git.release();
+        }
+        self.stamp = self.stamp.wrapping_add(1);
+    }
+
+    pub fn set_reading(&mut self, event: Reading, tx: &mut Tx) {
+        let Some(effects) = self.step(event) else { return };
+        effects.retired.dispose();
+        tx.instant();
+        if let Some((file, at)) = effects.scroll {
+            let doc = self.display_mut();
+            if let Some(line) = at {
+                doc.state.scroll_to_line(file, line, tx);
+            } else {
+                doc.state.scroll_to_file(file, tx);
+            }
+        }
+    }
+
+    fn step(&mut self, event: Reading) -> Option<Effects> {
+        let mut scroll = None;
+        let next = match event {
+            Reading::Single => {
+                let State::Continuous { doc, .. } = &self.git.reading else { return None };
+                self.diffs.carry_find_from(doc);
+                let file = self.active_path.as_deref().and_then(|path| self.diffs.file_index(path));
+                self.diffs.show_only(file.or_else(|| (!self.diffs.files().is_empty()).then_some(0)));
+                State::Single
+            }
+            Reading::Continuous { key, filtered, expanded, order, ranges } => {
+                // A width change only reflows the current document. Rebuilding the projection
+                // would throw away expanded gaps and any text still loading for them.
+                if self.git.matches(key) {
+                    let mode = self.diffs.mode();
+                    let wrap = self.diffs.wrap();
+                    let doc = self.display_mut();
+                    if doc.mode() == mode && doc.wrap() == wrap { return None; }
+                    doc.set_mode(mode);
+                    doc.set_wrap(wrap);
+                    self.stamp = self.stamp.wrapping_add(1);
+                    return Some(Effects { retired: State::Single, scroll: None });
+                }
+                let mut doc = projection::document(&self.diffs, order, ranges, filtered);
+                doc.set_mode(self.diffs.mode());
+                doc.set_wrap(self.diffs.wrap());
+                doc.set_expand_mode(if expanded { ExpandMode::Expand } else { ExpandMode::Collapse });
+                let previous = self.display();
+                doc.carry_find_from(previous);
+                // A filtered reveal first lands in the canonical document. Transfer its
+                // selection by path, since the visible file order can differ.
+                if let Some(mut selection) = previous.selection()
+                    && let Some(file) = previous.files().get(selection.file)
+                    && let Some(index) = doc.file_index(file.path())
+                    && [selection.start, selection.end].iter().all(|l| doc.row_of_line(index, l.side, l.line).is_some())
+                {
+                    selection.file = index;
+                    doc.state.set_selection(Some(selection));
+                }
+                let anchor = previous.visible_rows().find_map(|i| {
+                    let row = previous.row_meta(i)?;
+                    let line = row
+                        .new_line
+                        .map(|n| LineRef::new(Side::New, n))
+                        .or_else(|| row.old_line.map(|n| LineRef::new(Side::Old, n)))?;
+                    Some((previous.files().get(row.file)?.path().to_owned(), line))
+                });
+                if self.git.continuous() {
+                    let folded: HashSet<_> = previous
+                        .files()
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| previous.collapsed(*i))
+                        .map(|(_, f)| f.path())
+                        .collect();
+                    for i in 0..doc.files().len() {
+                        if folded.contains(doc.files()[i].path()) {
+                            doc.state.set_collapsed(i, true);
+                        }
+                    }
+                }
+                let selected = doc.selection().filter(|_| !self.git.continuous());
+                let target = selected
+                    .map(|s| s.file)
+                    .or_else(|| anchor.as_ref().and_then(|(p, _)| doc.file_index(p)))
+                    .or_else(|| self.active_path.as_deref().and_then(|path| doc.file_index(path)))
+                    .unwrap_or(0);
+                if let Some(file) = doc.files().get(target) {
+                    self.active_path = Some(file.path().to_owned());
+                    let at = selected.map(|s| s.start).or_else(|| {
+                        let (path, line) = anchor?;
+                        (path == file.path()
+                            && !doc.collapsed(target)
+                            && doc.row_of_line(target, line.side, line.line).is_some())
+                        .then_some(line)
+                    });
+                    scroll = Some((target, at));
+                }
+                let filter = if filtered { Filter::Comments } else { Filter::All };
+                let work = if expanded { TextWork::ExpandFrom(0) } else { TextWork::Idle };
+                State::Continuous { key, filter, doc: Box::new(doc), work }
+            }
+        };
+        let retired = std::mem::replace(&mut self.git.reading, next);
+        self.revalidate_excerpts();
+        self.stamp = self.stamp.wrapping_add(1);
+        Some(Effects { retired, scroll })
+    }
+
+    /// Attached text can still contain a changed line removed by the comment filter.
+    pub fn hidden_destination(&self, path: &str, at: Option<LineRef>) -> bool {
+        if !self.git.filtered() {
+            return false;
+        }
+        let Some(index) = self.display().file_index(path) else { return true };
+        let Some(at) = at else { return false };
+        !self.display().files()[index]
+            .hunks
+            .iter()
+            .any(|h| h.lines.iter().any(|line| line.number(at.side) == Some(at.line)))
+    }
+
+    pub fn navigate(&mut self, path: &str, at: Option<LineRef>, tx: &mut Tx) -> bool {
+        let Some(file) = self.display().file_index(path) else { return false };
+        if self.git.continuous() {
+            self.active_path = Some(path.to_owned());
+            self.tree.select(path);
+            self.stamp += 1;
+        } else {
+            self.show(path);
+        }
+        self.tree.reveal(path, tx);
+        let doc = self.display_mut();
+        if doc.collapsed(file) {
+            doc.state.set_collapsed(file, false);
+        }
+        match at {
+            Some(line) => doc.state.scroll_to_line(file, line, tx),
+            None => doc.state.scroll_to_file(file, tx),
+        }
+        true
+    }
+}
+
+pub fn focus_path(host: &mut dyn ReviewHost, sid: &str, path: &str, at: Option<LineRef>, tx: &mut Tx) -> bool {
+    let Some(sr) = host.review().sessions.get(sid) else { return false };
+    let hidden = sr.hidden_destination(path, at);
+    if hidden {
+        let Some(i) = sr.diffs.file_index(path) else { return false };
+        if at.is_some_and(|line| sr.diffs.side_line(i, line.side, line.line).is_none())
+            || !host.reveal_local_review(sid, path, true)
+        {
+            return false;
+        }
+    }
+    let Some(sr) = host.review_mut().sessions.get_mut(sid) else { return false };
+    if hidden {
+        sr.git.release();
+    }
+    if !sr.navigate(path, at, tx) {
+        return false;
+    }
+    crate::request_missing_file_texts(host, sid);
+    true
+}
+
+pub(crate) fn focus_change(
+    host: &mut dyn ReviewHost,
+    sid: &str,
+    path: &str,
+    anchor: Option<&crate::Anchor>,
+    tx: &mut Tx,
+) -> bool {
+    let Some(sr) = host.review().sessions.get(sid) else { return false };
+    let Some(i) = sr.diffs.file_index(path) else { return false };
+    let found = anchor.and_then(|a| crate::focus::locate(&sr.diffs.files()[i], a));
+    if !focus_path(host, sid, path, found.map(|a| LineRef::new(a.side, a.top)), tx) {
+        return false;
+    }
+    if let Some(at) = found
+        && let Some(sr) = host.review_mut().sessions.get_mut(sid)
+        && let Some(file) = sr.display().file_index(path)
+    {
+        let start = LineRef::new(at.side, at.start);
+        let end = LineRef::new(at.side, at.end);
+        sr.display_mut().state.set_selection(Some(rune_kit::diff::LineRange { file, start, end }));
+    }
+    tx.instant();
+    true
+}

@@ -104,7 +104,7 @@ pub(crate) fn render_impl(app: &App, pal: &crate::palette::Pal, args: crate::fil
             }
         },
     ).overview(true);
-    let viewer = match super::annotations::from_props(a, id)? {
+    let viewer = match super::annotations::from_props(a, super::annotations::Origin::Custom(id))? {
         Some(notes) => viewer.notes(notes),
         None => viewer,
     }.build(app, &pal);

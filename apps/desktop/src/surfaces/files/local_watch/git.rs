@@ -10,7 +10,7 @@ pub(super) struct Metadata {
 
 impl Metadata {
     pub fn discover(root: &Path) -> Option<Self> {
-        let worktree = checkout_root(root)?;
+        let worktree = crate::review::branch::checkout_root(root)?;
         let marker = worktree.join(".git");
         let private = if marker.is_dir() {
             marker.canonicalize().ok()?
@@ -73,13 +73,4 @@ impl Metadata {
                     || rel.starts_with("reftable")
             })
     }
-}
-
-/// Git links and normal repositories both expose a .git marker at the worktree root.
-pub fn checkout_root(directory: &std::path::Path) -> Option<std::path::PathBuf> {
-    let directory = directory.canonicalize().ok()?;
-    directory
-        .ancestors()
-        .find(|p| p.join(".git").exists())
-        .map(std::path::Path::to_owned)
 }

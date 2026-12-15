@@ -4,6 +4,12 @@
 //! the preview shows. `ui.diffView` previews that one file, under its header, as Desktop's
 //! `SessionReviewFilePreviewV2`, or with `list` lists every file as the narrow Changes view.
 
+pub(super) mod file_selection;
+mod branch_base;
+pub(super) mod gaps;
+pub(crate) mod companion;
+pub(super) mod continuous;
+pub(super) mod viewed;
 mod keys;
 mod state;
 mod ui_view;
@@ -269,6 +275,8 @@ fn doc_get<R>(
 fn document(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, sid: &str) -> JsResult<Val> {
     let obj = ctx.new_object(16);
     set_str_field(ctx, obj, "sessionId", sid);
+    branch_base::install(ctx, obj, sid)?;
+    companion::reveal::install(ctx, obj, sid)?;
 
     doc_get(ctx, obj, sid, "Totals", Dep::DiffTotals, |app, id| crate::files::split::ready_module(app).map_or((0, 0, 0), |m| (m.diff_totals)(app, id)), |ctx, (files, added, removed)| {
         data_to_val(ctx, &map([
@@ -294,8 +302,15 @@ fn document(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, sid: &str) -> JsResult<Val> {
         check_ctx(ctx, "DiffDocument.Focus")?;
         let path = arg_str(ctx, args, 0)?;
         let id = id.clone();
+        let line: Option<u32> = opencode_plugin_runtime::js::arg_opt_decode(ctx, args, 1, "line")?;
+        let side = if arg_opt_str(ctx, args, 2)?.as_deref() == Some("old") { rune_kit::diff::Side::Old } else { rune_kit::diff::Side::New };
         defer_review_action("DiffDocument.Focus", move |s, tx| {
-            crate::files::split::diff_focus(s, &id, &path, tx);
+            if let Some(n) = line && crate::files::split::ready_module(s).is_some() {
+                tx.instant();
+                crate::review::focus_path(s, &id, &path, Some(rune_kit::diff::LineRef::new(side, n)), tx);
+            } else {
+                crate::files::split::diff_focus(s, &id, &path, tx);
+            }
         })?;
         Ok(Val::UNDEFINED)
     });
