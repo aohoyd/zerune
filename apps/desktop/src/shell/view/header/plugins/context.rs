@@ -8,7 +8,6 @@ use opencode_plugin_runtime::i18n::number as format_number;
 use opencode_plugin_runtime::ui_nodes::ring_icons;
 use opencode_plugin_spec::{NumberFormat, NumberNotation, NumberStyle};
 use opencode_ui::odometer::odometer_end;
-use opencode_ui::virtual_key::with_prefixed_key;
 use rune::{Align, El, Side, TextStyle, Tx, el, icon, row, text};
 
 use crate::App;
@@ -17,6 +16,10 @@ use crate::plugin_host::services::session::{UsageLookup, usage_lookup_for};
 use crate::plugin_host::{Overlay, dormant, requests};
 
 use super::{native_enabled, plugin_message, scoped, with_colon_key};
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "../../../../session/agents/header_usage.rs"]
+mod header_usage;
 
 /// Ring icon dimensions for `ProgressCircle` in `compact` appearance (`ui_nodes.rs:694-700`).
 const RING_VIEW: f32 = 14.0;
@@ -71,6 +74,10 @@ pub(crate) fn context_snapshot(s: &App, sid: &str, t: Option<&Transcript>) -> Co
         return empty(1);
     };
     let usage = context_usage(s, info, t);
+    // The native harness reports its own context window outside the server model catalog
+    // used by packages/desktop/apps/desktop/src/shell/view/header/plugins/context.rs.
+    #[cfg(not(target_arch = "wasm32"))]
+    let usage = header_usage::context(s, info, usage);
     let open = rune::Tracked::untracked(&s.plugins).overlay.popover_open("context", "usage");
     let mut h = std::hash::DefaultHasher::new();
     (3u8, info.id.as_str(), usage.reading, usage.cost.to_bits(), usage.show_cost, open).hash(&mut h);
@@ -168,6 +175,8 @@ pub(super) fn context_button(
         crate::plugin_host::scope_epoch(crate::plugin_host::SurfaceScope::Header),
         rune::Tracked::untracked(&s.plugins).half("context").map(|h| h.epoch.get()),
     );
+    #[cfg(not(target_arch = "wasm32"))]
+    let inputs = (inputs, crate::session::agents::usage::version(s));
     let build = |region_key: &str| -> El {
         rune::region_with(region_key, inputs, || {
             let percent = match usage.reading {
@@ -200,6 +209,14 @@ pub(super) fn context_button(
                 spoken.push_str(cost);
             }
 
+            #[cfg(not(target_arch = "wasm32"))]
+            let allowance = header_usage::allowance(s, p, info, lang);
+            #[cfg(target_arch = "wasm32")]
+            let allowance: Option<(String, El)> = None;
+            if let Some((week, _)) = &allowance {
+                spoken.push_str(", ");
+                spoken.push_str(week);
+            }
             if compact {
                 let anchor_key = btn_key.clone();
                 let mut btn = row()
@@ -217,6 +234,9 @@ pub(super) fn context_button(
                     .help(label.as_ref())
                     .on_press(move |s: &mut App, tx: &mut Tx| toggle_context_popover(s, &anchor_key, tx))
                     .child(circle);
+                if let Some((week, ring)) = allowance {
+                    btn = btn.help(format!("{label} · {week}")).child(ring);
+                }
                 if open {
                     btn = btn.fill(p.pressed);
                 }
@@ -244,6 +264,9 @@ pub(super) fn context_button(
                 .help(label.as_ref())
                 .on_press(toggle_context_panel)
                 .child(circle);
+                if let Some((week, ring)) = allowance {
+                    btn = btn.help(format!("{label} · {week}")).child(ring);
+                }
 
             let tokens_el = match (usage.reading.total(), tokens_text) {
                 (Some(total), Some(tokens_text)) => odometer_end(
@@ -275,7 +298,7 @@ pub(super) fn context_button(
         })
     };
     Some(if scope.is_empty() {
-        with_prefixed_key("session-header-ctx-", sid, build)
+        opencode_ui::virtual_key::with_prefixed_key("session-header-ctx-", sid, build)
     } else {
         build(&scoped(scope, "session-header-context"))
     })
@@ -360,14 +383,18 @@ fn toggle_context_popover(app: &mut App, anchor: &str, tx: &mut Tx) {
 /// Compact 16 px `ProgressCircle` (`view: 14`, `stroke: 1.5`, `pal.q.layer4` track + `pal.icon`
 /// arc), sharing `opencode_plugin_runtime::ui_nodes::ring_icons`'s ephemeral icon cache.
 fn compact_progress_circle(p: &Pal, percent: u32) -> El {
+    colored_circle(p.q.layer4, p.icon, percent)
+}
+
+fn colored_circle(track_color: rune::Color, arc_color: rune::Color, percent: u32) -> El {
     let (track, arc) = ring_icons(RING_VIEW, RING_STROKE, percent.min(100));
     let place = |e: El| e.pin(Some(0.0), Some(0.0), None, None);
     let mut out = el().size(RING_SIZE, RING_SIZE);
     if let Some(track) = track {
-        out = out.child(place(icon(track, RING_SIZE).color(p.q.layer4)));
+        out = out.child(place(icon(track, RING_SIZE).color(track_color)));
     }
     if let Some(arc) = arc {
-        out = out.child(place(icon(arc, RING_SIZE).color(p.icon)));
+        out = out.child(place(icon(arc, RING_SIZE).color(arc_color)));
     }
     out
 }
