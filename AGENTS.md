@@ -1,129 +1,425 @@
 # OpenCode (Rune) (`packages/desktop`)
 
-`packages/desktop` in `anomalyco/opencode` houses **OpenCode (Rune)** (`apps/desktop`, `apps/web`, `apps/installer`) and the shared Rust crates (`crates/*`) that any Rune app can embed by git dependency (`git = "https://github.com/anomalyco/opencode"`). All paths below are relative to `packages/desktop/`, and all Cargo and `scripts/*` commands run with `packages/desktop` as the working directory.
+`anomalyco/opencode-rune` contains the OpenCode (Rune) apps (`apps/desktop`, `apps/web`, `apps/installer`) and shared Rust crates (`crates/*`). Any Rune app can embed these crates as Git dependencies.
 
 ## Code search with fff MCP
 
-For any file search or grep in the current git-indexed directory, use fff tools.
-Include the known directory or module in the first search. Use definitions_only
-for declarations. Read more source only when the returned lines need context.
+Use fff tools for every file search or grep in the current Git-indexed directory.
+If you know the directory or module, include it in the first search.
+For declarations, use `definitions_only`. Read more source only if the results need context.
 
-## Layout (Progressive Disclosure)
+## Where to make a change
 
-Start at the top and go deeper only when a feature needs lower-level control. See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the complete crate inventory, dependency graph, and "Which file do I touch?" wiring guide.
+Start with plugins. Move to the next tier only if the feature needs more control.
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for the full crate inventory, dependency graph and "Which file do I touch?" guide.
 
-- **`plugins/`** (Tier 1 — default): Psychoscript JS plugins (`plugins/*.js`, CommonJS, typed via `plugins/opencode.d.ts`) targeting `opencode-plugin-spec`, hot-reloaded in place with zero Rust edits.
-- **`features/`** (Tier 2): decoupled Rust feature crates (`opencode-feature-*`) with zero cross-feature dependencies and non-generic `&mut dyn *Host` boundaries. Scaffold new plugins or features with `scripts/new-feature.sh` (or `pwsh scripts/new-feature.ps1`).
-- **`crates/`** (Tier 3): shell kernel (`opencode-kernel`), bottom-layer UI design-system foundation (`opencode-ui`, zero `session-view` dependency), headless runtime (`opencode-runtime`), platform/storage/search/i18n/plugin-runtime libraries, and embeddable crates (`session-view` built on `opencode-ui`, `opencode-code-view`, `opencode-pickers`, `opencode-kit`, `rune-parts`, `terminal`, `browser-pane`, `office-preview`, `project-icon`, `hex-client`, `otlp-lite`). Keep `session-view` free of `opencode-desktop`-only window/tab/sidebar assumptions and `opencode-kit` free of app-specific concepts so other Rune apps can embed them directly.
-- **`apps/`** (Tier 4):
-  - `apps/desktop` (`opencode-desktop`): shared desktop library (`opencode_desktop`) plus thin native binary (`main.rs`), organized into root entry/wiring files and domain folders (`shell/`, `session/`, `workspace/`, `surfaces/`, `dialogs/`, `plugin_host/`, `stories/`). Legacy `App` fields are clustered in `shell/app_state.rs`; new feature state goes in `opencode_kernel::StateSlots` and modal dialogs, Escape layers, commands, and per-frame polls register in `Feature::register`.
-  - `apps/web` (`opencode-web`): thin `wasm32`/WebGPU browser entrypoint depending directly on `opencode-desktop` with zero duplicated `features/*` dependencies.
-  - `apps/installer` (`opencode-rune-setup`): Windows per-user setup bootstrapper.
-  - `apps/desktop-thin` + `apps/desktop-library`: a packaged Windows build is a thin `opencode-desktop.exe` that loads the app from `opencode-desktop.dll` beside it (`apps/installer/scripts/package.ps1`); `cargo run` and the other platforms build the one-file exe of `apps/desktop`.
-  - `apps/browser-engine` (`opencode-browser-engine`): standalone out-of-process CEF sidecar bundle, excluded from the Cargo workspace in workspace root `Cargo.toml` (`packages/desktop/Cargo.toml`).
-  - `apps/office-engine` (`opencode-office-engine`): standalone lazy-downloaded BetterOffice + Vello sidecar binary (using `crates/office-preview` and `crates/office-protocol`), excluded from the Cargo workspace in workspace root `Cargo.toml` (`packages/desktop/Cargo.toml`).
+To scaffold a plugin or feature, run `scripts/new-feature.sh` or `pwsh scripts/new-feature.ps1`.
 
-Rune comes from `anomalyco/rune` as a git dependency pinned in the workspace root `Cargo.toml` (`packages/desktop/Cargo.toml`). Keep every `anomalyco/rune` dependency and patch on the same rev (enforced by `scripts/arch-check.sh`); pin only revs on Rune's `dev` branch and land upstream fixes in `anomalyco/rune` first (convention).
+### Tier 1. Plugins in `plugins/`
+
+Write Psychoscript JS plugins in `plugins/*.js`. Use CommonJS and target `opencode-plugin-spec`.
+`plugins/opencode.d.ts` provides the types. Plugins reload in place without Rust changes.
+
+### Tier 2. Rust features in `features/`
+
+Name feature crates `opencode-feature-*`. Keep them independent of each other.
+Use non-generic `&mut dyn *Host` interfaces at feature boundaries.
+
+### Tier 3. Shared libraries in `crates/`
+
+- `opencode-kernel` provides the shell kernel. `opencode-runtime` provides the headless runtime.
+- `opencode-ui` provides the foundation for the UI design system. `session-view` builds on `opencode-ui`. Never make `opencode-ui` depend on `session-view`.
+- Other libraries cover platform support, storage, search, i18n and the plugin runtime.
+
+Other Rune apps can embed `session-view` and `opencode-kit` directly.
+Keep `opencode-desktop` assumptions about windows, tabs and sidebars out of `session-view`.
+Keep app-specific concepts out of `opencode-kit`.
+
+The other embeddable crates are `opencode-code-view`, `rune-parts`, `terminal`, `browser-pane`, `office-preview`, `project-icon`, `hex-client` and `otlp-lite`.
+
+### Tier 4. Applications in `apps/`
+
+`apps/desktop` (`opencode-desktop`) contains the shared desktop library (`opencode_desktop`) and a thin native binary (`main.rs`).
+The root files handle startup and wiring. Domain code lives in `shell/`, `session/`, `workspace/`, `surfaces/`, `dialogs/`, `plugin_host/` and `stories/`.
+
+Legacy `App` fields live in `shell/app_state.rs`. Put new feature state in `opencode_kernel::StateSlots`.
+Register modal dialogs, Escape layers, commands and per-frame polls in `Feature::register`.
+
+- `apps/web` (`opencode-web`) is a thin `wasm32`/WebGPU browser entry point. Depend directly on `opencode-desktop` and never duplicate `features/*` dependencies.
+- `apps/installer` (`opencode-rune-setup`) bootstraps per-user installs on Windows.
+- `apps/desktop-thin` and `apps/desktop-library` supply the packaged Windows build. `apps/installer/scripts/package.ps1` packages a thin `opencode-desktop.exe` that loads `opencode-desktop.dll` from the same directory. With `cargo run` or on other platforms, `apps/desktop` builds a single executable.
+
+The root `Cargo.toml` excludes both standalone sidecars from the Cargo workspace.
+
+- `apps/browser-engine` (`opencode-browser-engine`) bundles CEF in a separate process.
+- `apps/office-engine` (`opencode-office-engine`) is a BetterOffice + Vello binary that the app downloads on demand. It uses `crates/office-preview` and `crates/office-protocol`.
+
+### Rune dependency
+
+Pin the `anomalyco/rune` Git dependency in the root `Cargo.toml`.
+Choose a revision from Rune's `dev` branch. Use that revision for every `anomalyco/rune` dependency and patch.
+`scripts/arch-check.sh` enforces the single revision. By convention, land upstream fixes in `anomalyco/rune` first.
 
 ## No tests
 
-Application code only. This workspace (`packages/desktop`) has no automated tests of any kind, and none get added back (Hona and Kit, Nov 10: "Application code is truth, tests are a poor replica"):
+This repository has no automated tests. Write application code only.
+Do not write, fix or run tests of any kind.
 
-- No unit tests, `#[test]` or `#[cfg(test)]` code, `tests.rs` / `*_tests.rs` files, mocks, fuzzers, golden or snapshot files, motion audits, test benchmarks or CI test steps.
-- Don't spend time writing, fixing or running tests. Verify a change by building and running the app (`--fixture`, a story, or live).
-- Stories and `--fixture` are app features for looking at the app, not tests: don't turn them into assertions.
+> "Application code is truth, tests are a poor replica"
+>
+> Hona and Kit, Nov 10
+
+This rule covers unit tests, `#[test]` and `#[cfg(test)]` code, `tests.rs` and `*_tests.rs` files, mocks, fuzzers, golden files, snapshots, motion audits, test benchmarks and CI test steps.
+
+To verify a change, build the app and run it live, with `--fixture` or with a story.
+Use stories and `--fixture` to inspect the app. Never turn them into assertions.
 
 ## Working here
 
-- **Before opening a PR (cheap guardrails, not while iterating):** run `scripts/guardrails.sh` (macOS/Linux/Git Bash) or `pwsh scripts/guardrails.ps1` (Windows PowerShell). Requires Bun or Node.js 18+ (no Python), runs the 14 checks in `scripts/guardrails/run.mjs`, and exits non-zero on any failure. Full rule list and conventions live in [`ARCHITECTURE.md`](ARCHITECTURE.md):
-  - `scripts/arch-check.sh`: enforces resolved transitive downward crate layers and zero cycles (`cargo metadata`), zero cross-feature deps, core-crate isolation (temporary exceptions in `scripts/arch-check-exceptions.txt`), core/feature `#![forbid(unsafe_code)]` (including `opencode-platform` and `opencode-plugin-spec`), `<= 10` root `.rs` files in `apps/desktop/src/`, `struct App` `<= 94` effective fields (counting through `shell/app_state.rs` and any `Tracked` wrappers), `apps/web` depending directly on `opencode-desktop` with zero duplicated `features/*` deps, zero automated tests (`#[test]`, `#[cfg(...test...)]`, `tests.rs`, `*_tests.rs`, `*_test.rs`, `tests/`), hard `<= 800`-line cap in `apps/desktop/`, `features/`, and hand-written workspace `crates/`, zero `use crate::*;` wildcards in `apps/desktop/src/`, `opencode-feature-*` naming, workspace manifest completeness, a single `anomalyco/rune` rev pin, and CommonJS built-in Psychoscript JS plugins (no ESM `import`/`export`).
-  - `scripts/file-size.sh`: repo-wide line-count monitor and 1,500-line ratchet across every tracked `.rs` file under `apps/`, `crates/`, and `features/` (including `apps/web/`, `apps/installer/`, `apps/browser-engine/`, `crates/browser-pane/`, and generated files outside `arch-check.sh` Rule 8); warns `> 800`, errors `> 1500` unless ratcheted in `scripts/file-size-exceptions.txt`.
-  - `scripts/folder-shape.sh`: enforces prefix-family subfolders and folder breadth (`> 40` warn, `> 60` error).
-  - `scripts/dialog-size.sh`: every dialog takes an `opencode_ui::dialog::DialogSize` preset (re-exported as `session_view::dialog::DialogSize`; `Normal` 480 × 368, `Large` 680 × 600, `XLarge` 880 × 680; `opencode_ui::widgets::{sized, sized_modal}`, re-exported as `crate::widgets` in `apps/desktop`), never its own width or height.
-  - `scripts/tables-check.sh`: checks `apps/desktop/src/stories/order.rs` against `STORY_LIST`, `apps/desktop/src/shell/commands/order.rs` against registered built-in commands, `crates/opencode-i18n/locales/rune/*.json` coverage and unknown keys against `en.json`, and `cargo run -q -p opencode-plugin-spec -- --check` against `contract.json`.
-  - `scripts/guardrails/{plugin-props,external-open,engine-revision,office-engine-revision,text-clip,private-strings,motion-check}.mjs`: built-in plugin `ui.<node>` props exist in `contract.json`; external opens go through `harness_log`; browser and office engine inputs change only with an `ENGINE_REVISION` / `OFFICE_ENGINE_REVISION` bump; no descender-clipping text layouts; no private hostnames, CGNAT IPs or personal paths in scripts and config files; structural disclosure/motion invariants in `crates/session-view/src/`.
-  - `scripts/guardrails/net-trust.mjs`: checks that every native HTTPS request and `wss://` socket trusts the OS root store via `crates/net-trust`, and that every `net_trust::agent_config*()` pairs with `net_trust::build_agent(...)` or `connector_for(...)` so default native TLS clients share one `Arc<rustls::ClientConfig>` (browser requests use browser trust; `features/updater/src/engine.rs` keeps a compiled-in roots retry fallback).
-  - `scripts/guardrails/cursor-allow.mjs`: the pointer's cursor follows the official app element by element (the arrow on controls; another cursor only where official's source gives one). Every `.cursor(...)` call, text link (`.link`) and selectable text (`.selectable`) under `apps/`, `crates/` and `features/` is listed in `scripts/cursor-allow.txt` (`path | kind | count | the official line that justifies it`); a call that is not listed, a count that differs and a stale line all fail.
-- **Slow / compile checks (run separately):**
-  - `scripts/clippy.sh`: zero clippy diagnostics (`-D warnings`) across the workspace and each feature set that compiles different code.
-  - `cargo check -p session-view --examples`: keep `session-view`'s standalone examples building.
-  - `pwsh scripts/web.ps1 -Check`: checks the `wasm32` browser build (`opencode-web`) and runs `scripts/web-clock.ts` to keep `std::time::Instant` and `SystemTime::now` out of the browser build.
-- Fast local loop & profiles: `scripts/dev-fast.sh` / `pwsh scripts/dev-fast.ps1` with Psychoscript JS `--plugin-hot` (see [`docs/fast-builds.md`](docs/fast-builds.md)); macOS `.app` install via `apps/desktop/scripts/dev.sh` (`apps/desktop/scripts/bundle.sh` / `scripts/mac-app`).
-- Convention: keep personal paths (`/Users/<real-name>`), tailnet hostnames (`*.ts.net`, except `*.example.ts.net`), real session IDs, and credentials out of code, scripts, and commits.
+### Local builds
+
+For fast local builds, run `scripts/dev-fast.sh` or `pwsh scripts/dev-fast.ps1` with `--plugin-hot` for Psychoscript JS.
+See [`docs/fast-builds.md`](docs/fast-builds.md) for build profiles.
+On macOS, install the `.app` with `apps/desktop/scripts/dev.sh` (`apps/desktop/scripts/bundle.sh` / `scripts/mac-app`).
+
+Keep personal paths (`/Users/<real-name>`), real session IDs and credentials out of code, scripts and commits.
+The same rule applies to tailnet hostnames (`*.ts.net`), except `*.example.ts.net`.
+
+### Before you push
+
+Run the guardrails for your platform.
+
+| Platform | Command |
+| --- | --- |
+| macOS, Linux or Git Bash | `scripts/guardrails.sh` |
+| Windows PowerShell | `pwsh scripts/guardrails.ps1` |
+
+The runner needs Bun or Node.js 18+. It does not need Python.
+It runs the 14 checks in `scripts/guardrails/run.mjs` and exits with a non-zero status if any check fails.
+See [`ARCHITECTURE.md`](ARCHITECTURE.md) for all rules and conventions.
+
+### Architecture and file limits
+
+`scripts/arch-check.sh` uses `cargo metadata` to resolve transitive dependencies.
+All crate dependencies must point down the layers. Do not introduce cycles or dependencies between features.
+Keep core crates isolated. `scripts/arch-check-exceptions.txt` lists temporary exceptions.
+
+The script also enforces these rules.
+
+- Use `#![forbid(unsafe_code)]` in core and feature crates, including `opencode-platform` and `opencode-plugin-spec`.
+- Keep `<= 10` root `.rs` files in `apps/desktop/src/`.
+- Never use `use crate::*;` anywhere under `apps/desktop/src/`.
+- Keep `struct App` at `<= 94` effective fields. Count fields inside `shell/app_state.rs` and through any `Tracked` wrappers.
+- Make `apps/web` depend directly on `opencode-desktop`. Do not duplicate `features/*` dependencies.
+- Exclude automated tests, including `#[test]`, `#[cfg(...test...)]`, `tests.rs`, `*_tests.rs`, `*_test.rs` and `tests/`.
+- The hard limit is `<= 800` lines per file in `apps/desktop/`, `features/` and hand-written workspace `crates/`.
+- Name feature crates `opencode-feature-*`. Keep workspace manifests complete.
+- Pin a single `anomalyco/rune` revision in the root `Cargo.toml`.
+- Use CommonJS for built-in Psychoscript JS plugins. Do not use ESM `import` or `export`.
+
+`scripts/file-size.sh` counts lines in every tracked `.rs` file under `apps/`, `crates/` and `features/`.
+This includes `apps/web/`, `apps/installer/`, `apps/browser-engine/`, `crates/browser-pane/` and generated files outside `arch-check.sh` Rule 8.
+The script warns at `> 800` lines. Its 1,500-line ratchet fails at `> 1500` unless `scripts/file-size-exceptions.txt` sets a ratcheted limit.
+
+`scripts/folder-shape.sh` requires subfolders for files that share a prefix. It warns at `> 40` entries per folder and fails at `> 60`.
+
+### Dialogs and cursors
+
+`scripts/dialog-size.sh` requires an `opencode_ui::dialog::DialogSize` preset for every dialog.
+Never set a dialog's own width or height.
+
+| Preset | Size |
+| --- | --- |
+| `Normal` | 480 × 368 |
+| `Large` | 680 × 600 |
+| `XLarge` | 880 × 680 |
+
+`session-view` re-exports the presets as `session_view::dialog::DialogSize`.
+`apps/desktop` re-exports `opencode_ui::widgets::{sized, sized_modal}` through `crate::widgets`.
+
+Match the official app's cursor for each element. Use the arrow on controls.
+Use another cursor only where the official source specifies one.
+
+Under `apps/`, `crates/` and `features/`, list every `.cursor(...)` call, text link (`.link`) and selectable text (`.selectable`) in `scripts/cursor-allow.txt`.
+Use the format `path | kind | count | the official line that justifies it`.
+`scripts/guardrails/cursor-allow.mjs` fails on unlisted calls, counts that differ or stale lines.
+
+### Tables, plugins and engine revisions
+
+`scripts/tables-check.sh` checks each source against its reference.
+
+| Source | Reference |
+| --- | --- |
+| `apps/desktop/src/stories/order.rs` | `STORY_LIST` |
+| `apps/desktop/src/shell/commands/order.rs` | Registered built-in commands |
+| `crates/opencode-i18n/locales/rune/*.json` | `en.json` for coverage and unknown keys |
+| `cargo run -q -p opencode-plugin-spec -- --check` | `contract.json` |
+
+`scripts/guardrails/{plugin-props,external-open,engine-revision,office-engine-revision,text-clip,private-strings,motion-check}.mjs` enforce these rules.
+
+- Every `ui.<node>` prop in a built-in plugin must exist in `contract.json`.
+- Route external opens through `harness_log`.
+- If you change browser engine inputs, bump `ENGINE_REVISION`. For office engine inputs, bump `OFFICE_ENGINE_REVISION`.
+- Keep text descenders visible in all layouts.
+- Keep private hostnames, CGNAT IPs and personal paths out of scripts and config files.
+- Preserve the disclosure and motion rules in `crates/session-view/src/`.
+
+### Network trust
+
+`scripts/guardrails/net-trust.mjs` checks that every native HTTPS request and `wss://` socket trusts the OS root store through `crates/net-trust`.
+Pair every `net_trust::agent_config*()` with `net_trust::build_agent(...)` or `connector_for(...)`.
+This lets default native TLS clients share one `Arc<rustls::ClientConfig>`.
+
+Browser requests use browser trust. `features/updater/src/engine.rs` keeps compiled-in roots as a fallback for retries.
+
+### Separate compile checks
+
+Run these checks separately from the guardrails.
+
+- `scripts/clippy.sh` requires zero Clippy diagnostics (`-D warnings`) across the workspace and each feature set that compiles different code.
+- `cargo check -p session-view --examples` checks that the standalone `session-view` examples build.
+- `pwsh scripts/web.ps1 -Check` checks the `wasm32` browser build (`opencode-web`). It runs `scripts/web-clock.ts` to keep `std::time::Instant` and `SystemTime::now` out of that build.
 
 ## Official app
 
-`packages/desktop` is now the OpenCode desktop and WebGPU browser client in `anomalyco/opencode`, replacing the former SolidJS/Electron `packages/app`, `packages/gui-plugins`, `packages/session-ui`, and legacy `packages/desktop` (while shared web tokens, icons, and UI primitives remain in `packages/ui`).
+Use the official OpenCode desktop app as the reference for behaviour.
+The source is at `https://github.com/anomalyco/opencode`, mainly in `packages/app`, `packages/ui` and `packages/desktop`.
 
-- **Match shared conventions:** when behaviour or styling intersects with shared web tokens/icons or established OpenCode UX, check `packages/ui` and existing Rune behaviour first.
-- **Historical parity citations:** existing source comments and `scripts/cursor-allow.txt` entries cite `packages/ui/...` and pre-`#70567` `packages/app/...` / `packages/gui-plugins/...` paths for behaviour and cursor justification; keep those citations intact when maintaining `scripts/cursor-allow.txt`.
-- **Don't copy bugs:** keep a difference from historical web/Electron behaviour where the old behaviour was plainly a bug, and document why at the site.
+If behaviour differs here or your change would alter what a user sees, read the official source.
+Match its behaviour and cite the source file in a comment (for example, `packages/app/...`).
+Keep a difference only if you judge the official behaviour to be a clear bug.
+Explain the bug in a comment where the behaviour differs.
 
 ## Explicit state machines
 
-No implicit state machines. Any behaviour with modes or phases is an explicit state machine. Examples: lifecycle, connection and reconnect, streaming, send/queue/steer, drag, popovers and menus, focus, dialogs, quit, update, animation, and request/retry.
+Use an explicit state machine for any behaviour with modes or phases.
+If you edit code that contains an implicit state machine, convert it in the same change.
 
-- **No encoded state:** don't encode state in combinations of `bool`s, `Option`s, timestamps, counters, `dismissed`/`pending`/`loading` flags or high-water marks.
-- **Shape:**
-  - One `enum State` whose variants carry only the data valid in that state, so illegal states can't be represented.
-  - One transition function, `step(&mut State, Event) -> Effects`. Effects (I/O, timers, redraws, focus moves) are returned for the caller to run, not performed inside the transition.
-  - Timers and async completions arrive as events.
-- **Official machines:** when the official app has a `*-machine.ts` for the same behaviour, match its states and transitions following the rule above.
-- **Touched code:** if you touch code that contains an implicit state machine, convert it in the same change.
+This rule covers lifecycle, connection and reconnect, streaming, send/queue/steer, drag, popovers and menus, focus, dialogs, quit, update, animation and request/retry.
+If the official app has a `*-machine.ts` for the same behaviour, match its states and transitions.
 
-## Motion & disclosure invariants
+- Define one `enum State`. Give each variant only the data valid in that state so the type rules out illegal states.
+- Never encode state through combinations of `bool`s, `Option`s, timestamps, counters, `dismissed`/`pending`/`loading` flags or high-water marks.
+- Use one transition function, `step(&mut State, Event) -> Effects`. Return effects to the caller. Only the caller performs I/O, schedules timers, redraws or moves focus.
+- Treat timer expirations and async completions as events.
 
-Keep timeline disclosures smooth, clip-clean, and zero-drift across Open, Shutting, and Shut (enforced statically by `scripts/guardrails/motion-check.mjs` and dynamically on PR builds by `apps/desktop/scripts/smoke-app.sh`):
+## Motion and disclosure
 
-- **Main-axis collapse wrappers & external top padding:** Always build `.h(0.0)` collapse wrappers (`disclosure::body_slot`, `steps-box`, `summary-box`) with `col()`, never `el()` (which cross-stretches children on Frame 0), keep `.clip_soft(0.0)` on the enclosing growth row, and place standalone row `.pt(pt)` outside the folding inner box.
-- **Constant external bottom overhangs:** Carry open-state overhang trims (such as a thought's `TRIGGER_INSET - prose_insets().1`) inside `body_slot` so sibling `row_gaps` and external `.pb(...)` stay constant across Open, Shutting, and Shut with zero Frame-0 sibling snap.
-- **Stuck-only pinned-end `keep_on_screen`:** When closing a disclosure while pinned at the timeline's end, emit `tx.keep_on_screen(header)` only when `recall::Marks::is_header_stuck(header)` confirms that sticky header (outer or nested) is actually clamped at its `sticky_top` inset; on-screen folds must emit zero `keep_on_screen` requests so `stick_bottom` stays pinned.
-- **Flush `Drum` fade pads inside 28 pt triggers:** Set `.pad_y(TRIGGER_INSET)` (`6.0 pt`) on `Drum` inside 28 pt disclosure triggers so its `16 + 2 * 6 = 28 pt` window sits flush inside the opaque `p.bg_base` header with zero top clipping or bottom bleed (keep default `WORD_PAD = 8.0` in 36 pt status lanes).
-- **Whole-point virtualized growth & opaque sticky headers:** Pair every animated `.growth(...).virtual_rows(...)` stack with `.whole_rows()` to match outer timeline integer-point stacking, and give every `.sticky_top(...)` header an opaque `.fill(p.bg_base)` (unless explicitly annotated `// motion-check: spacer`).
+Timeline disclosures must move smoothly without clipping or drift across Open, Shutting and Shut.
+`scripts/guardrails/motion-check.mjs` checks the code. On PR builds, `apps/desktop/scripts/smoke-app.sh` checks the running app.
 
-## Memory & performance guardrails
+### Collapse and spacing
 
-Keep real OS private memory `<= 200 MB` active (`~100 MB` idle) across Windows `Private WS`, Linux `RssAnon`, and macOS `phys_footprint`. Never fake wins with `EmptyWorkingSet`, throttle interactive spinners/scroll/drag, evict open sidebar tabs into loading spinners (`0 ms` switch — pack and deduplicate instead), or detach live `workspace_panes.browser` panes before tab close. See [`docs/memory-and-performance.md`](docs/memory-and-performance.md) for per-subsystem invariants, `size_of` lock locations, and plugin dormancy contracts.
+Build `.h(0.0)` collapse wrappers (`disclosure::body_slot`, `steps-box`, `summary-box`) with `col()` so they collapse along the main axis.
+Never use `el()` here. It stretches children across the other axis on Frame 0.
+Keep `.clip_soft(0.0)` on the enclosing growth row. Put standalone row padding `.pt(pt)` outside the folding inner box.
 
-- **OS allocators & Metal:**
-  - Windows uses `std::alloc::System` (`SegmentHeap`, `~1.25×` `Private WS`/heap vs `mimalloc` `~2.07×`); Linux keeps patched `mimalloc` v3.3 (never switch Linux to glibc `System` — `malloc_trim` pauses break 180 Hz frames; measure `RssAnon`, never `VmRSS`, and keep `.trim_c_heap_at_rest(true)` for off-UI C-library arenas); macOS uses `std::alloc::System` (`libmalloc`).
-  - Keep allocator choices aligned across all 7 manifests (`apps/desktop/src/main.rs`, `apps/desktop/Cargo.toml`, `apps/desktop-library/src/lib.rs`, `apps/desktop-library/Cargo.toml`, `apps/desktop/layers/base.rs`, `apps/desktop/layers/layers.txt`, `apps/desktop/scripts/layers.py`).
-  - Never add persistent `.backdrop_blur()` — on macOS Metal it flips `CAMetalLayer` to `framebufferOnly = false`, disables AFBC, and pins ~42–135 MiB AGX blit slabs (transient overlays only).
-- **Hot structs, caches & active sweeps:**
-  - Never loosen a 64-bit `const _: () = assert!(size_of::<T>() ...)` lock without measuring peak impact; box cold fields (`Option<Box<*Cold>>`), intern repeated strings, share `Arc` catalogs, and update `retained_bytes()` plus `apps/desktop/src/shell/perf/breakdown/`.
-  - Bound every cache and monotonic collection with `shrink_to` hysteresis, remove empty map keys when draining (e.g. `inboxes`), share `Server::agent` behind `Arc<OnceLock<...>>` (`crates/opencode-kit/src/client.rs`) with small `ureq` buffers, and run bounded periodic active sweeps (streaming/animating sessions rarely reach `App::on_rest`).
-- **Dormant plugin VMs & instant navigation:**
-  - Render persistent chrome natively and keep Command Palette/`/` zero-wake for bundled plugins so idle JS VMs stay asleep; never call full-panel `handle.Refresh()` on hover.
-  - Never debounce visible tab switching (`0 ms` on single tap and held repeats) — coalesce only invisible background HTTP/RPC side effects on rapid repeats and cancel abandoned foreground fetches on tab or server switches.
-- **Narrow stamps, `Tracked` isolation & `RetainedRegion`:**
-  - Gate per-frame systems (`working.sync`, `panels.poll`, `browser.poll`, `browser_rpc.poll`) on narrow structural stamps — never hash coarse `self.transcripts` or `self.sessions` per streaming token, and never poll synchronous `placement()` at 2 Hz on stationary windows (use `App::on_window_placement`).
-  - Read cross-session state via `Tracked::untracked`, key row stamps and resolvers on the displayed session (never `active_session_id()`), cap ambient decorative loops at `30 fps` (`AnimRate::DEFAULT_ICON_FPS` / `AMBIENT_FPS`), and restrict `RetainedRegion` to isolated high-frequency leaf islands (never wrap scroll/sticky/input containers).
-- **Pre-merge verification checklist** (for changes touching models, transcripts, caches, polls, GPU/surfaces, or plugins):
-  1. Run `scripts/guardrails.sh` (or `pwsh scripts/guardrails.ps1`), keeping `struct App <= 94` effective fields (`StateSlots`) and respecting the file-size caps in `## Working here`.
-  2. Confirm all 64-bit `size_of` locks hold, no hot struct gained unboxed cold fields, and every new or edited cache has a byte cap, active + rest eviction, and an export-time `shell/perf/breakdown/` entry (strictly separated from off-allocator rows and `memory.residency`).
-  3. Confirm zero unwanted `Tracked` invalidations or dormant VM wakes on hot paths, no persistent `.backdrop_blur()`, and no `RetainedRegion` wrapping scroll/sticky/input containers.
-  4. Compare OS-native private memory (`Private WS` on Windows, `RssAnon` on Linux, `phys_footprint` on macOS), `heapLive`, and `memory.breakdown` in `opencode-perf-*.json` (never `ReadProcessMemory` untouched non-heap/GPU spans on Windows), and verify rapid `Alt+Down` tab switching stays instant (`0 ms`) with zero stuck lanes or spinners.
-- **Pre-release performance regression check (hard rule before production releases):** Before cutting a production desktop release (or when concerned about a `dev` release), run `bun run packages/desktop/perf/pre-release.ts --base-tag <prev-tag> --head-tag <candidate-tag> --thorough` across dedicated local bare-metal macOS and Windows machines (pass `--machines <win>,<mac> --remote-cmd "<cmd>"` to run both in parallel; pass `--quick` for a fast `dev` check; **never** run Strobe on shared CI runners). Block the release on exit code `1` (regression, including `update.full_dll_hashes > 0` on NTFS/APFS or any `worse` series across binary size, update-restart, launch, busy scroll, typing, pane resize, modals, model switch, tab switch, streaming, or idle wakes); re-run on exit code `2` (inconclusive, refused, or skipped required suite).
+Trim the open state's bottom overhang inside `body_slot`. For a thought, the trim is `TRIGGER_INSET - prose_insets().1`.
+Keep sibling `row_gaps` and external `.pb(...)` constant across Open, Shutting and Shut so siblings never jump on Frame 0.
+
+### When to call `keep_on_screen`
+
+When the timeline is pinned at the end, check `recall::Marks::is_header_stuck(header)` as the disclosure closes.
+Emit `tx.keep_on_screen(header)` only if the sticky header is clamped at its `sticky_top` inset.
+This applies to both outer and nested headers.
+For on-screen folds, emit no `keep_on_screen` requests so `stick_bottom` stays pinned.
+
+### `Drum` padding in 28 pt triggers
+
+Inside 28 pt disclosure triggers, set `.pad_y(TRIGGER_INSET)` (`6.0 pt`) on `Drum`.
+Its `16 + 2 * 6 = 28 pt` window must fit flush inside the opaque `p.bg_base` header.
+Do not clip the top or let the fade bleed below the header.
+In 36 pt status lanes, keep the default `WORD_PAD = 8.0`.
+
+### Virtual rows and sticky headers
+
+Pair every animated `.growth(...).virtual_rows(...)` stack with `.whole_rows()` to match the outer timeline's whole-point spacing.
+Give each `.sticky_top(...)` header an opaque `.fill(p.bg_base)` unless it has an explicit `// motion-check: spacer` annotation.
+
+## Memory and performance
+
+Keep OS private memory at `<= 200 MB` while active and `~100 MB` while idle.
+Never use `EmptyWorkingSet` to lower the reported figure.
+See [`docs/memory-and-performance.md`](docs/memory-and-performance.md) for subsystem rules, `size_of` lock locations and plugin dormancy contracts.
+
+### Memory metrics and allocators
+
+| OS | Private memory metric | Allocator |
+| --- | --- | --- |
+| Windows | `Private WS` | `std::alloc::System` (`SegmentHeap`) |
+| Linux | `RssAnon` | Patched `mimalloc` v3.3 |
+| macOS | `phys_footprint` | `std::alloc::System` (`libmalloc`) |
+
+On Windows, the ratio of `Private WS` to heap size is `~1.25×` with `SegmentHeap` and `~2.07×` with `mimalloc`.
+
+On Linux, measure private memory with `RssAnon`. Never use `VmRSS` for this measurement.
+Never switch Linux to glibc `System`. Pauses from `malloc_trim` disrupt 180 Hz frames.
+Keep `.trim_c_heap_at_rest(true)` for C library arenas off the UI thread.
+
+Keep allocator choices consistent across all 7 files.
+
+- `apps/desktop/src/main.rs`
+- `apps/desktop/Cargo.toml`
+- `apps/desktop-library/src/lib.rs`
+- `apps/desktop-library/Cargo.toml`
+- `apps/desktop/layers/base.rs`
+- `apps/desktop/layers/layers.txt`
+- `apps/desktop/scripts/layers.py`
+
+Use `.backdrop_blur()` only on transient overlays.
+On macOS Metal, it sets `framebufferOnly = false` on `CAMetalLayer`, disables AFBC and pins ~42–135 MiB of AGX blit slabs.
+
+### Hot structs and caches
+
+Before you loosen a 64-bit `const _: () = assert!(size_of::<T>() ...)` lock, measure the impact on peak memory.
+Box cold fields (`Option<Box<*Cold>>`), intern repeated strings and share `Arc` catalogs.
+Update `retained_bytes()` and `apps/desktop/src/shell/perf/breakdown/`.
+
+- Bound every cache and monotonic collection. Use `shrink_to` with hysteresis.
+- When draining maps such as `inboxes`, remove keys with empty values.
+- In `crates/opencode-kit/src/client.rs`, share `Server::agent` behind `Arc<OnceLock<...>>` and keep `ureq` buffers small.
+- Run bounded sweeps periodically while the app is active. Sessions that stream or animate rarely reach `App::on_rest`.
+
+### Plugin VMs and tab switching
+
+Render persistent chrome natively. Neither the Command Palette nor `/` may wake idle JS VMs for bundled plugins.
+Never call a full-panel `handle.Refresh()` on hover.
+
+- Never throttle interactive spinners, scrolling or dragging.
+- Keep visible tab switches at `0 ms` for single taps and held repeats. Never debounce them.
+- Pack and deduplicate open sidebar tabs to keep switches at `0 ms`. Never evict them and show loading spinners.
+- Keep live `workspace_panes.browser` panes attached until the tab closes.
+- On rapid repeats, coalesce only invisible background HTTP/RPC side effects.
+- When the user switches tabs or servers, cancel abandoned foreground fetches.
+
+### Per-frame work with `Tracked` and `RetainedRegion`
+
+Use narrow structural stamps to decide when to run `working.sync`, `panels.poll`, `browser.poll` and `browser_rpc.poll`.
+Never hash all of `self.transcripts` or `self.sessions` for each streaming token.
+Use `App::on_window_placement`. Never poll synchronous `placement()` at 2 Hz on stationary windows.
+
+- Read cross-session state through `Tracked::untracked`.
+- Key row stamps and resolvers on the displayed session. Never use `active_session_id()` for these keys.
+- Cap ambient decorative loops at `30 fps` (`AnimRate::DEFAULT_ICON_FPS` / `AMBIENT_FPS`).
+- Use `RetainedRegion` only for isolated leaf elements that update frequently. Never wrap scroll, sticky or input containers.
+
+### Before you merge
+
+If you change models, transcripts, caches, polls, GPU code, surfaces or plugins, complete these checks.
+
+1. Run `scripts/guardrails.sh` or `pwsh scripts/guardrails.ps1`. Check the effective field limit (`struct App <= 94`) and the file size limits in `## Working here`. Use `StateSlots` for new feature state.
+2. Confirm that all 64-bit `size_of` locks hold and no hot struct gained unboxed cold fields.
+3. For each new or changed cache, verify the byte cap and eviction during activity and at rest. Check its export entry in `shell/perf/breakdown/`. Keep it separate from off-allocator rows and `memory.residency`.
+4. Check hot paths for unwanted `Tracked` invalidations or wakes of dormant VMs.
+5. Check for persistent `.backdrop_blur()` and `RetainedRegion` around scroll, sticky or input containers. Neither is allowed.
+6. On Windows, never use `ReadProcessMemory` on untouched non-heap or GPU spans. Compare OS private memory (`Private WS` on Windows, `RssAnon` on Linux, `phys_footprint` on macOS), `heapLive` and `memory.breakdown` in `opencode-perf-*.json`.
+7. Switch tabs rapidly with `Alt+Down`. Verify that switches stay instant (`0 ms`) and no lanes or spinners get stuck.
 
 ## Rust best practices
 
-Write low-bloat, allocation-disciplined, strict-provenance Rust across desktop, `wasm32` (`opencode-web`), and sidecars. See [`docs/rust-best-practices.md`](docs/rust-best-practices.md) for full patterns and before/after examples:
+Keep code size and allocations low. Use strict provenance on desktop, in `wasm32` (`opencode-web`) and in sidecars.
+See [`docs/rust-best-practices.md`](docs/rust-best-practices.md) for patterns and before/after examples.
 
-- **Compile & codegen:** split `>= 15`-line generic `impl Into/AsRef` entrypoints into thin `#[inline]` shells + non-generic inner functions, erase chunked `<R: Read, W: Write>` engines to `&mut dyn Read` / `&mut dyn Write`, outline slow paths with `#[cold] #[inline(never)]`, `Box::pin` large cold sub-futures, and put `#[track_caller]` on `Index`/invariant helpers.
-- **Layout & allocations:** keep `Result<T, E> <= 16 B` and hot enums `<= 128 B` by boxing cold payloads (locking with `#[cfg(target_pointer_width = "64")]` and updating `retained_bytes()` + `shell/perf/breakdown/`), freeze immutable tails to `Box<str>` / `Box<[T]>` / `Arc<str>` / `Arc<[T]>`, reuse buffers via `clone_from` + `shrink_to`, pack optional indices as `Option<NonZeroU32>`, compact via `Vec::retain`, and use lazy `_else` thunks.
-- **Strings & Serde:** skip `format!` on lookup keys and hot builders (use tuples, `Display` adapters, and single-pass `Cow<'_, str>` fast scans), use ASCII byte `eq_ignore_ascii_case` fast paths while preserving Unicode parity, stream `serde_json::to_writer`, call `T::deserialize(&val)` without cloning `Value`, and mark borrowed wire `Cow<'de, str>` fields `#[serde(borrow)]`.
-- **Loops, maps & math:** narrow slices once before loops (`chunks_exact`), drain `try_recv()` channels in bounded batches before mutating `Tracked<T>`, use `FxHashMap`/`FxHashSet` + `.entry()` on trusted internal keys (`SipHash` `HashMap` on untrusted inputs), use `select_nth_unstable*` / `sort_unstable*` only with deterministic tie-breakers, prefer `x * x` over `powi(2)`/`powf(2.0)` and `[u8; 256]` LUTs over byte ladders, cache launch `env::var_os` flags in `OnceLock`, and use `rune::time::Instant` (never `std::time::Instant` in `wasm32`).
-- **Locks & filesystem I/O:** lift `.lock()` / `.read()` / `.write()` into standalone `let` bindings outside `if let` / `while let` / `match` headers, swap and `drop` heavy collections outside locks, prefer OS `Mutex` + RAII unwind guards + Reserve-First over spinlocks, check `#[must_use]` `flush()` results (`let_underscore_must_use`), use `DirEntry::file_type()` + caller scratch buffers, preserve `O_NOFOLLOW | O_NONBLOCK` / `FILE_FLAG_OPEN_REPARSE_POINT` (+ component-wise parent walks) symlink safety, and respect `ENGINE_REVISION` / `OFFICE_ENGINE_REVISION` sidecar input hashes.
-- **Unsafe & FFI:** keep `#![forbid(unsafe_code)]` in core/feature crates; in platform/FFI code use `.addr()` / `.wrapping_byte_add()` / `without_provenance*` / `ptr::from_ref` (never `usize` round-trips), `&raw const` / `&raw mut` place projections, `read_unaligned`, full-slice `.as_mut_ptr()`, `u8` FFI bool out-params, and immediate `OwnedFd` / Win32 RAII handle wrappers.
+### Compilation and code generation
+
+- For generic `impl Into/AsRef` entry points of `>= 15` lines, split the code into a thin `#[inline]` wrapper and a non-generic inner function.
+- For chunked `<R: Read, W: Write>` engines, erase the types with `&mut dyn Read` and `&mut dyn Write`.
+- Move slow paths into separate functions with `#[cold] #[inline(never)]`.
+- Use `Box::pin` for large cold sub-futures.
+- Put `#[track_caller]` on `Index` and invariant helpers.
+
+### Layout and allocations
+
+Box cold payloads to keep `Result<T, E> <= 16 B` and hot enums `<= 128 B`.
+Guard size locks with `#[cfg(target_pointer_width = "64")]`. Update `retained_bytes()` and `shell/perf/breakdown/`.
+
+- Store immutable tails as `Box<str>`, `Box<[T]>`, `Arc<str>` or `Arc<[T]>`.
+- Reuse buffers with `clone_from` and `shrink_to`.
+- Pack optional indices as `Option<NonZeroU32>`.
+- Compact vectors with `Vec::retain`.
+- Use lazy `_else` thunks.
+
+### Strings and Serde
+
+Avoid `format!` for lookup keys and hot builders. Use tuples, `Display` adapters and single-pass `Cow<'_, str>` scans.
+For ASCII bytes, use `eq_ignore_ascii_case` as a fast path. Preserve the same behaviour for Unicode.
+
+- Stream JSON with `serde_json::to_writer`.
+- Call `T::deserialize(&val)` without cloning `Value`.
+- Mark borrowed `Cow<'de, str>` fields in wire types with `#[serde(borrow)]`.
+
+### Loops, maps and math
+
+- Narrow slices once before a loop with `chunks_exact`.
+- Before you mutate `Tracked<T>`, drain `try_recv()` channels in bounded batches.
+- For trusted internal keys, use `FxHashMap` or `FxHashSet` with `.entry()`. For untrusted inputs, use `HashMap` with `SipHash`.
+- Use `select_nth_unstable*` and `sort_unstable*` only with deterministic tie-breakers.
+- Prefer `x * x` over `powi(2)` or `powf(2.0)`. Prefer `[u8; 256]` lookup tables over byte ladders.
+- Cache launch flags from `env::var_os` in `OnceLock`.
+- Use `rune::time::Instant`. Never use `std::time::Instant` in `wasm32`.
+
+### Locks and filesystem I/O
+
+- Put `.lock()`, `.read()` and `.write()` in separate `let` bindings outside `if let`, `while let` and `match` headers.
+- Swap and `drop` heavy collections outside locks.
+- Prefer an OS `Mutex` with RAII unwind guards and Reserve-First over spinlocks.
+- Check `#[must_use]` results from `flush()` (`let_underscore_must_use`).
+- Use `DirEntry::file_type()` and scratch buffers from the caller.
+- Preserve symlink protections with `O_NOFOLLOW | O_NONBLOCK` or `FILE_FLAG_OPEN_REPARSE_POINT`. Walk parent paths one component at a time.
+- Respect the sidecar input hashes for `ENGINE_REVISION` and `OFFICE_ENGINE_REVISION`.
+
+### Unsafe code and FFI
+
+Keep `#![forbid(unsafe_code)]` in core and feature crates.
+In platform and FFI code, follow these rules.
+
+- Use `.addr()`, `.wrapping_byte_add()`, `without_provenance*` and `ptr::from_ref`. Never convert pointers to `usize` and back.
+- For place projections, use `&raw const` and `&raw mut`.
+- Use `read_unaligned` and call `.as_mut_ptr()` on the full slice.
+- Use `u8` for boolean output parameters across FFI.
+- Wrap handles immediately in `OwnedFd` or a Win32 RAII wrapper.
 
 ## Maintaining the fork
 
-For upstream comparisons, syncs and ports from `anomalyco/opencode-rune`, use the [upstream-sync skill](.claude/skills/upstream-sync/SKILL.md). Codex loads the same directory through `.agents/skills/upstream-sync`. The app's behavior reference and the Rune dependency are described separately above.
+For comparisons, syncs and ports from `anomalyco/opencode-rune`, use the [upstream-sync skill](.claude/skills/upstream-sync/SKILL.md).
+Codex loads the same directory through `.agents/skills/upstream-sync`.
+For app behaviour, see "Official app". For Rune itself, see "Rune dependency".
 
-Keep `dev` as a linear series of fork commits on top of upstream `dev`. Sync by rebasing onto the pinned upstream commit. Preserve the order and purpose of the fork commits, and fold conflict resolutions into the commit that owns the behavior. The fork-only range must contain zero merge commits.
+### Commit history
 
-Put fork-specific state, policy, callbacks and fixtures in files owned by the feature. Reuse an existing extension point first. When an upstream host needs to participate, keep its diff to the wiring the feature requires, such as a module declaration and a short call at the decision point. A Rust child module can use the host’s private types. Keep shared trait signatures and defaults compatible with other embedders. Preserve persisted keys, enum representations, tool names and session ownership.
+Keep `dev` as a linear series of fork commits on top of upstream `dev`.
+Rebase onto the pinned upstream commit. Preserve the order and purpose of the fork commits.
+Fold each conflict resolution into the commit that owns the behaviour.
+The fork-only range must contain no merge commits.
 
-Review the final diff against the pinned upstream tree. For each changed upstream-owned file, check whether any fork behavior can move into its owning module and whether unrelated formatting or moves can be dropped.
+### Keep fork logic out of upstream files
 
-The local-agent sidecar lives in `apps/agent-engine`, its desktop integration in `apps/desktop/src/session/agents`, and its MCP catalog policy in `features/workspace-tools/src/rune_mcp/ext_local.rs`. The Projects sidebar lives under `apps/desktop/src/shell/view/sidebar/project_panel` and in its sibling `project_panel.rs`. Check these consumers whenever upstream changes their host APIs, including clean merges.
+**This rule applies to every fork change, including conflict resolutions.**
+Fork logic in upstream files creates cleanup work at every sync.
+
+Keep fork-specific state, policy, callbacks and fixtures in files owned by the feature.
+Use an existing extension point whenever possible.
+If you must change an upstream host, add only the wiring the feature needs.
+For example, declare a module and make a short call at the decision point.
+A Rust child module can use the host's private types without moving logic into the host.
+
+Before you finish, review each upstream file you touched.
+Move any fork logic into the owning feature in the same change.
+
+Keep shared trait signatures and defaults compatible with other embedders.
+Preserve persisted keys, enum representations, tool names and session ownership.
+
+### Review after a sync
+
+Review the final diff against the pinned upstream tree.
+Check that each upstream host diff contains only required wiring.
+Drop unrelated formatting changes and file moves.
+
+Whenever upstream changes a host API, check the affected consumers even if the merge was clean.
+
+| Consumer | Location |
+| --- | --- |
+| Local-agent sidecar | `apps/agent-engine` |
+| Desktop integration for local agents | `apps/desktop/src/session/agents` |
+| MCP catalog policy for local agents | `features/workspace-tools/src/rune_mcp/ext_local.rs` |
+| Projects sidebar | `apps/desktop/src/shell/view/sidebar/project_panel` and its sibling `project_panel.rs` |
