@@ -30,6 +30,18 @@ When Codex or Claude Code spawns a native subagent, select it in the **Running**
 
 On the local backend, a top-level chat can delegate through Rune’s MCP tools to a child using another agent. Children share the selected checkout by default. Request an isolated worktree when the child should edit independently. The parent can read, message, or wait on its direct children. Select a delegated child in the parent’s **Running** popover to inspect its work or reply. Use the parent session’s **… → Finished work** menu to reopen a completed child or native subagent.
 
+`create_chat` and each entry in `create_chats.chats` require only `harness` and `prompt`. Either `branch` or `workspaceName` implies `worktree: true`. Explicit `worktree: false` conflicts with either field.
+
+| Worktree options | Checkout |
+| --- | --- |
+| `{"branch":"feature/search"}` | Check out the existing local branch `feature/search`. The workspace name defaults to that branch. |
+| `{"branch":"develop","workspaceName":"feature/search"}` | Create `feature/search` from local `develop`. |
+| `{"branch":"develop","workspaceName":""}` | Create a branch from `develop` using a composer suggestion such as `rune/quiet-falcon`. |
+| `{"worktree":true}` | Create a branch with a generated name from the parent checkout’s `HEAD`. |
+| `{"workspaceName":"feature/search"}` | Create `feature/search` from the parent checkout’s `HEAD`. |
+
+If Git already has the selected branch checked out, supply a different or empty `workspaceName` for an isolated branch. The result includes the actual `branch` and `cwd`. The directory name follows the branch, with path separators replaced by hyphens.
+
 Session tabs follow their local checkout. A Git tab shows its branch. In a colocated jj checkout Rune shows the nearest local bookmark on the current change or up to five parent steps back. At a merge it searches all parents by distance. If the nearest bookmarked level has multiple bookmarks or a conflicted bookmark, or the search finds none, the tab shows the current short change ID. A tab with an unambiguous review source can show its GitHub PR or GitLab MR through `gh` or `glab`. Rune looks up the review on first observation and when the checkout label, review source, or revision changes. A provider-only change appears on the next lookup. An empty jj change can show its sole parent’s review when that parent has one published bookmark. Branch and bookmark changes trigger a filesystem update. Ordinary file edits can take 5–90 seconds to clear the parent’s review, depending on how long checking the working copy takes.
 
 When you choose **New worktree** in a local session draft, the branch name follows the selected base branch. Keep that name to check out the branch in a new linked Git worktree. If the branch is already checked out, choose **Use existing worktree** to start the session there.

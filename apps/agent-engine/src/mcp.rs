@@ -70,9 +70,20 @@ async fn create(db: &Path, store: &mut Store, origin: &str, args: &Value, plan: 
     let session = format!("ses_{}", Uuid::new_v4().simple());
     // The MCP binary and the session manager can span an app upgrade. Make a requested
     // checkout with this executable; an older manager can start a chat in any supplied cwd.
-    let prepared = if args["worktree"].as_bool() == Some(true) {
+    let branch = args.get("branch").map(|_| field(args, "branch")).transpose()?;
+    let name = args.get("workspaceName")
+        .map(|v| v.as_str().context("workspaceName must be a string"))
+        .transpose()?;
+    let named = branch.is_some() || name.is_some();
+    let worktree = args.get("worktree")
+        .map(|v| v.as_bool().context("worktree must be a boolean"))
+        .transpose()?.unwrap_or(named);
+    ensure!(worktree || !named, "branch and workspaceName require a worktree");
+    let prepared = if worktree {
         let data = db.parent().context("missing sidecar data directory")?.canonicalize()?;
-        Some(crate::worktrees::create(store, &data, &format!("session/{session}"), Path::new(&dir), None, None)?)
+        Some(crate::worktrees::create_for_chat(
+            store, &data, &format!("session/{session}"), Path::new(&dir), branch, name,
+        )?)
     } else {
         None
     };

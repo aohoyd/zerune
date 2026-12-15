@@ -8,7 +8,6 @@ use opencode_ui::{
     style::{UI, field},
 };
 use rune::{El, Key, TextEdit, Tx, row, text};
-use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
 
 impl super::NewWorktree {
@@ -61,28 +60,9 @@ enum Event<'a> {
 
 impl Name {
     fn new() -> Self {
-        // packages/core/src/util/slug.ts uses a random adjective and noun.
-        const FIRST: &[&str] = &[
-            "amber", "brave", "bright", "calm", "clear", "clever", "cosmic", "crisp", "curious",
-            "eager", "gentle", "golden", "happy", "hidden", "lucky", "misty", "neon", "nimble",
-            "quick", "quiet", "shiny", "silent", "silver", "stellar", "sunny", "swift", "tidy",
-            "wild", "witty",
-        ];
-        const LAST: &[&str] = &[
-            "badger", "cabin", "canyon", "cedar", "comet", "eagle", "falcon", "fern", "forest",
-            "fox", "garden", "harbor", "hawk", "heron", "island", "lake", "maple", "meadow",
-            "moon", "orchid", "otter", "panda", "pine", "pixel", "planet", "ridge", "river",
-            "rocket", "star", "tiger", "willow", "wolf",
-        ];
-        let seed = RandomState::new().hash_one("worktree") as usize;
-        let suggestion = format!(
-            "rune/{}-{}",
-            FIRST[seed % FIRST.len()],
-            LAST[seed / FIRST.len() % LAST.len()]
-        );
         Self {
             edit: TextEdit::new(""),
-            suggestion,
+            suggestion: worktree_name::suggestions().next().expect("nonempty worktree name list"),
             state: State::Follow,
             reuse: Reuse::Idle,
         }

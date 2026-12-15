@@ -96,6 +96,7 @@ Shell kernel, UI foundation, headless runtime, platform utilities, and embeddabl
 | `crates/update-delta` | `update-delta` | Pure-Rust (`#![forbid(unsafe_code)]`) `ocpatch-v1` (`bidiff`/`bipatch` + Zstd) bundle delta applier (default) and CI patch generator (`--features cli`) |
 | `crates/ureq-web` | `ureq-web` | `wasm32` `ureq`-compatible HTTP shim over browser `fetch` / synchronous `XMLHttpRequest` |
 | `crates/win-install` | `win-install` | Windows per-user install identity, shortcuts, uninstall/URL-scheme registration, and exe resource embedding |
+| `crates/worktree-name` | `worktree-name` | Branch name suggestions shared by the new session composer and the local agent engine |
 
 > Note: `rune-psychoscript` (the app-agnostic pure-Rust PsychoScript JS engine for Rune UIs) lives upstream in `anomalyco/rune` alongside `rune`, `rune-kit`, etc., and is consumed via `[workspace.dependencies]`.
 

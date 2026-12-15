@@ -1,0 +1,10 @@
+[package]
+name = "worktree-name"
+version = "0.1.0"
+description = "Branch name suggestions shared by the composer and local agent engine"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true

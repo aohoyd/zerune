@@ -17,7 +17,17 @@
           "type": "string"
         },
         "worktree": {
-          "type": "boolean"
+          "type": "boolean",
+          "description": "Use a separate worktree. Defaults to true when branch or workspaceName is supplied. With neither name, true creates a generated branch from HEAD."
+        },
+        "branch": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Existing local source branch. Omit workspaceName to check out this branch directly. It must be free in Git."
+        },
+        "workspaceName": {
+          "type": "string",
+          "description": "Defaults to branch. A different name creates a new branch from branch or HEAD. An empty string generates a name such as rune/quiet-falcon."
         }
       },
       "required": [
@@ -49,7 +59,17 @@
                 "type": "string"
               },
               "worktree": {
-                "type": "boolean"
+                "type": "boolean",
+                "description": "Use a separate worktree. Defaults to true when branch or workspaceName is supplied. With neither name, true creates a generated branch from HEAD."
+              },
+              "branch": {
+                "type": "string",
+                "minLength": 1,
+                "description": "Existing local source branch. Omit workspaceName to check out this branch directly. It must be free in Git."
+              },
+              "workspaceName": {
+                "type": "string",
+                "description": "Defaults to branch. A different name creates a new branch from branch or HEAD. An empty string generates a name such as rune/quiet-falcon."
               }
             },
             "required": [

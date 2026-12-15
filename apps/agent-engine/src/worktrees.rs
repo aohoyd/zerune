@@ -301,6 +301,34 @@ pub(crate) fn create(
     create_for(store, data, operation, cwd, base, None, startup)
 }
 
+/// Follow the composer's branch selection. Like packages/core/src/worktree.ts,
+/// generate a name only when the caller leaves the workspace unnamed.
+pub(crate) fn create_for_chat(
+    store: &Store,
+    data: &Path,
+    operation: &str,
+    cwd: &Path,
+    branch: Option<&str>,
+    workspace_name: Option<&str>,
+) -> Result<Value> {
+    let target = match workspace_name.or(branch) {
+        Some(name) if Some(name) == branch => Target::Checkout(name.into()),
+        Some("") | None => {
+            let repo = Repository::open(cwd)?;
+            let mut names = worktree_name::suggestions();
+            let name = loop {
+                let name = names.next().context("No generated branch names left. Supply workspaceName.")?;
+                if repo.local_tip(&name)?.is_none() {
+                    break name;
+                }
+            };
+            Target::Create { base: branch.map(str::to_owned), name }
+        }
+        Some(name) => Target::Create { base: branch.map(str::to_owned), name: name.into() },
+    };
+    create_for(store, data, operation, cwd, None, Some(&target), None)
+}
+
 fn create_for(
     store: &Store,
     data: &Path,
