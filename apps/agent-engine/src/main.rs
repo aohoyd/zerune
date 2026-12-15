@@ -3,6 +3,7 @@
 mod bridge;
 mod checkout_watch;
 mod codex_images;
+mod codex_questions;
 mod driver;
 mod plan_wire;
 mod mcp;

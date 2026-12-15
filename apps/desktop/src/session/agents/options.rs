@@ -74,30 +74,60 @@ fn clear_draft_model(s: &mut App, id: &str) {
     }
 }
 
+fn catalog_model<'a>(catalog: &'a Value, id: &str) -> Option<&'a Value> {
+    catalog["models"].as_array()?.iter().find(|m| m["id"] == id)
+}
+
+impl App {
+    pub(crate) fn external_picker(&self) -> bool {
+        picker_scope(self).is_some_and(|(h, _, _)| h != Harness::OpenCode)
+    }
+
+    // packages/desktop/crates/session-view/src/pickers/mod.rs checks the server catalog.
+    // Native picks use the harness label, while journal messages store its wire ID.
+    fn model_harness(&self, provider: &str, session: Option<&str>) -> Option<Harness> {
+        let harness = [Harness::Codex, Harness::Claude].into_iter()
+            .find(|h| provider == h.label() || provider == h.id())?;
+        let owner = session.or_else(|| session_view::TimelineHost::active_session_id(self));
+        if let Some(id) = owner {
+            if !super::owns_or_fixture(self, id) { return None; }
+            if self.session_untracked(id).is_some_and(|i| i.agent.as_str() == Harness::OpenCode.id()) {
+                return None;
+            }
+        } else {
+            // A local draft lists both harnesses, even before either has been picked.
+            if !picker_scope(self)?.2 { return None; }
+        }
+        Some(harness)
+    }
+
+    pub(crate) fn external_model_name(&self, model: &ModelRef, session: Option<&str>) -> Option<String> {
+        let harness = self.model_harness(&model.provider, session)?;
+        let label = self.kernel.slots.get(&STATE).catalogs.get(harness.id())
+            .and_then(|catalog| catalog_model(catalog, &model.id))
+            .and_then(|m| m["label"].as_str());
+        Some(label.map_or_else(|| model.display(), str::to_owned))
+    }
+
+    pub(crate) fn has_external_effort(&self, key: &str) -> bool {
+        self.external_efforts(key).is_some_and(|levels| levels.iter().any(Value::is_string))
+    }
+
+    fn external_efforts(&self, key: &str) -> Option<&[Value]> {
+        let (provider, id) = key.split_once(':')?;
+        let h = self.model_harness(provider, None)?;
+        let catalog = self.kernel.slots.get(&STATE).catalogs.get(h.id())?;
+        let levels = if id == "Default model" {
+            catalog["reasoning"].as_array()
+        } else {
+            catalog_model(catalog, id)?["reasoningLevels"].as_array().or_else(|| catalog["reasoning"].as_array())
+        }?;
+        Some(levels)
+    }
+}
+
 pub(crate) fn variants(s: &App, key: &str) -> Option<Vec<String>> {
-    let (current, _, draft) = picker_scope(s)?;
-    let (provider, id) = key.split_once(':')?;
-    let h = [Harness::Codex, Harness::Claude]
-        .into_iter()
-        .find(|h| h.label() == provider && (draft || *h == current))?;
-    let catalog = s.kernel.slots.get(&STATE).catalogs.get(h.id())?;
-    let levels = if id == "Default model" {
-        catalog["reasoning"].as_array()
-    } else {
-        let model = catalog["models"]
-            .as_array()?
-            .iter()
-            .find(|m| m["id"] == id)?;
-        model["reasoningLevels"]
-            .as_array()
-            .or_else(|| catalog["reasoning"].as_array())
-    };
-    let variants: Vec<_> = levels
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .map(str::to_owned)
-            .collect();
+    let variants: Vec<_> = s.external_efforts(key)?.iter().filter_map(Value::as_str).map(str::to_owned).collect();
     (!variants.is_empty()).then_some(variants)
 }
 

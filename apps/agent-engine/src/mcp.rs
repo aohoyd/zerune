@@ -109,7 +109,8 @@ async fn wait(store: &Store, session: &str, message: &str, secs: u64) -> Result<
             match e["type"].as_str() {
                 Some("textDelta") => text.push_str(e["text"].as_str().unwrap_or_default()),
                 Some("awaitingInput" | "planGate") => awaiting = Some(e.clone()),
-                Some("inputResolved") => awaiting = None,
+                // An async question can resolve while a separate RPC is waiting.
+                Some("inputResolved") if awaiting.as_ref().is_some_and(|a| a["request"] == e["request"]) => awaiting = None,
                 Some("done") => {
                     return Ok(
                         json!({"status":e["status"],"error":e["error"],"reply":e["result"].as_str().unwrap_or(&text)}),

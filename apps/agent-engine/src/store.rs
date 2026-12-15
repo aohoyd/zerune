@@ -244,8 +244,9 @@ impl Store {
         self.0.execute("UPDATE events SET image_receipt=NULL WHERE image_receipt IS NOT NULL", [])?;
         self.0.execute("INSERT INTO events(session,message,body)
             SELECT session,message,'{\"type\":\"done\",\"status\":\"interrupted\",\"error\":\"Session manager restarted\"}'
-            FROM events GROUP BY session,message HAVING sum(json_extract(body,'$.type')='user')>0
-            AND sum(json_extract(body,'$.type')='done')=0",[])?;
+            FROM events GROUP BY session,message
+            HAVING max(CASE WHEN json_extract(body,'$.type') IN ('user','turnResumed') THEN seq END)
+            > coalesce(max(CASE WHEN json_extract(body,'$.type')='done' THEN seq END),0)",[])?;
         self.close_children(None)
     }
 
@@ -380,6 +381,31 @@ impl Store {
             params![session, token], |row| row.get(0),
         ).optional()?;
         Ok(paths.map(|paths| serde_json::from_str(&paths)).transpose()?)
+    }
+
+    // The manager serializes commands. Read the newest matching lifecycle event
+    // so another window cannot answer an already resolved or interrupted form.
+    pub fn async_question(&self, session: &str, request: &str) -> Result<(String, Value)> {
+        self.require_owned(session)?;
+        let (message, body): (String, String) = self.0.query_row(
+            "SELECT message,body FROM events WHERE session=?1 AND (
+                (json_extract(body,'$.type') IN ('asyncQuestion','inputResolved')
+                    AND json_extract(body,'$.request')=?2)
+                OR (json_extract(body,'$.type')='done' AND json_extract(body,'$.status') IN ('interrupted','errored'))
+             ) ORDER BY seq DESC LIMIT 1",
+            params![session, request], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?.context("input request expired")?;
+        let event: Value = serde_json::from_str(&body)?;
+        ensure!(event["type"] == "asyncQuestion", "input request expired");
+        Ok((message, event))
+    }
+
+    pub fn latest_options(&self, session: &str) -> Result<Value> {
+        let options: String = self.0.query_row(
+            "SELECT json_extract(body,'$.options') FROM events WHERE session=?1
+             AND json_extract(body,'$.type')='user' ORDER BY seq DESC LIMIT 1",
+            [session], |r| r.get(0))?;
+        Ok(serde_json::from_str(&options)?)
     }
 
     /// Only the latest user turn may be continued through its plan decision.

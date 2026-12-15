@@ -70,6 +70,8 @@ impl ToolbarModelMeta {
                     _ => catalog.models.find_first_ref(provider, model_id),
                 };
                 let has_effort = exact_model.is_some_and(|m| !m.variants.is_empty());
+                #[cfg(not(target_arch = "wasm32"))]
+                let has_effort = has_effort || (exact_model.is_none() && s.has_external_effort(key));
                 let badge_stamp = (!model_id.is_empty())
                     .then(|| {
                         let model = by_key?;
@@ -109,7 +111,7 @@ impl ToolbarModelMeta {
                 narrow::text_w(effort.as_ref(), UI)
             });
             let agent = self.show_agent.then(|| model::capitalize(&self.selected.agent));
-            let model_name = s.composer_ext.pickers.model_name(model);
+            let model_name = s.model_name_for(model, None);
             let provider = if self.presets {
                 None
             } else {

@@ -2,6 +2,8 @@
 
 In a desktop **New session** draft, open the model picker and choose a model under **Codex** or **Claude Code**. Rune uses the CLI installed and signed in on this machine. Its replies and tool calls appear in the timeline. For questions that accept free text, type an answer in the question dock or choose a suggestion. Approvals and fixed-choice forms show their allowed answers. After you answer or dismiss a Codex question, it appears in the timeline. Rune omits questions marked secret and their answers from this row.
 
+Codex can keep working while an async question is open. Your answer goes to the active turn. If the turn has already finished, your answer starts a follow-up in the same chat. Dismissing an async question sends nothing to Codex.
+
 New local drafts start with the harness, model, and reasoning effort you last chose, even after restarting Rune. Existing drafts keep their own choices. For models with adjustable reasoning effort, hover over the model in the picker or use the effort selector in the composer. Choose **Default** to let the harness set the effort.
 
 Rune uses the first prompt as a provisional session title. It requests a short title from an available Luna model for Codex or a Haiku model for Claude Code. If generation fails, the provisional title stays in place. Choose **Rename** in the session menu to set your own title. A rename takes precedence over a title request already in progress.

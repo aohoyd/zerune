@@ -24,14 +24,16 @@ use std::cell::Cell;
 use std::collections::HashSet;
 use std::hash::{Hash, Hasher};
 
-pub use opencode_feature_subagents::activity;
+pub use opencode_feature_subagents::{activity, active_children, child_icon, SubagentsHost};
+#[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
+pub use opencode_feature_subagents::Shell;
 use opencode_feature_subagents::shells::PollChange;
 #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
 use opencode_feature_subagents::execute_request;
 #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
 use opencode_feature_subagents::{JobListReply, SubagentReply, SubagentRequest};
 use opencode_feature_subagents::{
-    Running, Shells, SubagentFailures, SubagentJob, SubagentModel, SubagentsHost, apply_reply,
+    Running, Shells, SubagentFailures, SubagentJob, SubagentModel, apply_reply,
 };
 use opencode_kernel::{CommandEntry, EscapeLayer, Feature, KernelBuilder, Slot};
 use opencode_kit::client::{Prompt, Write};
@@ -382,9 +384,7 @@ fn open_subagent_session_impl(s: &mut App, parent: &str, child: &str, title: &st
 
 impl SubagentsHost for App {
     #[cfg(not(target_arch = "wasm32"))]
-    fn editable_child(&self, session: &str) -> bool {
-        crate::session::agents::owns_or_fixture(self, session) && !crate::session::agents::subagents::projected(session)
-    }
+    fn editable_child(&self, session: &str) -> bool { crate::session::agents::owns_or_fixture(self, session) && !crate::session::agents::subagents::projected(session) }
 
     #[cfg(not(target_arch = "wasm32"))]
     fn activity_parent<'a>(&'a self, session: &str) -> Option<&'a str> {
@@ -398,21 +398,15 @@ impl SubagentsHost for App {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    fn server_child(&self, session: &str) -> bool {
-        !crate::session::agents::owns_or_fixture(self, session)
-    }
+    fn server_child(&self, session: &str) -> bool { !crate::session::agents::owns_or_fixture(self, session) }
 
     fn needs_input(&self, session: &str) -> bool {
         crate::surfaces::plan_review::pending(self, session) || self.pending.iter().any(|request| request.session() == session)
     }
 
-    fn shells(&self) -> &Shells {
-        self.kernel.slots.get(&SHELLS)
-    }
+    fn shells(&self) -> &Shells { self.kernel.slots.get(&SHELLS) }
 
-    fn shells_mut(&mut self) -> &mut Shells {
-        self.kernel.slots.get_mut(&SHELLS)
-    }
+    fn shells_mut(&mut self) -> &mut Shells { self.kernel.slots.get_mut(&SHELLS) }
 
     fn working_jobs_changed(&mut self) {
         self.bump_working_jobs();
@@ -443,12 +437,11 @@ impl SubagentsHost for App {
     fn shows_esc_keycap(&self) -> bool { self.layout.narrow.sm() }
     fn subagent_model(&self, id: &str) -> Option<SubagentModel> {
         let m = session_view::TimelineHost::subagent_model_ref(self, id)?;
-        Some(SubagentModel {
-            provider: self.composer_ext.pickers.provider_label(m),
-            provider_icon: opencode_pickers::mark::icon_for(&m.provider, None, Some(&m.id)),
-            name: self.composer_ext.pickers.model_name(m),
-            variant: (!m.variant.is_empty() && m.variant != "default").then(|| m.variant.clone()),
-        })
+        let provider = self.composer_ext.pickers.provider_label(m);
+        let provider_icon = opencode_pickers::mark::icon_for(&m.provider, None, Some(&m.id));
+        let name = self.model_name_for(m, Some(id));
+        let variant = (!m.variant.is_empty() && m.variant != "default").then(|| m.variant.clone());
+        Some(SubagentModel { provider, provider_icon, name, variant })
     }
     fn subagent_waiting(&self, id: &str) -> bool { session_view::TimelineHost::subagent_waiting(self, id) }
     fn subagent_failed(&self, id: &str) -> bool { self.kernel.slots.get(&SUBAGENT_FAILURES).contains(self.server_scope(), id) }

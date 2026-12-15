@@ -516,7 +516,7 @@ impl session_view::TimelineHost for App {
     }
     fn model_name(&self, model: &opencode_kit::model::ModelRef) -> String {
         let _paused = rune::tracked::Paused::new();
-        self.composer_ext.pickers.model_name(model)
+        self.model_name_for(model, None)
     }
     fn model_speed_switch(
         &self,
@@ -716,7 +716,7 @@ impl session_view::TimelineHost for App {
     }
     fn turn_tail_extra(&self, p: &palette::Pal, session: &str, turn: &str) -> Option<rune::El> {
         let _paused = rune::tracked::Paused::new();
-        background::hint(self, p, session, lane)
+        background::hint(self, p, session, turn)
     }
     fn turn_tail_extra_version(&self, session: &str) -> Option<(&str, u64)> {
         state::turn_tail_extra_version(self, session)

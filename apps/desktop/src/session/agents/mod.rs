@@ -30,7 +30,8 @@ pub(crate) mod subagents;
 mod subagent_scenes;
 mod activity_story;
 rune_register::register!(crate::stories::STORY_LIST: crate::stories::Story = [
-    crate::stories::Story::session("Timeline/Local agent activity", activity_story::KEYS),
+    crate::stories::Story::session("Timeline/Local agent activity", activity_story::KEYS)
+        .variants(activity_story::VARIANTS),
 ]);
 pub(crate) mod usage;
 pub use connection::shutdown;

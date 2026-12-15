@@ -1,3 +1,4 @@
+mod async_question;
 mod discovery;
 mod input;
 mod queue;
@@ -636,6 +637,9 @@ impl Manager {
                 request,
                 answers,
             } => {
+                if request.starts_with("codex-async-") {
+                    return self.answer_async(&session, &request, &answers);
+                }
                 let live = self.live.get_mut(&session).context("turn has ended")?;
                 if let Effect::Answer(reply, answers, resolved) =
                     step(&mut live.state, Event::Answer(request, answers))?
@@ -687,6 +691,13 @@ impl Manager {
         }
         let message = live.message.clone();
         let (body, native) = match update {
+            // Codex retries a steer racing completion as a new turn.
+            Update::Event(AgentEvent::Steered { .. }) if matches!(live.state, Turn::Settled(_))
+                && live.request.harness == Some(zeron_proto::HarnessId::Codex) => {
+                step(&mut live.state, Event::Begin)?;
+                live.proposal = crate::plan_wire::Capture::new("codex", live.request.plan);
+                (json!({"type":"turnResumed"}), None)
+            }
             Update::Event(mut event) => {
                 if let Some(plan) = live.proposal.step(&mut event) {
                     self.store.append(&session, &message, &json!({"type":"planProposed","plan":plan}), None)?;
@@ -701,6 +712,8 @@ impl Manager {
                 driver::project(&event)?
             }
 
+            // An async message leaves the turn free to work and to ask a blocking RPC.
+            Update::AsyncQuestion(form) => (form, None),
             Update::Input(questions, reply) => {
                 let plan = questions.first().filter(|q| questions.len() == 1
                     && live.request.env.get(crate::plan_wire::GATE) == Some(&q.header));

@@ -5,6 +5,7 @@ use rune::Play;
 use serde_json::json;
 
 const MESSAGE: &str = "story_activity";
+pub(super) const VARIANTS: &[(&str, usize)] = &[("Answered", 0), ("Async", 1), ("After completion", 2)];
 
 fn open(s: &mut App, _: &mut Play<App>) {
     s.finish_stream();
@@ -18,17 +19,24 @@ fn open(s: &mut App, _: &mut Play<App>) {
         json!({"type":"reasoningDelta","text":"**Checking the build**"}),
         json!({"type":"toolCall","id":"story_build","call":{"kind":"exec","command":"kiln build"}}),
         json!({"type":"toolResult","id":"story_build","output":"Missing build profile","exitCode":1,"isError":true}),
-        json!({"type":"awaitingInput","request":"story_profile","questions":[
-            {"id":"profile","header":"Build profile","question":"Which profile should I use?","options":["Debug","Release"],"allowCustom":true}
-        ]}),
-        json!({"type":"inputResolved","request":"story_profile","questions":[
-            {"question":"Which profile should I use?"}
-        ],"answers":[["Release"]]}),
     ];
     let now = *s.now_ms;
     for (i, event) in events.iter().enumerate() {
         super::timeline::apply(s, &session, MESSAGE, event, now + i as i64);
     }
+    let variant = *s.fixture_run.variant;
+    let request = if variant == 0 { "story_profile" } else { "codex-async-story" };
+    let kind = if variant == 0 { "awaitingInput" } else { "asyncQuestion" };
+    let question = "Which profile should I use?";
+    super::timeline::apply(s, &session, MESSAGE, &json!({"type":kind,"request":request,"questions":[
+        {"id":"q0","header":"Build profile","question":question,"options":["Debug","Release"],"allowCustom":true}
+    ]}), now + 7);
+    let event = match variant {
+        1 => json!({"type":"textDelta","text":"I’ll inspect the available profiles while you choose."}),
+        2 => json!({"type":"done","status":"completed"}),
+        _ => json!({"type":"inputResolved","request":request,"questions":[{"question":question}],"answers":[["Release"]]}),
+    };
+    super::timeline::apply(s, &session, MESSAGE, &event, now + 8);
 }
 
 fn finish(s: &mut App, _: &mut Play<App>) {

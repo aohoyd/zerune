@@ -24,6 +24,14 @@ const CATALOG_STALE_REFRESH: std::time::Duration = std::time::Duration::from_sec
 /// rapid double-clicks do not spam duplicate catalog requests.
 const PICKER_MISSING_RETRY_COOLDOWN: std::time::Duration = std::time::Duration::from_secs(5);
 
+impl App {
+    pub(crate) fn model_name_for(&self, model: &ModelRef, _session: Option<&str>) -> String {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(name) = self.external_model_name(model, _session) { return name; }
+        self.composer_ext.pickers.model_name(model)
+    }
+}
+
 impl PickerHost for App {
     fn knobs(&self) -> &rune_knobs::Knobs {
         &self.diag.knobs
@@ -119,6 +127,9 @@ impl PickerHost for App {
             && (session_view::style::narrow() || (kind == Kind::Agent && self.web_touch_composer()))
     }
     fn picker_model_presets(&self) -> bool {
+        // The preset menu only lists server models. The full picker also hosts local rows.
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.external_picker() { return false; }
         // Narrow windows use the drawer. Empty and free-only catalogs keep the connection flow.
         !self.narrow()
             && !self.composer_ext.pickers.catalog.models.is_empty()
@@ -170,6 +181,8 @@ impl PickerHost for App {
         // uniformly without duplicate fetches or empty-picker flicker.
         let selected = self.selection().model;
         let missing_selected = !selected.id.is_empty() && !self.composer_ext.pickers.is_model_available(&selected);
+        #[cfg(not(target_arch = "wasm32"))]
+        let missing_selected = missing_selected && !self.external_picker();
         if self.composer_ext.pickers.catalog.models.is_empty() || missing_selected {
             crate::connect::picker_reads::refresh_if_stale(
                 self,
@@ -277,8 +290,8 @@ impl PickerHost for App {
     }
     fn picker_open_unpaid(&mut self, tx: &mut Tx) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
-        if crate::session::agents::local(self) && (self.picker_draft() || crate::session::agents::model(self).is_some()) { return false; }
-        crate::connect::unpaid::open(self, tx);
+        if crate::session::agents::local(self) && (self.picker_draft() || self.external_picker()) { return false; }
+        crate::connect::open_unpaid(self, tx);
         true
     }
     fn picker_projects(&self) -> Vec<Item> {

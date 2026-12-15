@@ -113,6 +113,7 @@ pub async fn invocations(id: &str, cwd: &std::path::Path, skills_only: bool) -> 
 
 pub enum Update {
     Event(AgentEvent),
+    AsyncQuestion(Value),
     Input(
         Vec<UserInputQuestion>,
         oneshot::Sender<Vec<UserInputAnswer>>,
@@ -150,6 +151,7 @@ impl Run {
         let ask = publish.clone();
         let persistent = self.harness.supports_steering();
         let codex = self.harness.id() == zeron_proto::HarnessId::Codex;
+        let tag = codex.then(|| crate::codex_questions::prepare(&mut self.request));
         let controls = RunControls {
             realtime: None,
             execution_lease: None,
@@ -183,7 +185,11 @@ impl Run {
                         ..
                     }
                 ) || (!persistent && matches!(event, AgentEvent::Done { .. }));
-                if !publish(Update::Event(event)) || retire {
+                let update = match tag.as_deref().and_then(|tag| crate::codex_questions::decode(tag, &event)) {
+                    Some(form) => Update::AsyncQuestion(form),
+                    None => Update::Event(event),
+                };
+                if !publish(update) || retire {
                     interrupt.cancel();
                     if codex {
                         while stream.next().await.is_some() {}

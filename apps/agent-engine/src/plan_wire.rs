@@ -234,6 +234,7 @@ impl Gates {
 
 pub async fn run() -> Result<()> {
     let mut images = crate::codex_images::Source::from_env()?;
+    let mut questions = crate::codex_questions::Wire::from_env();
     let binary = std::env::var_os(BINARY).context("missing plan provider executable")?;
     let mode = std::env::var_os(AFTER)
         .and_then(|v| v.into_string().ok())
@@ -246,6 +247,7 @@ pub async fn run() -> Result<()> {
         .env_remove(BINARY)
         .env_remove(AFTER)
         .env_remove(GATE)
+        .env_remove(crate::codex_questions::ENV)
         .env_remove(crate::codex_images::DATABASE)
         .env_remove(crate::codex_images::SESSION)
         .stdin(Stdio::piped())
@@ -271,10 +273,16 @@ pub async fn run() -> Result<()> {
         tokio::select! {
             line = from_host.recv(), if to_provider.is_some() => {
                 let Some(line) = line.transpose()? else { to_provider.take(); continue };
-                let line = if (!gates.0.is_empty() || images.is_some() && (line.contains("turn/start") || line.contains("turn/steer")))
-                    && let Ok(mut frame) = serde_json::from_str(&line)
-                    && (crate::codex_images::expand(&mut frame, images.as_mut())? || gates.review_response(&mut frame, &mode))
-                { frame.to_string() } else { line };
+                let line = if (!gates.0.is_empty() || line.contains("turn/start") || images.is_some() && line.contains("turn/steer"))
+                    && let Ok(mut frame) = serde_json::from_str::<Value>(&line)
+                {
+                    if frame["method"] == "turn/start" {
+                        questions.step(&frame);
+                    }
+                    if crate::codex_images::expand(&mut frame, images.as_mut())? || gates.review_response(&mut frame, &mode) {
+                        frame.to_string()
+                    } else { line }
+                } else { line };
                 let writer = to_provider.as_mut().expect("input is open");
                 writer.write_all(line.as_bytes()).await?;
                 writer.write_all(b"\n").await?;
@@ -288,7 +296,13 @@ pub async fn run() -> Result<()> {
                     source.replied(&frame);
                 }
                 let line = if line.contains("item/completed") || line.contains("ExitPlanMode") || line.contains("requestUserInput") {
-                    rewrite(line, |frame| gates.review_request(frame, gate.as_deref()))
+                    rewrite(line, |frame| {
+                        if let Some(delta) = questions.step(frame) {
+                            *frame = delta;
+                            return true;
+                        }
+                        gates.review_request(frame, gate.as_deref())
+                    })
                 } else { line };
                 to_host.write_all(line.as_bytes()).await?;
                 to_host.write_all(b"\n").await?;

@@ -65,7 +65,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
             }));
             t.messages.len() - 1
         });
-    let ends_current_turn = kind == "done" && (super::subagents::projected(id) || t.messages.iter().rev()
+    let current_turn = matches!(kind, "done" | "turnResumed") && (super::subagents::projected(id) || t.messages.iter().rev()
         .find(|row| matches!(row, Message::User { .. }))
         .is_some_and(|row| row.id() == message));
     let Message::Assistant(a) = &mut t.messages[i] else {
@@ -77,6 +77,14 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
         a.parts.update_last(|part| { if let Part::Reasoning { completed, .. } = part { *completed = opencode_kit::model::OptTimestamp::some(now); } });
     }
     match kind {
+        "turnResumed" if current_turn => {
+            a.completed = opencode_kit::model::OptTimestamp::NONE;
+            s.running.insert(id.into());
+            if let Some(info) = s.sessions.iter_mut().find(|info| info.id == id) {
+                info.busy = opencode_kit::model::OptTimestamp::some(now);
+                info.set_outcome(None);
+            }
+        }
         "sessionStarted" => {
             a.agent = event["harness"].as_str().map(opencode_kit::model::intern_agent);
             let raw = event["model"].as_str().unwrap_or_default();
@@ -220,7 +228,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 });
             }
         }
-        "awaitingInput" => {
+        "awaitingInput" | "asyncQuestion" => {
             use opencode_kit::model::{Field, FieldKind, FieldOption, Pending};
             let request = event["request"].as_str().unwrap_or_default().to_owned();
             let fields = event["questions"]
@@ -295,24 +303,27 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                     text: result.to_owned().into(),
                 });
             }
-            if !ends_current_turn { return; }
+            if !current_turn { return; }
+            let result = outcome(event["status"].as_str(), a.error().is_some());
             if let Some(info) = s.sessions.iter_mut().find(|info| info.id == id) {
                 info.updated = now;
                 info.idle = opencode_kit::model::OptTimestamp::some(now);
-                info.set_outcome(Some(outcome(event["status"].as_str(), a.error().is_some())));
+                info.set_outcome(Some(result));
             }
             s.running.remove(id);
-            clear_input(s, id);
+            // Codex's async questions are messages. Unlike RPCs they can still be
+            // answered after a successful turn, including on journal replay.
+            clear_input(s, id, result == "succeeded");
         }
         _ => {}
     }
 }
 
-fn clear_input(s: &mut App, id: &str) {
+fn clear_input(s: &mut App, id: &str, keep_async: bool) {
     let pending: Vec<_> = s
         .pending
         .iter()
-        .filter(|p| p.session() == id)
+        .filter(|p| p.session() == id && !(keep_async && p.id().starts_with("codex-async-")))
         .map(|p| p.id().to_owned())
         .collect();
     for request in pending {
