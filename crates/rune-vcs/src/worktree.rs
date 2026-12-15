@@ -6,6 +6,12 @@ use std::sync::atomic::AtomicBool;
 
 pub struct Repository(gix::Repository);
 
+pub enum Branch<'a> {
+    New(&'a str),
+    Existing(&'a str),
+    Legacy(&'a str),
+}
+
 impl Repository {
     pub fn open(cwd: &Path) -> Result<Self> {
         let cwd = cwd.canonicalize()?;
@@ -54,7 +60,41 @@ impl Repository {
             .collect()
     }
 
+    pub fn local_tip(&self, branch: &str) -> Result<Option<String>> {
+        ensure!(
+            !branch.is_empty() && !branch.starts_with('-') && branch != "HEAD",
+            "Invalid Git branch name"
+        );
+        let reference = format!("refs/heads/{branch}");
+        let Some(found) = self.0.try_find_reference(reference.as_str())? else {
+            return Ok(None);
+        };
+        ensure!(
+            found.name().as_bstr() == reference.as_bytes(),
+            "Expected an exact local branch"
+        );
+        Ok(Some(
+            found
+                .try_id()
+                .context("Expected a direct local branch")?
+                .to_string(),
+        ))
+    }
+
     pub fn create(&self, directory: &Path, branch: &str, commit: &str, resume: bool) -> Result<()> {
+        self.checkout(directory, Branch::Legacy(branch), commit, resume)
+    }
+
+    pub fn checkout(
+        &self,
+        directory: &Path,
+        target: Branch<'_>,
+        commit: &str,
+        resume: bool,
+    ) -> Result<()> {
+        let branch = match target {
+            Branch::New(name) | Branch::Existing(name) | Branch::Legacy(name) => name,
+        };
         let reference = format!("refs/heads/{branch}");
         let id = gix::ObjectId::from_hex(commit.as_bytes())?;
         let tree = self.0.find_commit(id)?.tree_id()?.detach();
@@ -77,23 +117,35 @@ impl Repository {
             Err(error) => return Err(error.into()),
             Ok(_) => anyhow::bail!("reserved worktree destination already exists"),
         }
-        let created =
-            if resume && let Some(existing) = self.0.try_find_reference(reference.as_str())? {
-                ensure!(
-                    existing
-                        .try_id()
-                        .is_some_and(|actual| actual.detach() == id),
-                    "reserved branch moved"
-                );
+        let created = if matches!(target, Branch::Existing(_)) {
+            let found = self.0.find_reference(reference.as_str())?;
+            ensure!(
+                found.name().as_bstr() == reference.as_bytes()
+                    && found.try_id().is_some_and(|tip| tip.detach() == id),
+                "Branch {branch} changed before checkout"
+            );
+            found
+        } else if resume && let Some(existing) = self.0.try_find_reference(reference.as_str())? {
+            // Only legacy, operation-generated refs can be identified without a registration.
+            ensure!(
+                matches!(target, Branch::Legacy(_)),
+                "Branch {branch} already exists after interrupted checkout. Inspect it before selecting it as the source."
+            );
+            ensure!(
                 existing
-            } else {
-                self.0.reference(
-                    reference.as_str(),
-                    id,
-                    gix::refs::transaction::PreviousValue::MustNotExist,
-                    "Rune: create worktree",
-                )?
-            };
+                    .try_id()
+                    .is_some_and(|actual| actual.detach() == id),
+                "reserved branch moved"
+            );
+            existing
+        } else {
+            self.0.reference(
+                reference.as_str(),
+                id,
+                gix::refs::transaction::PreviousValue::MustNotExist,
+                "Rune: create worktree",
+            )?
+        };
         let head = gix::worktree::add::Head::Attached(created.name().to_owned());
         match self
             .0
@@ -108,7 +160,10 @@ impl Repository {
                 directory.display()
             ),
             Err(error) => {
-                if !resume && !self.directories()?.iter().any(|dir| dir == directory) {
+                if !matches!(target, Branch::Existing(_))
+                    && !resume
+                    && !self.directories()?.iter().any(|dir| dir == directory)
+                {
                     created.delete()?;
                 }
                 return Err(error.into());

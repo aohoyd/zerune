@@ -23,7 +23,6 @@ use opencode_kit::model::{Message, SessionInfo};
 use opencode_kit::servers::ServerKey;
 use rune::{Tracked, Tx};
 use rune::machine::Attempt;
-
 use crate::send_failed::{Phase, Sent};
 use crate::{App, Route, Source};
 
@@ -391,11 +390,7 @@ impl App {
         let id = info.id.to_string();
         match self.queue.starts.step(&id, Event::CreateAck).into_iter().next() {
             Some(Effect::Promote { draft }) => {
-                if let Some(draft) = draft {
-                    crate::pickers::access::forget_draft(self, &draft);
-                    #[cfg(not(target_arch = "wasm32"))]
-                    crate::session::agents::clear_opencode_seed(self, &draft);
-                }
+                if let Some(draft) = draft { crate::tabs::actions::clear_draft_picks(self, &draft); }
                 self.finish_promote_start(&id, Some(std::mem::take(info)), tx);
                 Some(true)
             }
@@ -466,8 +461,8 @@ impl App {
                 // setup script midway. A worktree it makes after that stays, and lists.
                 Effect::CreateWorktree { attempt, project, from, branch } => {
                     let (session, key) = (id.to_owned(), crate::servers::runtime::active(self).clone());
-                    self.job(move |srv| {
-                        let result = srv.create_worktree_for(&session, &project, &from, branch.as_deref()).map_err(|e| e.to_string());
+                    self.job_async(move |srv| async move {
+                        let result = srv.create_for_branch(&session, &project, &from, branch.as_ref()).await.map_err(|e| e.to_string());
                         Box::new(move |s: &mut App, tx: &mut Tx| {
                             crate::servers::runtime::with_server(s, &key, |s| {
                                 if let Ok(dir) = &result {
@@ -515,7 +510,7 @@ impl App {
     /// Where the open draft's session runs: a new worktree of its project, or its folder.
     fn start_place(&self) -> Place {
         match self.draft_project().filter(|_| self.draft_creates()) {
-            Some(project) => Place::New { project: project.id.clone(), from: project.directory.clone(), branch: self.draft_base().map(str::to_owned) },
+            Some(project) => Place::New { project: project.id.clone(), from: project.directory.clone(), branch: crate::new_worktree::start_branch(self) },
             None => Place::Existing(self.draft_dir().to_owned()),
         }
     }
@@ -533,12 +528,11 @@ impl App {
     /// Promotes a `Start::Creating` entry once non-ack server proof shows session `id` exists
     /// (from a streamed event, a session/page/inbox/active snapshot, or outbox admission).
     pub(crate) fn promote_start(&mut self, id: &str, info: Option<SessionInfo>, tx: &mut Tx) -> bool {
-        let Some(Effect::Promote { draft }) = self.queue.starts.step(id, Event::Created).into_iter().next() else { return false };
-        if let Some(draft) = draft {
-            crate::pickers::access::forget_draft(self, &draft);
-            #[cfg(not(target_arch = "wasm32"))]
-            crate::session::agents::clear_opencode_seed(self, &draft);
+        if !Tracked::untracked(&self.queue.starts).belongs_to(crate::servers::runtime::active(self), id) {
+            return false;
         }
+        let Some(Effect::Promote { draft }) = self.queue.starts.step(id, Event::Created).into_iter().next() else { return false };
+        if let Some(draft) = draft { crate::tabs::actions::clear_draft_picks(self, &draft); }
         self.finish_promote_start(id, info, tx);
         true
     }

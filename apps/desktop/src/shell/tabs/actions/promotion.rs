@@ -37,10 +37,14 @@ impl App {
 
 }
 
-pub(crate) fn promote_picks(s: &mut App, draft: &str, id: &str) {
+pub(crate) fn clear_draft_picks(s: &mut App, draft: &str) {
     crate::pickers::access::forget_draft(s, draft);
     #[cfg(not(target_arch = "wasm32"))]
     crate::session::agents::clear_opencode_seed(s, draft);
+}
+
+pub(crate) fn promote_picks(s: &mut App, draft: &str, id: &str) {
+    clear_draft_picks(s, draft);
     s.composer_ext.pickers.promote_draft(draft, id);
     crate::pickers::saved::save(s, draft);
     crate::pickers::saved::save(s, id);

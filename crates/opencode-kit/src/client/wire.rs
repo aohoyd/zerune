@@ -340,7 +340,7 @@ pub enum Write {
     /// from the checkout `from`, on `branch` or its current one, then the session in the
     /// worktree it made. `Incoming::WorktreeCreated` follows the worktree, then
     /// `Incoming::Created`; a failure reports `Incoming::SendFailed` with the prompt's id.
-    StartInNewWorktree { session: String, project: String, from: String, branch: Option<String>, prompt: Prompt },
+    StartInNewWorktree { session: String, project: String, from: String, branch: Option<super::worktrees::Branch>, prompt: Prompt },
 }
 
 /// Ordering lane for a [`Write`] (`worker.rs`):

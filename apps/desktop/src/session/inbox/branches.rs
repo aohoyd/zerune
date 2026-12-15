@@ -1,5 +1,7 @@
 //! Per-directory Git branch lookups for Inbox, Home, and draft pickers (`InboxBranchEntry`).
+use std::borrow::Cow;
 pub(super) mod project_panel;
+mod worktrees;
 pub(crate) mod change_request;
 #[cfg(not(target_arch = "wasm32"))]
 mod forge;
@@ -71,8 +73,8 @@ impl GitHead {
 /// returns `Branch(name)` for `ref: refs/heads/<branch>`, `Detached` for a git detached HEAD,
 /// and `None` for non-git folders.
 #[cfg(not(target_arch = "wasm32"))]
-fn read_local_git_head(dir: &Path) -> GitHead {
-    let Some(head) = find_git_head(dir) else { return GitHead::None };
+fn read_local_git_head<'a>(dirs: impl Iterator<Item = &'a Path>) -> GitHead {
+    let Some(head) = find_git_head(dirs) else { return GitHead::None };
     let Some(content) = read_bounded(&head) else { return GitHead::None };
     let trimmed = content.trim();
     if trimmed.is_empty() {
@@ -88,8 +90,8 @@ fn read_local_git_head(dir: &Path) -> GitHead {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn find_git_head(dir: &Path) -> Option<PathBuf> {
-    for ancestor in dir.ancestors() {
+fn find_git_head<'a>(dirs: impl Iterator<Item = &'a Path>) -> Option<PathBuf> {
+    for ancestor in dirs {
         let dot_git = ancestor.join(".git");
         let Ok(meta) = std::fs::metadata(&dot_git) else {
             continue;
@@ -128,6 +130,7 @@ enum Branch {
     /// Passive local `.git/HEAD` read in flight (never boots a server location or shows a skeleton).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     LocalReading,
+    LocalRefreshing(GitHead),
     Queued { failures: u32, since: Option<f64>, skeleton: bool },
     Loading { failures: u32, since: f64, skeleton: bool },
     Retrying { failures: u32, due: f64, since: f64, skeleton: bool, dir: String },
@@ -257,7 +260,7 @@ impl Branches {
                 .saturating_add(dirs.capacity().saturating_mul(size_of::<Box<str>>() + size_of::<Branch>() + 1));
             for (dir, branch) in dirs {
                 total = total.saturating_add(dir.len()).saturating_add(match branch {
-                    Branch::Ok(GitHead::Branch(b)) => b.capacity(),
+                    Branch::Ok(GitHead::Branch(b)) | Branch::LocalRefreshing(GitHead::Branch(b)) => b.capacity(),
                     Branch::Retrying { dir, .. } => dir.capacity(),
                     _ => 0,
                 });
@@ -303,19 +306,19 @@ impl Branches {
 
     pub fn get(&self, server: &ServerKey, dir: &str) -> Option<&str> {
         match self.entry_ref(server, dir) {
-            Some(Branch::Ok(GitHead::Branch(b))) => Some(b.as_str()),
+            Some(Branch::Ok(GitHead::Branch(b)) | Branch::LocalRefreshing(GitHead::Branch(b))) => Some(b.as_str()),
             _ => None,
         }
     }
 
     /// Whether `dir` on `server` is a Git checkout with a detached HEAD (`opencode#69404`).
     pub fn is_detached(&self, server: &ServerKey, dir: &str) -> bool {
-        matches!(self.entry_ref(server, dir), Some(Branch::Ok(GitHead::Detached)))
+        matches!(self.entry_ref(server, dir), Some(Branch::Ok(GitHead::Detached) | Branch::LocalRefreshing(GitHead::Detached)))
     }
 
     /// Whether `dir`'s branch lookup on `server` has settled (`Ok` or `Failed`), rather than loading.
     pub fn settled(&self, server: &ServerKey, dir: &str) -> bool {
-        matches!(self.entry_ref(server, dir), Some(Branch::Ok(_) | Branch::Failed))
+        matches!(self.entry_ref(server, dir), Some(Branch::Ok(_) | Branch::LocalRefreshing(_) | Branch::Failed))
     }
 
     /// Whether an in-flight lookup for `dir` on `server` has waited past `CHECKOUT_PLACEHOLDER_DELAY`.
@@ -596,10 +599,12 @@ impl Branches {
                 .and_then(|dirs| dirs.get_mut(opencode_servers::home::same_directory_cow(&dir).as_ref()));
             if let Some(slot) = slot {
                 match *slot {
-                    Branch::LocalReading => {
+                    Branch::LocalReading | Branch::LocalRefreshing(_) => {
                         if let Ok(branch) = result {
+                            if !matches!(slot, Branch::LocalRefreshing(old) if *old == branch) {
+                                self.version = self.version.wrapping_add(1);
+                            }
                             replace_branch(&mut self.in_flight_timers, slot, Branch::Ok(branch));
-                            self.version = self.version.wrapping_add(1);
                         }
                     }
                     Branch::Loading { failures, since, skeleton } => {
@@ -671,9 +676,9 @@ impl Branches {
                 let (k, dir) = self.local_observed.remove(i);
                 if server.is_local()
                     && let Some(slot) = self.by_dir.get_mut(&k.0).and_then(|m| m.get_mut(k.1.as_ref()))
-                    && *slot == Branch::Observed
+                    && matches!(slot, Branch::Observed | Branch::LocalRefreshing(_))
                 {
-                    *slot = Branch::LocalReading;
+                    if *slot == Branch::Observed { *slot = Branch::LocalReading; }
                     local_batch.push((server_key.clone(), dir));
                 }
             }
@@ -685,7 +690,7 @@ impl Branches {
                     let results: Vec<BranchResult> = local_batch
                         .into_iter()
                         .map(|(srv, dir)| {
-                            let branch = read_local_git_head(Path::new(&dir));
+                            let branch = read_local_git_head(Path::new(&dir).ancestors());
                             (srv, dir, Ok(branch))
                         })
                         .collect();
@@ -740,7 +745,7 @@ impl Branches {
                             match GitHead::from_vcs(branch, detached) {
                                 // A cold server can answer before the VCS plugin registers. Use the
                                 // same off-thread HEAD read as local Home rows until the SSE update.
-                                GitHead::None if server.is_local() => read_local_git_head(Path::new(&dir_spawn)),
+                                GitHead::None if server.is_local() => read_local_git_head(Path::new(&dir_spawn).ancestors()),
                                 head => head,
                             }
                         }

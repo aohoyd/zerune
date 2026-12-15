@@ -45,6 +45,17 @@ pub(crate) struct Entry {
     pub startup: Option<String>,
 }
 
+pub(super) fn upgrade(db: &rusqlite::Connection) -> Result<()> {
+    if !db.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('worktrees') WHERE name='target')",
+        [],
+        |r| r.get::<_, bool>(0),
+    )? {
+        db.execute_batch("ALTER TABLE worktrees ADD COLUMN target TEXT")?;
+    }
+    Ok(())
+}
+
 impl Store {
     pub(crate) fn worktree(
         &self,
@@ -52,17 +63,19 @@ impl Store {
         repo: &Path,
         source: &Path,
         base: Option<&str>,
+        target: Option<&str>,
     ) -> Result<Option<Entry>> {
         let row = self.0.query_row(
-            "SELECT repo,source,base,key,directory,commit_id,phase,startup FROM worktrees WHERE operation=?",
+            "SELECT repo,source,base,key,directory,commit_id,phase,startup,target FROM worktrees WHERE operation=?",
             [operation], |r| Ok((r.get::<_,String>(0)?, r.get::<_,String>(1)?, r.get::<_,Option<String>>(2)?,
-                r.get(3)?, r.get::<_,String>(4)?, r.get(5)?, r.get::<_,String>(6)?,r.get(7)?))).optional()?;
+                r.get(3)?, r.get::<_,String>(4)?, r.get(5)?, r.get::<_,String>(6)?,r.get(7)?,r.get::<_,Option<String>>(8)?))).optional()?;
         row.map(
-            |(owner, cwd, revision, key, directory, commit, state, startup)| {
+            |(owner, cwd, revision, key, directory, commit, state, startup, selection)| {
                 ensure!(
                     Path::new(&owner) == repo
                         && Path::new(&cwd) == source
-                        && revision.as_deref() == base,
+                        && revision.as_deref() == base
+                        && selection.as_deref() == target,
                     "worktree request ID already belongs to a different request"
                 );
                 Ok(Entry {
@@ -77,17 +90,18 @@ impl Store {
         .transpose()
     }
 
+    /// False if a different operation already reserved this path, including a tombstone.
     pub(crate) fn reserve_worktree(
         &self,
         operation: &str,
         repo: &Path,
         source: &Path,
         base: Option<&str>,
+        target: Option<&str>,
         entry: &Entry,
-    ) -> Result<()> {
-        self.0.execute("INSERT INTO worktrees(operation,repo,source,base,key,directory,commit_id,phase,startup) VALUES(?,?,?,?,?,?,?,?,?)",
-            params![operation, unicode(repo)?, unicode(source)?, base, entry.key, unicode(&entry.directory)?, entry.commit, serde_json::to_string(&entry.phase)?,entry.startup])?;
-        Ok(())
+    ) -> Result<bool> {
+        Ok(self.0.execute("INSERT INTO worktrees(operation,repo,source,base,key,directory,commit_id,phase,startup,target) VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(directory) DO NOTHING",
+            params![operation, unicode(repo)?, unicode(source)?, base, entry.key, unicode(&entry.directory)?, entry.commit, serde_json::to_string(&entry.phase)?,entry.startup,target])? == 1)
     }
 
     pub(crate) fn advance_worktree(

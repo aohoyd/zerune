@@ -56,7 +56,7 @@ pub enum Operation {
     Worktree {
         project: String,
         from: String,
-        branch: Option<String>,
+        branch: Option<opencode_kit::client::worktrees::Branch>,
     },
     Revert,
 }

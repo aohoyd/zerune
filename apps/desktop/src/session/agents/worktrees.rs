@@ -3,7 +3,7 @@
 use super::connection;
 use opencode_kit::client::{
     Server,
-    worktrees::{Inventory, LocalWorktrees},
+    worktrees::{Inventory, LocalBranch, LocalWorktrees},
 };
 use opencode_kit::wire_error::{WireError, WireKind};
 use serde::Deserialize;
@@ -89,7 +89,7 @@ impl Project {
 // Read the project and its setup command from the same server handling the session.
 // The shared project metadata cache is keyed only by project ID across server connections.
 fn find_project(server: &Server, project: &str) -> Result<Option<Project>, WireError> {
-    let reply = server.get("/api/project")?;
+    let reply = opencode_kit::async_task::block_on_fast(server.get("/api/project"))?;
     let rows = reply
         .get("data")
         .unwrap_or(&reply)
@@ -149,10 +149,13 @@ pub(super) fn add_project_setup(server: &Server, command: &mut Value) -> Result<
 pub(super) fn prepare_start(command: &mut Value) -> Result<(), String> {
     let source = command["cwd"].as_str().ok_or("Missing source checkout")?;
     let session = command["session"].as_str().ok_or("Missing session ID")?;
-    let result: Created = request(json!({"op":"createWorktree","cwd":source,
-        "operation":format!("session/{session}"),"base":command["base"],"startup":command["startup"]}))?;
+    let result: Created = request(
+        json!({"op":if command["target"].is_null() {"createWorktree"} else {"createNamedWorktree"},"target":command["target"],"cwd":source,
+        "operation":format!("session/{session}"),"base":command["base"],"startup":command["startup"]}),
+    )?;
     if let Some(fields) = command.as_object_mut() {
         fields.remove("startup");
+        fields.remove("target");
     }
     command["cwd"] = json!(result.directory);
     command["worktree"] = json!(false);
@@ -174,37 +177,59 @@ fn list(root: &str, refresh: bool) -> Result<Listed, WireError> {
     request(json!({"op": if refresh {"refreshWorktrees"} else {"listWorktrees"}, "cwd":root}))
 }
 
+fn create_checkout(
+    server: &Server,
+    operation: &str,
+    project_id: &str,
+    from: &str,
+    branch: Option<&str>,
+    target: Option<&LocalBranch>,
+) -> Result<String, WireError> {
+    let project = project(server, project_id)?;
+    let root = project.root()?;
+    // packages/core/src/worktree.ts checks that the source checkout belongs to the project.
+    let source = Path::new(from).canonicalize().map_err(failure)?;
+    if source != Path::new(root).canonicalize().map_err(failure)? {
+        let entries = list(root, false)?;
+        if !entries
+            .directories
+            .iter()
+            .any(|d| Path::new(d).canonicalize().ok().as_ref() == Some(&source))
+        {
+            return Err(failure(format!(
+                "Checkout does not belong to project {}",
+                project.id
+            )));
+        }
+    }
+    let startup = project.commands.as_ref().and_then(|c| c["start"].as_str());
+    let reply: Created = request(
+        json!({"op":if target.is_some() {"createNamedWorktree"} else {"createWorktree"},"target":target,"cwd":source,"operation":operation,"base":branch,"startup":startup}),
+    )?;
+    Ok(reply.directory)
+}
+
 impl LocalWorktrees for Provider {
     fn create(
         &self,
         server: &Server,
         operation: &str,
-        project_id: &str,
+        project: &str,
         from: &str,
         branch: Option<&str>,
     ) -> Result<String, WireError> {
-        let project = project(server, project_id)?;
-        let root = project.root()?;
-        // packages/core/src/worktree.ts checks that the source checkout belongs to the project.
-        let source = Path::new(from).canonicalize().map_err(failure)?;
-        if source != Path::new(root).canonicalize().map_err(failure)? {
-            let entries = list(root, false)?;
-            if !entries
-                .directories
-                .iter()
-                .any(|d| Path::new(d).canonicalize().ok().as_ref() == Some(&source))
-            {
-                return Err(failure(format!(
-                    "Checkout does not belong to project {}",
-                    project.id
-                )));
-            }
-        }
-        let startup = project.commands.as_ref().and_then(|c| c["start"].as_str());
-        let reply: Created = request(
-            json!({"op":"createWorktree","cwd":source,"operation":operation,"base":branch,"startup":startup}),
-        )?;
-        Ok(reply.directory)
+        create_checkout(server, operation, project, from, branch, None)
+    }
+
+    fn create_named(
+        &self,
+        server: &Server,
+        operation: &str,
+        project: &str,
+        from: &str,
+        target: &LocalBranch,
+    ) -> Result<String, WireError> {
+        create_checkout(server, operation, project, from, None, Some(target))
     }
 
     fn list(&self, root: &str, refresh: bool) -> Result<Inventory, WireError> {

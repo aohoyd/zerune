@@ -322,6 +322,9 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
         request["worktree"] = json!(worktree);
         if worktree && let Some(project) = s.draft_project() {
             request["projectID"] = json!(project.id);
+            if let Some(opencode_kit::client::worktrees::Branch::Local(target)) = crate::new_worktree::start_branch(s) {
+                request["target"] = json!(target);
+            }
         }
         request["base"] = json!(base);
     }

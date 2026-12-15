@@ -7,6 +7,8 @@
 mod reclaim;
 mod typeahead;
 mod view;
+mod naming;
+pub use naming::{WorktreeCheck, name_field, start_branch};
 
 use std::collections::{HashMap, HashSet};
 
@@ -23,6 +25,10 @@ pub use self::view::{picker, trigger};
 pub trait NewWorktreeHost {
     fn new_worktree(&self) -> &NewWorktree;
     fn new_worktree_mut(&mut self) -> &mut NewWorktree;
+
+    fn local_names(&self) -> bool { false }
+    fn prune_worktree_drafts(&mut self) {}
+    fn verify_worktree(&self, _check: WorktreeCheck) {}
 
     /// Active draft tab ID when the window is on a draft route; `None` otherwise.
     fn draft_id(&self) -> Option<&str>;
@@ -55,9 +61,8 @@ pub trait NewWorktreeHost {
 
 #[derive(Default)]
 pub struct NewWorktree {
-    /// Drafts that start in a new worktree, by tab id, with the branch picked to start it from
-    /// (`None`: the checkout's current branch).
-    drafts: HashMap<String, Option<String>>,
+    /// Drafts that start in a new worktree, keyed by tab id.
+    drafts: HashMap<String, naming::Draft>,
     /// Each project's worktree inventory (`/api/worktree`), its own checkout left out.
     listed: HashMap<String, path::Directories>,
     /// Those of them OpenCode made, with a `strategy` (`managedWorkspaceDirectories`).
@@ -71,6 +76,13 @@ pub struct NewWorktree {
 }
 
 impl NewWorktree {
+    pub fn retain_drafts(&mut self, keep: impl Fn(&str) -> bool) {
+        self.drafts.retain(|id, _| keep(id));
+        if self.drafts.capacity() > 4 * self.drafts.len().max(8) {
+            self.drafts.shrink_to(2 * self.drafts.len().max(8));
+        }
+    }
+
     pub fn is_listed(&self, project: &str) -> bool {
         self.listed.contains_key(project)
     }
@@ -123,7 +135,7 @@ impl NewWorktree {
         for (k, v) in &self.drafts {
             total = total
                 .saturating_add(k.capacity())
-                .saturating_add(v.as_ref().map_or(0, String::capacity));
+                .saturating_add(v.base.as_ref().map_or(0, String::capacity));
         }
         for (k, dirs) in &self.listed {
             total = total
@@ -259,19 +271,27 @@ pub fn source_dir(host: &dyn NewWorktreeHost) -> &str {
 /// The branch the open draft's new worktree starts from, once one is picked.
 pub fn draft_base(host: &dyn NewWorktreeHost) -> Option<&str> {
     let id = host.draft_id()?;
-    host.new_worktree().drafts.get(id)?.as_deref()
+    host.new_worktree().drafts.get(id)?.base.as_deref()
 }
 
 pub fn set_draft_base(host: &mut dyn NewWorktreeHost, base: Option<String>) {
     let Some(id) = host.draft_id().map(str::to_owned) else { return };
     if let Some(selected) = host.new_worktree_mut().drafts.get_mut(&id) {
-        *selected = base;
+        selected.select(base);
+        naming::refresh_owners(host);
     }
+    naming::sync(host);
 }
 
 /// New worktree in the location dialog: the session will start in a new worktree of
 /// `project`, from its checkout's current branch.
 pub fn choose_new_worktree(host: &mut dyn NewWorktreeHost, project: &str, directory: String) {
+    if host.local_names() && draft_creates(host) && path::same(host.draft_dir(), &directory)
+        && host.draft_project().is_some_and(|p| p.id == project)
+    {
+        set_draft_base(host, None);
+        return;
+    }
     host.update_draft_dir(directory);
     host.mark_worktree_onboarding_used();
     mark_new_worktree(host);
@@ -346,7 +366,7 @@ pub fn note_existing_worktree(host: &mut dyn NewWorktreeHost, project: &str, dir
 /// Mark the open draft to create a worktree when the first prompt is sent.
 pub fn mark_new_worktree(host: &mut dyn NewWorktreeHost) {
     if let Some(id) = host.draft_id().map(str::to_owned) {
-        host.new_worktree_mut().drafts.insert(id, None);
+        naming::begin(host, id);
     }
 }
 
@@ -365,7 +385,7 @@ pub fn start_write(host: &dyn NewWorktreeHost, session: String, prompt: Prompt) 
             session,
             project: project.id.clone(),
             from: project.directory.clone(),
-            branch: draft_base(host).map(str::to_owned),
+            branch: start_branch(host),
             prompt,
         },
         None => Write::StartAs { session, directory: host.draft_dir().to_owned(), prompt },
@@ -496,8 +516,9 @@ fn close_branch_picker_for(host: &mut dyn NewWorktreeHost, why: Close, tx: &mut 
 
 /// The typeahead's timers.
 pub fn poll_branch_picker(host: &mut dyn NewWorktreeHost, now: f64, tx: &mut Tx) -> bool {
+    let changed = naming::sync(host);
     if !host.new_worktree().picker.typeahead.pending() {
-        return false;
+        return changed;
     }
     let (before, effects, after) = {
         let ta = &mut host.new_worktree_mut().picker.typeahead;
@@ -506,7 +527,7 @@ pub fn poll_branch_picker(host: &mut dyn NewWorktreeHost, now: f64, tx: &mut Tx)
         (before, effects, ta.phase.clone())
     };
     branch_effects(host, effects, tx);
-    before != after
+    changed || before != after
 }
 
 fn branch_effects(host: &dyn NewWorktreeHost, effects: rune::machine::Effects<typeahead::Effect>, tx: &mut Tx) {
@@ -543,7 +564,10 @@ fn choose_branch(host: &mut dyn NewWorktreeHost, branch: String, tx: &mut Tx) {
             host.set_draft_dir(dir);
         }
     } else if let Some(id) = host.draft_id().map(str::to_owned) {
-        host.new_worktree_mut().drafts.insert(id, Some(branch));
+        if !host.new_worktree().drafts.contains_key(&id) {
+            naming::begin(host, id);
+        }
+        set_draft_base(host, Some(branch));
     }
     close_branch_picker(host, tx);
 }

@@ -115,6 +115,8 @@ pub(in crate::shell::view) fn location(s: &App, p: &Pal, show_folder: bool) -> E
             .children(skeleton.then(|| el().key("branch-skeleton").size(48.0, 8.0).radius(4.0).fill(p.layer2).a11y_hidden()))
             .children(onboarding.then(|| el().key("workspace-onboarding-dot").size(6.0, 6.0).radius(3.0).fill(p.accent)))
     });
+    let name = crate::new_worktree::name_field(s, p);
+    let show_folder = show_folder && name.is_none();
     let pickers = row()
         .key("location-pickers")
         .shrink()
@@ -128,7 +130,8 @@ pub(in crate::shell::view) fn location(s: &App, p: &Pal, show_folder: bool) -> E
                 .child(text(label).font(UI).color(p.muted).truncate_fade())
         }))
         .child(button)
-        .children(branch);
+        .children(branch)
+        .children(name);
     row()
         .key("location")
         .w_full()

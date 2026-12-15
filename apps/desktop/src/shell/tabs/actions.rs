@@ -1,5 +1,5 @@
 mod promotion;
-pub(crate) use promotion::{forget_expired, promote_picks};
+pub(crate) use promotion::{clear_draft_picks, forget_expired, promote_picks};
 
 use rune::Tx;
 use rustc_hash::FxHashMap;

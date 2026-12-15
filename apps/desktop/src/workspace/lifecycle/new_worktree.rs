@@ -93,6 +93,26 @@ impl NewWorktreeHost for App {
         nw_mut(self)
     }
 
+    fn local_names(&self) -> bool {
+        self.live_server_ref().is_some_and(|s| s.local_worktrees().is_some())
+            || cfg!(not(target_arch = "wasm32")) && matches!(&*self.source, Source::Fixture)
+    }
+
+    fn verify_worktree(&self, check: WorktreeCheck) {
+        self.verify_worktree_branch(check);
+    }
+
+    fn prune_worktree_drafts(&mut self) {
+        let tabs = rune::Tracked::untracked(&self.tabs);
+        let starts = rune::Tracked::untracked(&self.queue.starts);
+        let closed = &self.gestures.closed;
+        self.kernel.slots.get_mut(&NEW_WORKTREE).retain_drafts(|id| {
+            tabs.iter().any(|t| t.is_draft() && t.id == id)
+                || closed.entries().any(|e| e.tab.is_draft() && e.tab.id == id)
+                || starts.keeps_draft(id)
+        });
+    }
+
     fn draft_id(&self) -> Option<&str> {
         match &*self.route {
             Route::Draft(id) => Some(id.as_str()),
@@ -398,6 +418,7 @@ impl App {
 
     pub(crate) fn worktrees_listed(&mut self, project: String, directories: Vec<String>, managed: Vec<String>) -> bool {
         let pid = project.clone();
+        self.observe_worktree_branches(&project, &directories);
         #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
         (split::eager_module().worktrees_listed)(self, project, directories, managed);
         #[cfg(all(target_arch = "wasm32", rune_wasm_split))]

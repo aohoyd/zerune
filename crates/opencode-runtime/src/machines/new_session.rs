@@ -99,7 +99,7 @@ enum AwaitingAck {
 /// Where a start's session runs.
 pub enum Place {
     Existing(String),
-    New { project: String, from: String, branch: Option<String> },
+    New { project: String, from: String, branch: Option<opencode_kit::client::worktrees::Branch> },
 }
 
 pub enum Event {
@@ -138,7 +138,7 @@ pub enum Why {
 
 pub enum Effect {
     /// `worktree.create`.
-    CreateWorktree { attempt: Attempt, project: String, from: String, branch: Option<String> },
+    CreateWorktree { attempt: Attempt, project: String, from: String, branch: Option<opencode_kit::client::worktrees::Branch> },
     /// `session.create`: the outbox takes the prompt for `directory`.
     Create { directory: String, held: Held },
     /// Ask the server quietly whether `session` exists (`Request::Lookup`).
@@ -215,6 +215,14 @@ pub struct Starts {
 }
 
 impl Starts {
+    pub fn keeps_draft(&self, id: &str) -> bool {
+        self.starts.values().any(|(_, start)| match start {
+            Start::Worktree { draft, .. } | Start::Mcp { draft, .. } | Start::Creating { draft, .. } => draft.as_deref() == Some(id),
+        }) || self.awaiting_ack.iter().any(|(_, _, ack)| {
+            matches!(ack, AwaitingAck::Promoted(r) if r.draft.as_deref() == Some(id))
+        })
+    }
+
     pub fn has(&self, session: &str) -> bool {
         self.starts.contains_key(session)
     }

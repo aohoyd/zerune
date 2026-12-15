@@ -83,6 +83,7 @@ impl Store {
             migration.execute_batch("ALTER TABLE events ADD COLUMN image_receipt TEXT")?;
         }
         migration.execute_batch("CREATE UNIQUE INDEX IF NOT EXISTS image_receipts ON events(session,image_receipt) WHERE image_receipt IS NOT NULL")?;
+        worktrees::upgrade(&migration)?;
         ownership::upgrade_spawns(&migration)?;
         migration.execute_batch("CREATE INDEX IF NOT EXISTS sidebar_session_events ON events(session,seq,json_extract(body,'$.type'),message)
             WHERE json_extract(body,'$.type') IN ('created','titleChanged','archiveChanged','user','done','sessionStarted','error')")?;
