@@ -13739,10 +13739,10 @@ interface CommentsService {
     /** Creates a local review comment and returns its ID. Use the local session reference or the selected hosted snapshot reference. User actions target the active session and omit severity. Agent tool calls target their own session and require severity `info`, `warning` or `critical`. */
     ReviewAdd(sessionId: string, reference: string, body: string, placement: ReviewPlacementInput, severity?: string): string;
     /**
-     * Creates a review comment with the ownership and severity rules of ReviewAdd. Resolves with its ID after storage confirms the saved row. Rejects if storage is unavailable or saving fails. Async: returns a Promise (call with `await` from an async handler, task or signal callback).
+     * Creates a review comment with the ownership and severity rules of ReviewAdd. Agent tools may pass `undefined` as the second argument for their own local session when no hosted snapshot is selected. Resolves with its ID after storage confirms the saved row. Rejects if storage is unavailable or saving fails. Async: returns a Promise (call with `await` from an async handler, task or signal callback).
      * @since 1.16
      */
-    ReviewAddAsync(sessionId: string, reference: string, body: string, placement: ReviewPlacementInput, severity?: string): Promise<string>;
+    ReviewAddAsync(sessionId: string, reference: string | undefined, body: string, placement: ReviewPlacementInput, severity?: string): Promise<string>;
     /** Only the `change-request` provider may call this method. Use `claim` on the active review session to acquire the comment and its publication lock. While holding the claim, advance the publication with `preview`, `submit`, `uncertain` or `posted`. Use `release` when the action finishes or is cancelled. */
     ReviewPublication(id: string, event: string, value?: string, inline?: boolean): Record<string, any> | null;
     /** Requests pin, unpin, edit, remove, send or local resolution in the owning session. */

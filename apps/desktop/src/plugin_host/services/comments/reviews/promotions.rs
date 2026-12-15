@@ -99,7 +99,7 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResul
                 app,
                 format!("{}{offset}", prefix(&reference, &message)),
                 &sid,
-                &reference,
+                super::Target::Reference(&reference),
                 body,
                 author,
                 input,

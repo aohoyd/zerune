@@ -11,7 +11,6 @@ use serde_json::{Value, json};
 
 #[derive(Deserialize)]
 struct Input {
-    review: String,
     body: String,
     severity: review::Severity,
     placement: reviews::InputPlacement,
@@ -96,13 +95,21 @@ fn deliver(app: &mut App, rows: Vec<Value>, visible_origin: Option<&str>, tx: &m
             }
             continue;
         }
-        let store = &app.kernel.slots.get(&LINE_COMMENTS).reviews;
-        let local = row["args"]["review"].as_str().is_some_and(|r| r.starts_with(reviews::local::PREFIX));
-        if !(local && reviews::local::owner(app, sid).is_some())
+        let reference = row["args"].get("review");
+        // A restored agent can finish while its chat is absent from the desktop's
+        // session list. Only the bridge supplies origin metadata, never tool arguments.
+        let origin = if reference.is_none() && app.session(sid).is_none() && row["origin"].is_object() {
+            Some(super::sidebar::created(app, sid, &row["origin"], *app.now_ms))
+        } else {
+            None
+        };
+        let local = reference.is_none_or(|r| r.as_str().is_some_and(|s| s.starts_with(reviews::local::PREFIX)));
+        if origin.is_none() && !(local && reviews::local::owner(app, sid).is_some())
             && !reviews::has_binding(app, sid) && app.active_session_id() != Some(sid)
         {
             continue;
         }
+        let store = &app.kernel.slots.get(&LINE_COMMENTS).reviews;
         let answer = if store.get(id).is_some() {
             json!({"id":id})
         } else {
@@ -111,6 +118,7 @@ fn deliver(app: &mut App, rows: Vec<Value>, visible_origin: Option<&str>, tx: &m
                 .and_then(|input| {
                     let label = app
                         .session(sid)
+                        .or(origin.as_ref())
                         .map(|s| s.agent.as_str())
                         .filter(|s| !s.is_empty())
                         .unwrap_or("Agent");
@@ -122,7 +130,10 @@ fn deliver(app: &mut App, rows: Vec<Value>, visible_origin: Option<&str>, tx: &m
                         app,
                         id.into(),
                         sid,
-                        &input.review,
+                        match reference {
+                            Some(r) => reviews::Target::Reference(r.as_str().ok_or("Expected a review reference string")?),
+                            None => origin.as_ref().map_or(reviews::Target::Local, reviews::Target::Journal),
+                        },
                         input.body,
                         author,
                         input.placement,

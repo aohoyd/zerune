@@ -173,11 +173,18 @@ pub(crate) enum InputPlacement {
     },
 }
 
+pub(crate) enum Target<'a> {
+    Reference(&'a str),
+    Local,
+    #[cfg(not(target_arch = "wasm32"))]
+    Journal(&'a opencode_kit::model::SessionInfo),
+}
+
 pub(crate) fn make_comment(
     app: &App,
     id: String,
     sid: &str,
-    reference: &str,
+    target: Target<'_>,
     body: String,
     author: review::Author,
     placement: InputPlacement,
@@ -185,8 +192,16 @@ pub(crate) fn make_comment(
     if body.trim().is_empty() {
         return Err("Review comment body is empty");
     }
+    // Like packages/desktop/apps/desktop/src/plugin_host/services/comments.rs, keep
+    // comments session-scoped. A tool's origin stays fixed even when the user changes tabs.
+    let Target::Reference(reference) = target else {
+        if !binding::unbound(&key(app, sid)) {
+            return Err("Cannot confirm a local review. Hosted snapshots require the supplied review reference.");
+        }
+        return local::make(app, id, sid, target, body, author, placement);
+    };
     if reference.starts_with(local::PREFIX) {
-        return local::make(app, id, sid, reference, body, author, placement);
+        return local::make(app, id, sid, target, body, author, placement);
     }
     let ctx = binding::get(&key(app, sid))
         .filter(|c| c.reference() == reference)
@@ -227,9 +242,8 @@ pub(crate) fn confirm_saved(app: &mut App, id: &str, done: opencode_storage::Don
     crate::storage::with_storage(move |storage| storage.state().confirm_present(NAMESPACE, &key, done));
 }
 
-fn read_comment(ctx: &HostCtx<'_>, args: DirectArgs<'_>) -> JsResult<review::Comment> {
+fn read_comment(ctx: &HostCtx<'_>, args: DirectArgs<'_>, reference: Option<String>) -> JsResult<review::Comment> {
     let sid = arg_str(ctx, args, 0)?;
-    let reference = arg_str(ctx, args, 1)?;
     let body = arg_str(ctx, args, 2)?;
     let input = arg_decode(ctx, args, 3, "ReviewPlacementInput")?;
     let level = arg_opt_str(ctx, args, 4)?;
@@ -255,7 +269,7 @@ fn read_comment(ctx: &HostCtx<'_>, args: DirectArgs<'_>) -> JsResult<review::Com
                     .to_owned();
                 review::Author::Agent { severity, label }
             }
-            None if app.active_session_id() == Some(&sid) && level.is_none() => {
+            None if reference.is_some() && app.active_session_id() == Some(&sid) && level.is_none() => {
                 review::Author::User
             }
             _ => return Err(invalid("Review belongs to another session")),
@@ -266,7 +280,8 @@ fn read_comment(ctx: &HostCtx<'_>, args: DirectArgs<'_>) -> JsResult<review::Com
         bytes[8] = (bytes[8] & 0x3f) | 0x80;
         let hex = format!("{:032x}", u128::from_be_bytes(bytes));
         let id = format!("{}-{}-{}-{}-{}", &hex[..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..]);
-        make_comment(app, id, &sid, &reference, body, author, input).map_err(invalid)
+        let target = reference.as_deref().map_or(Target::Local, Target::Reference);
+        make_comment(app, id, &sid, target, body, author, input).map_err(invalid)
     })
 }
 
@@ -335,7 +350,7 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     });
     let plugin = vmx.half.id.clone();
     method(ctx, obj, "ReviewAdd", move |ctx, args| {
-        let c = read_comment(ctx, args)?;
+        let c = read_comment(ctx, args, Some(arg_str(ctx, args, 1)?))?;
         let id = ctx.new_str(&c.id);
         cx::ask(&plugin, Request::ReviewChange(Box::new(Change::Insert(c))));
         Ok(id)
@@ -348,7 +363,8 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
             }
             Ok(())
         })?;
-        let c = read_comment(ctx, args)?;
+        let reference = if args.get(1).is_undefined() { None } else { Some(arg_str(ctx, args, 1)?) };
+        let c = read_comment(ctx, args, reference)?;
         cx::ask(&plugin, Request::ReviewChange(Box::new(Change::InsertAndConfirm(c, done))));
         Ok(())
     })?;

@@ -3,11 +3,11 @@ module.exports.register = (ctx) => {
     ctx.AddMcpTool({
         name: "add_review_comment",
         description:
-            "Record one finding for the review reference supplied with an explicit review request. A local session accepts general, file and line findings anywhere in the repository. A hosted snapshot accepts general or in-hunk inline findings.",
+            "Record one review finding. For local branch or working tree reviews, omit review to use the originating session. No attachment or open panel is needed. Local findings can target any repository file or line. Hosted snapshots require the supplied review reference and accept general or in-hunk inline findings.",
         inputSchema: {
             type: "object",
             properties: {
-                review: { type: "string", description: "Exact review reference supplied with this turn." },
+                review: { type: "string", description: "Omit for local reviews. Required for hosted snapshots." },
                 severity: { type: "string", enum: ["info", "warning", "critical"] },
                 body: { type: "string", minLength: 1 },
                 placement: {
@@ -20,14 +20,14 @@ module.exports.register = (ctx) => {
                         },
                         side: { type: "string", enum: ["old", "new"] },
                         startLine: { type: "integer", minimum: 1 },
-                        excerpt: { type: "string", description: "Exact source lines for a local finding outside the displayed patch." },
+                        excerpt: { type: "string", description: "Include the exact source lines only for local inline findings, especially when the panel is closed." },
                         endLine: { type: "integer", minimum: 1, description: "Inclusive; defaults to startLine." },
                     },
                     required: ["kind"],
                     additionalProperties: false,
                 },
             },
-            required: ["review", "severity", "body", "placement"],
+            required: ["severity", "body", "placement"],
             additionalProperties: false,
         },
         call: async (args, context) => ({

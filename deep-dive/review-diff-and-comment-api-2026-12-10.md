@@ -21,11 +21,10 @@ The public MCP mode for working changes is `uncommitted`; the plugin translates 
 
 ## One call to add_review_comment
 
-**Review in chat** puts the review reference in the draft. The agent copies it into the tool call. For example, a local review can accept a finding on an unchanged caller:
+For a local branch or working tree, omit `review`. Rune uses the session that invoked the tool, even with the Review panel closed. For inline findings, include the exact source lines in `excerpt` so Rune can match the finding when the diff loads. This example comments on an unchanged caller.
 
 ```json
 {
-  "review": "<exact reference from the review request>",
   "severity": "warning",
   "body": "The caller discards the save error.",
   "placement": {
@@ -37,6 +36,8 @@ The public MCP mode for working changes is `uncommitted`; the plugin translates 
   }
 }
 ```
+
+For a hosted review, pass the selected snapshot's exact `review` reference. Rune rejects stale or mismatched snapshot references. For a local review, you can pass the attached comparison's `owner` as `review`. Rune checks the server, session and repository, so changing the comparison base leaves the local reference valid.
 
 The plugin calls `Comments.ReviewAddAsync` using the invocation's session ID. The host checks ownership and validates the placement. Local reviews accept general, whole-file, or line-range findings anywhere in the repository. Hosted reviews validate a pinned snapshot and accept general findings or an inline range inside a single hunk. The result is a persisted comment ID, returned as `{id}`. Local agent engines deliver the request through the sidecar to the same host validation. Posting a hosted comment to the forge is a separate user action. [MCP tool](../plugins/review/ext_findings.js) · [Host validation](../apps/desktop/src/plugin_host/services/comments/reviews.rs) · [Sidecar delivery](../apps/desktop/src/session/agents/review_findings.rs)
 

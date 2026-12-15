@@ -164,11 +164,10 @@
   },
   {
     "name": "add_review_comment",
-    "description": "Record one finding for the review reference supplied with an explicit review request. A local session accepts general, file and line findings anywhere in the repository. A hosted snapshot accepts general or in-hunk inline findings.",
+    "description": "Record one review finding. For local branch or working tree reviews, omit review to use the originating session. No attachment or open panel is needed. Local findings can target any repository file or line. Hosted snapshots require the supplied review reference and accept general or in-hunk inline findings.",
     "inputSchema": {
       "type": "object",
       "required": [
-        "review",
         "severity",
         "body",
         "placement"
@@ -224,7 +223,7 @@
             },
             "excerpt": {
               "type": "string",
-              "description": "Exact source lines for local inline findings outside the displayed patch."
+              "description": "Include the exact source lines only for local inline findings, especially when the panel is closed."
             }
           }
         }

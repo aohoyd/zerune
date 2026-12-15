@@ -56,6 +56,10 @@ pub(super) fn exists(key: &str) -> bool {
     matches!(value(key), Lookup::Ready(Some(_)))
 }
 
+pub(super) fn unbound(key: &str) -> bool {
+    matches!(value(key), Lookup::Ready(None))
+}
+
 pub(super) fn pending(key: &str) -> bool {
     matches!(value(key), Lookup::Pending)
 }

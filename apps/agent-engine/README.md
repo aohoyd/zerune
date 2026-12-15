@@ -18,7 +18,9 @@ Attach a file, an image, a selection, or a file-review comment to a local chat. 
 
 To refer to another chat, type `@` in the composer and select the session from the expanded results. When a local agent chat is on either end of the reference, Rune includes an excerpt of the selected conversation in the outgoing prompt. A queued prompt keeps the excerpt captured when you submitted it.
 
-Agents can use `add_review_comment` to record a finding on a line, on a whole file, or under **General comments**. Local findings can cover unchanged files and lines outside the diff. Each finding includes a severity and appears in the owning session’s Review panel. When reviewing a hosted PR or MR snapshot, you can choose which findings to publish to the request.
+Agents can use `add_review_comment` to record a finding on a line, on a whole file, or under **General comments**. For a local branch or working tree, omit `review` to use the originating session. No attachment or open Review panel is needed. For local inline findings, include the exact source lines in `placement.excerpt` so Rune can locate the finding when the diff loads. Omit `excerpt` for file and general findings. Local findings can cover unchanged files and lines outside the diff.
+
+When a hosted PR or MR snapshot is selected, pass its exact `review` reference. An explicit local reference still targets the matching local session. Rune checks supplied references and returns an ID after saving each finding. Publishing to the hosted request is a separate action.
 
 Agents can use `open_diff` with a repository-relative path, an old or new side, and a one-based line range. Pass the review attachment’s `comparison` reference to verify its location. The result reports `exact`, `stale`, or `unavailable`.
 

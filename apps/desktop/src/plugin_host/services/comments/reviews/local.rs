@@ -22,6 +22,10 @@ pub(crate) fn owner(app: &App, sid: &str) -> Option<review::LocalOwner> {
     {
         return None;
     }
+    owner_for(app, info)
+}
+
+fn owner_for(app: &App, info: &opencode_kit::model::SessionInfo) -> Option<review::LocalOwner> {
     let repository = if info.project.is_empty() || info.project.as_str() == "global" {
         info.directory.as_str()
     } else {
@@ -32,7 +36,7 @@ pub(crate) fn owner(app: &App, sid: &str) -> Option<review::LocalOwner> {
     }
     Some(review::LocalOwner {
         server: server(app),
-        session: sid.into(),
+        session: info.id.as_str().into(),
         repository: repository.into(),
     })
 }
@@ -110,14 +114,22 @@ pub(super) fn make(
     app: &App,
     id: String,
     sid: &str,
-    token: &str,
+    target: super::Target<'_>,
     body: String,
     author: review::Author,
     input: InputPlacement,
 ) -> Result<review::Comment, &'static str> {
-    let local = owner(app, sid)
-        .filter(|o| reference(o) == token)
-        .ok_or("Review belongs to another session or repository")?;
+    let local = match target {
+        super::Target::Reference(token) => owner(app, sid).filter(|o| reference(o) == token),
+        super::Target::Local => owner(app, sid),
+        #[cfg(not(target_arch = "wasm32"))]
+        super::Target::Journal(info) => {
+            if info.id != sid || !crate::servers::runtime::active(app).is_sidecar() {
+                return Err("Invalid review session");
+            }
+            owner_for(app, info)
+        }
+    }.ok_or("Review belongs to another session or repository")?;
     if body.len() > 64 * 1024 {
         return Err("Review comment exceeds 64 KiB");
     }
