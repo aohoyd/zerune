@@ -523,7 +523,6 @@ pub enum OpenOrigin {
     /// Anywhere else: Open file, quick open, a link, the agent's `open_file`.
     Elsewhere,
 }
-
 /// Opens `path` picked in the Files sidebar (its tree or its filter's results).
 pub fn open_workspace_file_or_page(host: &mut dyn FilesHost, path: &str, preview: bool, tx: &mut Tx) {
     if let Some(sid) = host.active_session_id().map(str::to_owned) { open_workspace_file_or_page_in(host, &sid, path, preview, tx); }
@@ -531,13 +530,15 @@ pub fn open_workspace_file_or_page(host: &mut dyn FilesHost, path: &str, preview
 
 /// Opens `path` picked in `sid`'s workspace tree inline in the Files viewer.
 pub fn open_workspace_file_or_page_in(host: &mut dyn FilesHost, sid: &str, path: &str, preview: bool, tx: &mut Tx) {
-    open_workspace_file_from(host, sid, path, preview, None, true, OpenOrigin::Sidebar, tx);
+    open_filtered_file(host, sid, path, preview, None, tx);
 }
 
+pub fn open_filtered_file(host: &mut dyn FilesHost, sid: &str, path: &str, preview: bool, lines: Option<(u32, u32)>, tx: &mut Tx) {
+    open_workspace_file_from(host, sid, path, preview, lines, true, OpenOrigin::Sidebar, tx);
+}
 pub fn open_workspace_file(host: &mut dyn FilesHost, path: &str, preview: bool, line: Option<u32>, tx: &mut Tx) {
     open_workspace_file_at(host, path, preview, line.map(|n| (n, n)), tx);
 }
-
 /// Opens `path` with lines `start..=end` selected and scrolled into view.
 pub fn open_workspace_file_at(host: &mut dyn FilesHost, path: &str, preview: bool, lines: Option<(u32, u32)>, tx: &mut Tx) {
     let Some(sid) = host.active_session_id().map(str::to_owned) else { return };
@@ -688,7 +689,6 @@ fn open_workspace_file_in_viewer(
     // `on_side_tab_closing`, so drop displaced file buffers and server watches immediately.
     prune_closed_tabs(host, sid, Some(path));
 }
-
 /// Drops cached documents, decoded images, videos, derived HTML/table projections, and server
 /// watches for `tab_opened` files in `sid` that are no longer present in its open side-panel strip
 /// (for example when single-clicking through files replaces the transient preview tab). Never
@@ -697,7 +697,6 @@ fn open_workspace_file_in_viewer(
 fn open_file_tab_paths(host: &dyn FilesHost, sid: &str) -> Vec<String> {
     host.session_open_file_tabs(sid).0.iter().filter_map(|id| crate::data::file_tab_path(id)).collect()
 }
-
 pub(crate) fn prune_closed_tabs(host: &mut dyn FilesHost, sid: &str, keep_path: Option<&str>) {
     if !host.is_live() || host.session_directory(sid).is_none()
         || host.files().sessions.get(sid).is_none_or(|ws| ws.tab_opened.is_empty())
@@ -770,16 +769,15 @@ pub fn submit_files_filter(host: &mut dyn FilesHost, tx: &mut Tx) {
     };
     if let Some(path) = pick {
         host.files_mut().filter.focused = false;
-        open_workspace_file_or_page(host, &path, false, tx);
+        let lines = code_paths::path_line_suffix(host.files().filter.text.trim()).1;
+        open_filtered_file(host, &sid, &path, false, lines, tx);
     }
 }
-
 pub fn request_sidebar_file_search(host: &mut dyn FilesHost) {
     let Some(sid) = host.active_session_id().map(str::to_owned) else { return };
     let q = host.files().filter.text.clone();
     request_file_search(host, &sid, &q);
 }
-
 /// Asks the server for `session_id`'s files that match `query`, once per query.
 pub fn request_file_search(host: &mut dyn FilesHost, session_id: &str, query: &str) {
     crate::data::request_file_search(host, session_id, query, false);

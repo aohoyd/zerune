@@ -73,7 +73,7 @@ impl CodeDocState {
     }
 
     /// Approximate heap bytes held by this document (path, source text, line index, line IDs,
-    /// cached highlight chunks, Find slab, active Find matches, and sparse laid-out row heights).
+    /// cached highlight chunks, Find slab, and active Find matches).
     pub fn resident_bytes(&self) -> usize {
         let line_id_bytes = self.line_ids.heap_bytes();
         let match_bytes = self
@@ -87,7 +87,6 @@ impl CodeDocState {
             .saturating_add(self.highlight_bytes())
             .saturating_add(self.find_slab_bytes())
             .saturating_add(match_bytes)
-            .saturating_add(self.heights.estimated_bytes())
     }
 
     /// Drops all cached 128-line syntax highlight chunks and shrinks the map to `0` buckets,
@@ -184,7 +183,6 @@ impl CodeDocState {
         self.replaced_bands = 0..0;
         let old_slab = std::mem::replace(&mut self.slab, Slab::Absent);
         let old_matches = std::mem::take(&mut self.matches);
-        self.heights.clear();
         self.content = Content::Loading;
         if large {
             crate::prepared::drop_off_ui((old_source, old_ids, old_slab, old_matches, chunks));

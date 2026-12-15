@@ -354,22 +354,16 @@ impl App {
         // and may be large or deleted). Whole-file comments omit `?start=&end=` and skip missing
         // local files.
         let directory = self.composer_directory();
-        #[cfg(not(target_arch = "wasm32"))]
-        let local = matches!(&*self.source, Source::Live { server, .. } if server.is_local());
-        let commented = quotes.iter().filter_map(|c| c.file()).filter_map(|f| {
-            if f.touches_deletions() {
-                return None;
+        let commented = quotes.iter().filter_map(|c| c.file()).map(|f| {
+            // packages/desktop/apps/desktop/src/session/inbox/send.rs uses a file URI.
+            // A linked Review comment spanning both sides has no single file range.
+            if f.origin == Some(opencode_kit::model::CommentOrigin::Review) && f.id.is_some()
+                && f.lines.is_none() && let Some(preview) = &f.preview
+            {
+                return opencode_kit::prompt::FileInput::inline(&f.path, "text/plain", preview.as_bytes().into());
             }
-            match f.lines {
-                Some((a, b)) => Some(crate::mentions::context_input(&directory, &f.path, a, b)),
-                None => {
-                    #[cfg(not(target_arch = "wasm32"))]
-                    if local && !std::path::Path::new(&opencode_kit::path::absolute(&directory, &f.path)).is_file() {
-                        return None;
-                    }
-                    Some(crate::mentions::whole_file_input(&directory, &f.path))
-                }
-            }
+            let (a, b) = f.lines.unwrap_or((0, 0));
+            crate::mentions::context_input(&directory, &f.path, a, b)
         });
         let saved_context = if command.is_none() { self.composer_ext.attach.context.clone() } else { Vec::new() };
         let context: Vec<_> = if command.is_none() { commented.chain(crate::add_selection::take(self)).collect() } else { Vec::new() };

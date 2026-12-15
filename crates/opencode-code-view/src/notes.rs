@@ -10,6 +10,7 @@
 
 use rune::{El, Icon, Tx, col, el, icon, row};
 use rune_kit::diff::Side;
+use rune_kit::line_selection::{LinePoint, LineSelection, Lines};
 use opencode_ui::palette::Pal;
 use opencode_ui::virtual_key::{format_u64, with_u64_key};
 
@@ -32,15 +33,25 @@ impl LineRange {
         (self.start.min(self.end), self.start.max(self.end))
     }
 
+    pub fn crosses_sides(self) -> bool {
+        self.end_side.is_some() && self.end_side != self.side
+    }
+
     /// The side a comment on these lines shows under (`getSide`: `endSide ?? side ??
     /// "additions"`).
     pub fn anchor_side(self) -> Side {
         self.end_side.or(self.side).unwrap_or(Side::New)
     }
 
-    /// The line a comment on these lines shows under (`Math.max(start, end)`).
+    /// The last line on one side, or the actual endpoint when crossing sides.
     pub fn anchor_line(self) -> u32 {
-        self.start.max(self.end)
+        // The max in packages/desktop/crates/opencode-code-view/src/notes.rs
+        // can name a line that doesn't exist on the ending side.
+        if self.crosses_sides() {
+            self.end
+        } else {
+            self.start.max(self.end)
+        }
     }
 
     /// `sameSelectedRange`.
@@ -63,25 +74,30 @@ impl LineRange {
             (None, None) => true,
             (Some(f), None) | (None, Some(f)) => f == side,
             (Some(f), Some(l)) if f == l => f == side,
-            (Some(f), Some(l)) => {
-                if line == start {
-                    f == side
-                } else if line == end {
-                    l == side
-                } else {
-                    true
-                }
-            }
+            (Some(f), Some(l)) => (line == self.start && side == f)
+                || (line == self.end && side == l)
+                || (start < line && line < end),
         }
     }
 
     /// `formatSelectedLineLabel`: "line 3" or "lines 3-5".
     pub fn label(self) -> String {
+        if self.crosses_sides() {
+            let sign = |side| if side == Some(Side::Old) { "-" } else { "+" };
+            return format!("{}{} → {}{}", sign(self.side), self.start, sign(self.end_side), self.end);
+        }
         match self.ordered() {
             (a, b) if a == b => opencode_i18n::t!("ui.sessionReview.selection.line", line = a),
             (a, b) => opencode_i18n::t!("ui.sessionReview.selection.lines", start = a, end = b),
         }
     }
+}
+
+/// A new plus press owns its line immediately. Keep the previous range only
+/// for Escape. Waiting for movement would let a click inside the old range
+/// reuse it (packages/desktop/features/annotations/src/line_comments/host.rs).
+pub(crate) fn begin_plus<P: LinePoint>(at: P, before: Option<Lines<P>>) -> LineSelection<P> {
+    LineSelection::Dragging { selected: Lines::line(at), before }
 }
 
 /// What a gesture on the view's lines told the host (Pierre's `onLineSelected` and
@@ -114,8 +130,13 @@ pub trait LineNotes<S> {
     }
     /// The view's selection changed under a gesture, or the gesture ended.
     fn handoff(&self, s: &mut S, path: &str, h: Handoff, tx: &mut Tx);
-    /// The gutter's `+` on line `line` (`draft.opened`).
+    /// Activate a line's comment action, including Return or C on a focused file row.
     fn plus(&self, s: &mut S, path: &str, side: Option<Side>, line: u32, tx: &mut Tx);
+    /// A gutter `+` click or drag committed this range. Called once on release, without
+    /// a separate [`Self::handoff`]. The default activates the line where the press began.
+    fn plus_range(&self, s: &mut S, path: &str, range: LineRange, tx: &mut Tx) {
+        self.plus(s, path, range.side, range.start, tx);
+    }
     /// Whether the `+` stays hidden under a pointer that hasn't moved since a box opened or
     /// closed: Pierre redraws the lines then, and they lose `[data-hovered]` until the next move.
     fn plus_quiet(&self, s: &S) -> bool;
@@ -271,6 +292,14 @@ static PLUS: Icon = Icon {
     body: r#"<path d="M6 2V10M2 6H10" stroke="currentColor" stroke-width="1.5"/>"#,
 };
 
+/// Keep the glyph visible when the drag target takes hover from Rune Kit's
+/// underlying plus (rune-kit-core/src/diff/view/rows.rs, View::plus).
+pub(crate) fn diff_plus_handle(accent: rune::Color) -> El {
+    let glyph = el().size(16.0, 16.0).center().fill(accent).radius(4.0)
+        .group_opacity(0.0, 1.0).child(icon(&PLUS, 12.0).color(rune::Color::WHITE));
+    el().size(16.0, 16.0).cursor(rune::Cursor::Pointer).hover_group().child(glyph)
+}
+
 #[inline]
 fn plus_button_shell(p: &Pal, cell_w: f32, label: &str) -> El {
     #[cfg(target_arch = "wasm32")]
@@ -309,6 +338,18 @@ pub fn plus_button<S: 'static>(p: &Pal, cell_w: f32, label: &str, on: impl Fn(&m
     plus_button_shell(p, cell_w, label).on_press(move |s: &mut S, tx: &mut Tx| {
         tx.instant();
         on(s, tx);
+    })
+}
+
+/// Keep the button's accessibility action from packages/desktop/crates/opencode-code-view/src/file/view.rs.
+/// Pointer activation is handled by the drag's release, including a stationary click.
+pub(crate) fn draggable_plus<S: 'static>(
+    p: &Pal, cell_w: f32, notes: std::rc::Rc<dyn LineNotes<S>>, path: std::rc::Rc<str>, side: Option<Side>, line: u32,
+) -> El {
+    plus_button(p, cell_w, opencode_i18n::t!("ui.lineComment.submit"), move |s: &mut S, tx| {
+        if tx.press_point().is_none() {
+            notes.plus(s, &path, side, line, tx);
+        }
     })
 }
 

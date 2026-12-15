@@ -168,6 +168,7 @@ pub fn filtered_files_view_with_pick<H: FilesHost + 'static>(
     let Some(PreparedFiltered { filtered, version, matched_path }) = prepare_filtered(s, session_id, query) else {
         return filtered_empty(p);
     };
+    let lines = crate::code_paths::path_line_suffix(query.trim()).1;
     let (count, keys_vec, act_owned, pal) = (filtered.len(), Rc::clone(&filtered), active_path.map(str::to_owned), *p);
     let sid_owned: Rc<str> = Rc::from(session_id);
     let list = filtered_list_shell()
@@ -190,8 +191,8 @@ pub fn filtered_files_view_with_pick<H: FilesHost + 'static>(
                         Some(attach) => attach(r, id.to_string()),
                         None => {
                             let (sid, sid_dbl, dbl) = (Rc::clone(&sid_owned), Rc::clone(&sid_owned), Rc::clone(&id));
-                            r.on_press(move |s: &mut H, tx: &mut Tx| ops::open_workspace_file_or_page_in(s, &sid, &id, true, tx))
-                                .on_double_press(move |s: &mut H, tx: &mut Tx| ops::open_workspace_file_or_page_in(s, &sid_dbl, &dbl, false, tx))
+                            r.on_press(move |s: &mut H, tx: &mut Tx| ops::open_filtered_file(s, &sid, &id, true, lines, tx))
+                                .on_double_press(move |s: &mut H, tx: &mut Tx| ops::open_filtered_file(s, &sid_dbl, &dbl, false, lines, tx))
                         }
                     },
                     attach_open_in_context::<H>,

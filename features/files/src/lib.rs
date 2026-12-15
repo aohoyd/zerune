@@ -389,18 +389,14 @@ impl SessionFiles {
             return (std::rc::Rc::clone(&hit.list), hit.keys_version);
         }
         let mut pool: Vec<String> = self.search.found().to_vec();
-        let (clean, _) = data::parse_path_and_line(q);
+        let (path, lines) = code_paths::path_line_suffix(q);
+        let (clean, _) = data::parse_path_and_line(path);
         let local = self.local_files(clean.trim(), 100);
-        let list: std::rc::Rc<[String]> = if pool.is_empty() {
-            std::rc::Rc::from(local)
-        } else {
-            for f in local {
-                if !pool.contains(&f) { pool.push(f); }
-            }
-            std::rc::Rc::from(data::rank_file_query(&pool, q))
-        };
+        let matches = code_paths::filtered(&mut pool, local, path, lines.is_some());
+        let list: std::rc::Rc<[String]> = matches.into();
         let mut kh = DefaultHasher::new();
         list.hash(&mut kh);
+        lines.hash(&mut kh);
         let keys_version = kh.finish();
         *self.filtered_cache.borrow_mut() = Some(FilteredCacheEntry {
             query: q.to_owned(),

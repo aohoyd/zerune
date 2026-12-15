@@ -15,11 +15,8 @@ mod content;
 mod find;
 
 pub use crate::prepared::Prepared;
-use crate::prepared::{BAND_LINES, LineIds, Prior, fresh_line_ids};
-use crate::{
-    CHUNK_LINES, ChunkMap, HighlightChunk, KeyMatch, LINE_H, LineHeights, SourceLines,
-    lang_for_path,
-};
+use crate::prepared::{BAND_LINES, Prior, band_keys, fresh_line_ids};
+use crate::{CHUNK_LINES, ChunkMap, HighlightChunk, KeyMatch, LINE_H, SourceLines, lang_for_path};
 
 pub use content::{Content, ContentEffect, ContentEvent, FileLineSelection};
 pub use find::{DocFind, DocFindEvent};
@@ -78,8 +75,6 @@ pub struct CodeDocState {
     #[cfg(target_arch = "wasm32")]
     pub(super) deferred_refind: bool,
     pub(crate) scroll: crate::ScrollMetrics,
-    /// The rows' laid-out heights, for a drag down the numbers.
-    pub(crate) heights: LineHeights,
     pub rev: u64,
     pub keys_rev: u64,
     /// The line (1-based) the keyboard's line cursor is on: the view's one Tab stop, which Up
@@ -148,7 +143,6 @@ impl CodeDocState {
             #[cfg(target_arch = "wasm32")]
             deferred_refind: false,
             scroll: Default::default(),
-            heights: LineHeights::default(),
             rev: 1,
             keys_rev: 1,
             cursor: 1,
@@ -183,7 +177,6 @@ impl CodeDocState {
         self.digits = digits_for(count);
         self.hovered_line = None;
         self.reset_syntax_state(16);
-        self.heights.clear();
         self.slab = Slab::Absent;
         self.prepare_slab();
         self.recompute_matches();
@@ -520,7 +513,6 @@ impl CodeDocState {
     pub fn set_wrap(&mut self, wrap: bool) {
         if self.wrap != wrap {
             self.wrap = wrap;
-            self.heights.clear();
             self.rev += 1;
         }
     }
@@ -581,29 +573,27 @@ impl CodeDocState {
     /// A press on line `line`'s number (rune-kit's shared gesture, as Pierre's line numbers).
     pub(crate) fn press_line(&mut self, line: u32, shift: bool) { self.step_lines(LineEvent::Press { at: line, column: Column::Numbers, shift }); }
 
-    /// The held pointer is `dy` points below the top of line `start_line`'s row (the drag's own
-    /// coordinates): the line under it, by the rows' laid-out heights (a wrapped line, or one
-    /// with comments under it, is taller than a line).
-    pub(crate) fn drag_to_offset(&mut self, start_line: u32, mut dy: f32) {
-        if self.source.is_empty() {
-            return;
+    pub(super) fn press_plus(&mut self, n: u32) {
+        let before = self.lines.selected();
+        self.lines = crate::notes::begin_plus(n, before);
+        if self.lines.selected() != before {
+            self.rev += 1;
         }
-        let last = self.lines();
-        let mut at = start_line.clamp(1, last);
-        let height = |n: u32| self.heights.get(n).unwrap_or(LINE_H);
-        while dy < 0.0 && at > 1 {
-            at -= 1;
-            dy += height(at);
+    }
+
+    pub(super) fn plus_origin(&self) -> Option<u32> {
+        match self.lines {
+            LineSelection::Dragging { selected, .. } => Some(selected.start),
+            _ => None,
         }
-        while at < last {
-            let h = height(at);
-            if dy < h {
-                break;
-            }
-            dy -= h;
-            at += 1;
+    }
+
+    pub fn dragging_plus(&self) -> bool { self.plus_origin().is_some() }
+
+    pub(super) fn move_line(&mut self, at: u32) {
+        if self.line(at).is_some() {
+            self.step_lines(LineEvent::Move { at });
         }
-        self.step_lines(LineEvent::Move { at });
     }
 
     /// A press or drag on the line numbers is in progress (rune-kit's line-selection gesture).

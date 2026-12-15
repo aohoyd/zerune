@@ -88,6 +88,13 @@ use shadow::{outside_paths_in, shadowed_by_outside};
 pub use syntax::{path_line_suffix, reads_as_path};
 use syntax::{file_link, is_absolute_link, strip_parent_prefix};
 
+/// The picker must see every candidate considered by the inline code resolver.
+pub(crate) const LINK_SEARCH_LIMIT: usize = 200;
+
+pub(crate) fn matches_link(file: &str, path: &str) -> bool {
+    file.strip_suffix(path).is_some_and(|base| base.is_empty() || base.ends_with('/'))
+}
+
 /// The single-backtick code spans of Markdown `src` outside fenced blocks that read as paths.
 fn candidates(src: &str) -> Vec<String> {
     const INDEX_THRESHOLD: usize = 16;
@@ -371,7 +378,9 @@ pub(crate) fn apply_code_link_resolved(
         return;
     }
     match target {
-        Some(ResolvedCodeLink::Picker(query)) => open_file_picker(host, &query, tx),
+        // packages/desktop/features/files/src/code_paths.rs opens a picker for ambiguous
+        // paths but loses the location. Keep it editable until the user picks a file.
+        Some(ResolvedCodeLink::Picker(query)) => open_file_picker(host, &format_code_tip(&query, lines), tx),
         Some(ResolvedCodeLink::Directory(dir_path)) => open_directory_link(host, sid, &dir_path, tx),
         Some(ResolvedCodeLink::File(file)) => {
             let href = match lines {
@@ -416,4 +425,19 @@ pub fn open_file_picker(host: &mut dyn FilesHost, query: &str, tx: &mut Tx) {
     host.open_side_tab(&sid, super::data::OPEN_TAB_KEY, true, true, false, tx);
     host.set_file_filter(query, true);
     crate::ops::request_file_search(host, &sid, query);
+}
+
+pub(super) fn filtered(pool: &mut Vec<String>, local: Vec<String>, path: &str, has_lines: bool) -> Vec<String> {
+    let mut matches = if pool.is_empty() {
+        local
+    } else {
+        for f in local {
+            if !pool.contains(&f) { pool.push(f); }
+        }
+        super::data::rank_file_query(pool, path)
+    };
+    if has_lines && matches.iter().any(|p| matches_link(p, path)) {
+        matches.retain(|p| matches_link(p, path));
+    }
+    matches
 }

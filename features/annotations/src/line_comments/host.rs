@@ -12,7 +12,7 @@ use opencode_code_view::{CodeDocState, DiffDocState, FileLineSelection};
 use opencode_kit::servers::ServerKey;
 use rune::machine::Seq;
 use rune::{El, Tx};
-use rune_kit::diff::Side;
+use rune_kit::diff::{LineRef, Side};
 use session_view::palette::Pal;
 
 use super::machine::{Event, Mode};
@@ -194,6 +194,10 @@ impl<H: LineCommentsHost + 'static> LineNotes<H> for Notes {
 
     fn plus(&self, s: &mut H, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
         plus_impl(self, s, path, side, line, tx);
+    }
+
+    fn plus_range(&self, s: &mut H, path: &str, range: Range, tx: &mut Tx) {
+        handoff_impl(self, s, path, Handoff::Ended(Some(range)), tx);
     }
 
     fn plus_quiet(&self, s: &H) -> bool {
@@ -522,11 +526,16 @@ pub fn code_doc_selection(doc: &CodeDocState) -> Option<Range> {
 
 /// Applies `range` to a [`CodeDocState`]'s line selection.
 pub fn set_code_doc_selection(doc: &mut CodeDocState, range: Option<Range>) {
+    // packages/desktop/features/annotations/src/line_comments/host.rs resyncs on
+    // every poll. Replaying a draft's old range mid-gesture cancels the new drag.
+    if doc.dragging_plus() { return; }
     doc.set_selection(range.map(|r| FileLineSelection { start: r.start, end: r.end }));
 }
 
 /// Formats up to two preview lines (`previewSelectedLines`) from a [`CodeDocState`].
 pub fn code_doc_preview(doc: &CodeDocState, range: Range) -> Option<String> {
+    // Editing a Review comment from Files must keep its two-sided preview.
+    if range.crosses_sides() { return None; }
     let (a, b) = range.ordered();
     let lines: Vec<String> = (a.max(1)..=b).take(2).map(|n| doc.line(n).unwrap_or("").to_owned()).collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
@@ -551,14 +560,34 @@ pub fn diff_doc_file_selection(diffs: &DiffDocState, path: &str) -> Option<Range
 
 /// Applies `range` to a [`DiffDocState`]'s selection for file `path`.
 pub fn set_diff_doc_selection(diffs: &mut DiffDocState, path: &str, range: Option<Range>) {
+    if diffs.dragging_plus() { return; }
     let Some(file) = diffs.file_index(path) else { return };
     diffs.state.set_selection(range.map(|r| super::diff_selection(file, r)));
 }
 
+// packages/desktop/features/annotations/src/line_comments/host.rs orders line
+// numbers, but only row positions are comparable across sides of a diff.
+fn diff_endpoints(diffs: &DiffDocState, file: usize, range: Range) -> (LineRef, LineRef) {
+    let r = super::diff_selection(file, range);
+    let row = |at: LineRef| diffs.row_of_line(file, at.side, at.line);
+    match (row(r.start), row(r.end)) {
+        (Some(a), Some(b)) if a > b => (r.end, r.start),
+        _ => (r.start, r.end),
+    }
+}
+
 /// Formats up to two preview lines (`previewSelectedLines`) from a [`DiffDocState`] for `path`.
 pub fn diff_doc_preview(diffs: &DiffDocState, path: &str, range: Range) -> Option<String> {
-    let (a, b) = range.ordered();
     let f = diffs.file_index(path)?;
+    if range.crosses_sides() {
+        let (first, last) = diff_endpoints(diffs, f, range);
+        let side = |at: LineRef| if at.side == Side::Old { "old" } else { "new" };
+        return Some(format!("{} {}  {}\n{} {}  {}",
+            side(first), first.line, diffs.line_text(f, first)?,
+            side(last), last.line, diffs.line_text(f, last)?,
+        ));
+    }
+    let (a, b) = range.ordered();
     let side = range.anchor_side();
     let lines: Vec<String> = (a.max(1)..=b).take(2).map(|n| diffs.side_line(f, side, n).unwrap_or("").to_owned()).collect();
     (!lines.is_empty()).then(|| lines.join("\n"))
@@ -567,5 +596,11 @@ pub fn diff_doc_preview(diffs: &DiffDocState, path: &str, range: Range) -> Optio
 /// Scrolls a Review viewer [`DiffDocState`] to the start of `range` in `path`.
 pub fn scroll_diff_doc(diffs: &mut DiffDocState, path: &str, range: Range, tx: &mut Tx) {
     let Some(f) = diffs.file_index(path) else { return };
-    tx.instant(); diffs.state.scroll_to_line(f, rune_kit::diff::LineRef::new(range.side.unwrap_or(Side::New), range.ordered().0), tx);
+    let start = if range.crosses_sides() {
+        diff_endpoints(diffs, f, range).0
+    } else {
+        LineRef::new(range.side.unwrap_or(Side::New), range.ordered().0)
+    };
+    tx.instant();
+    diffs.state.scroll_to_line(f, start, tx);
 }

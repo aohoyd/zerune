@@ -62,6 +62,8 @@ In **Settings → Appearance → Theme**, **Cendre**, **Cendre Medium**, and **C
 
 Open **Review** to choose a comparison and a changed file. Switch between split and unified views, show unchanged lines, or click a hunk in the overview rail to jump to it.
 
+In **Files** or **Review**, drag the gutter `+` to comment on a range. A fresh press starts a new range. Press `Escape` during the drag to restore the previous selection.
+
 ### Review pull and merge requests
 
 On desktop, open **Pull requests**, choose a local project, and select a request to open its diff in the native **Files Changed** panel. In a session, run **Open PR or MR**. Enter the request URL or source branch, or leave the field blank for the current branch. Click the request title to open it on GitHub or GitLab. Hover over the title for the request number, branches, and author. **Review in chat** starts a draft pinned to the displayed revisions. Sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.

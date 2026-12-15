@@ -4,6 +4,8 @@
 mod narrow;
 
 use std::cell::RefCell;
+mod gesture;
+
 use std::io::Write as _;
 use std::ops::Range;
 use std::rc::Rc;
@@ -292,7 +294,10 @@ fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, s: &S, pal: Pal, get: Get<S>, n
         })
         .marked_line(move |s: &S, f, side, line| state_ops::files(&(mg)(s).state).get(f).is_some_and(|file| mn.commented(s, file.path(), side, line)))
         .decorate_row(move |s: &S, meta: DiffRowMeta, row_el: El| {
-            decorate_notes_row::<S>(s, &pal, (get)(s), notes.as_ref(), meta, &gutters, row_el)
+            let doc = (get)(s);
+            let gutter = gutters.get(meta.file).copied().unwrap_or(0.0);
+            let line = if quiet { row_el } else { drag.decorate(doc, meta, gutter, pal.interactive, row_el) };
+            decorate_notes_row::<S>(s, &pal, doc, notes.as_ref(), meta, gutter, line)
         })
 }
 
