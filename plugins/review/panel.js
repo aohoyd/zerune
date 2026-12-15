@@ -1,7 +1,7 @@
 // The Review tab (panel.tsx, SessionReviewV2): the file sidebar with the change source, the
 // totals, a filter and the change tree; then the toolbar (with the sidebar shut, the source, the
-// totals and the file's place among them), the file arrows, Open in, Show all lines / Hide
-// unchanged lines and Unified / Split; and the preview of one file: the one picked, else the
+// totals and the file's place among them), the file arrows, Show all lines / Hide
+// unchanged lines, Unified / Split and Open in; and the preview of one file: the one picked, else the
 // newest change. With no changes, Desktop's empty view.
 
 const ui = require("@opencode/ui");
@@ -494,13 +494,12 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, thr
     if (allowed || totals.files || !threads?.has) children.push(list);
     if (!allowed && threads) children.push(...threads.sidebar(query));
     if (env.footer) children.push(env.footer);
-    else if (!env.request) children.push(env.localFooter(sid, doc, threads));
     return ui.col({ w: "full", h: "full" }, children);
 }
 
 // The toolbar: with the sidebar shut its title, totals and the file's place; the file arrows;
-// then Open in, the line folding and the layout, 12 apart.
-function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, mainWidth) {
+// then the reading, line folding and layout controls followed by Open in.
+function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, compact) {
     const index = active != null ? order.indexOf(active) : -1;
     const previous = order.length ? order[(Math.max(0, index) + order.length - 1) % order.length] : null;
     const next = order.length ? order[((index < 0 && !continuous.enabled(env, sid) ? 0 : index) + 1) % order.length] : null;
@@ -570,12 +569,8 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
                     next == null ? null : () => panel.focus(env, sid, next), themeKey
                 )
             );
-            // Keep Open With first as in packages/desktop/plugins/review/panel.js.
             const segments = env.headerActions ? [...env.headerActions] : [];
-            if (!env.request) {
-                if (active) segments.push(ui.openInButton({ key: "review-open-in", path: active }));
-                segments.push(continuous.control(env, sid));
-            }
+            if (!env.request) segments.push(continuous.control(env, sid));
             segments.push(
                 ui.segmented({
                     key: "review-expand-seg",
@@ -624,12 +619,8 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
                     },
                 })
             );
-            // 48 tall with its rule inside (`session-review-v2-toolbar`: `h-12`, border-box). Shut, it
-            // leaves the toggle 46: at its start, or at its end with the sidebar on the end edge.
-            // When `mainWidth` cannot fit one row (`minSingleRowW` above), stack onto two rows with
-            // `wrap: true` on the action row so totals, counters, arrows, and Open in stay visible and
-            // clickable; `clip: true` remains a last-resort guard on ultra-tiny panes (< 144 pt). The
-            // action row's `pt: 1` keeps the segmented controls' 0.5 pt outer ring inside that clip.
+            // Match the trailing Open in action and toggle clearance in packages/desktop/plugins/file/panel.js.
+            if (active && !env.request) segments.push(ui.openInButton({ key: "review-open-in", path: active }));
             const shutEnd = !opened && side === "end";
             if (stacked) {
                 const startRow = ui.row({ key: "review-toolbar-start", align: "center", shrink: false }, start);
@@ -681,8 +672,8 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, main
                         grow: 1,
                         minH: 0,
                         pl: opened || shutEnd ? 8 : 46,
-                        pr: shutEnd ? 46 : 12,
-                        gap: 8,
+                        pr: shutEnd ? 54 : 12,
+                        gap: compact ? 4 : 8,
                         align: "center",
                         fill: "bg-base",
                         clip: true,
