@@ -33,6 +33,8 @@ pub(super) fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         inbox: (rune::Tracked::id(inbox), rune::Tracked::version(inbox)),
     };
     let mut watches = s.kernel.slots.get(&WATCHES).borrow_mut();
+    let active = s.active_session_id().and_then(|id| s.session_untracked(id));
+    let target = active.and_then(|info| watches.request(&info.directory)?.target.clone());
     let (revision, subscriptions) = watches.subscribe(inputs, || {
         activity.sessions().map(|(_, _, dir)| dir).filter(|dir| Path::new(dir).is_absolute())
             .map(str::to_owned).collect()
@@ -73,7 +75,16 @@ pub(super) fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         }
     }
     changed |= watches.poll(s);
+    let update = active.filter(|info| {
+        watches.request(&info.directory).and_then(|r| r.target.as_ref()) != target.as_ref()
+    }).map(|info| info.id.to_string());
     drop(watches);
+    drop(cell);
+    drop(activity);
+    // Forge discovery can finish after the branch picker has already opened.
+    if let Some(sid) = update {
+        crate::review::branch::refs_changed(s, &sid);
+    }
     if changed { s.kernel.slots.touch(&WATCHES); }
     changed
 }

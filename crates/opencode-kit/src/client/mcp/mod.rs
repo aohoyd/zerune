@@ -1,17 +1,17 @@
 //! Client MCP over WebSocket (`GET /api/experimental/client-mcp?location[directory]=…&name=…`,
 //! `packages/client/src/mcp.ts` and `packages/server/src/handlers/mcp.ts`).
 //!
-//! A client app opens a WebSocket to the OpenCode server and serves MCP JSON-RPC 2.0 (`initialize`,
+//! A client app opens a WebSocket to the OpenCode server and serves MCP JSON-RPC 2.0 (`server/discover` or `initialize`,
 //! `ping`, `tools/list`, `tools/call`) over text frames while the OpenCode server acts as the MCP
 //! client. Reconnects with exponential backoff (`500 ms`..`10 s`, reset on
-//! `notifications/initialized`) and backs off quietly when the server lacks the experimental route.
+//! discovery or `notifications/initialized`) and backs off quietly when the server lacks the experimental route.
 
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use rune_core::Waker;
-use rune_core::time::Instant;
+use rune_mcp_protocol::{Catalog, Request};
 use serde_json::{Value, json};
 
 use crate::client::{Server, encode_component, ws_base_and_query};
@@ -24,7 +24,7 @@ mod web;
 #[cfg(target_arch = "wasm32")]
 use protocol::{FrameAction, SendOutcome, handle_frame, outbound_message};
 
-pub const PROTOCOL_VERSION: &str = "2025-11-25";
+pub use rune_mcp_protocol::{LEGACY as PROTOCOL_VERSION, MODERN as MODERN_PROTOCOL_VERSION};
 pub const SESSION_ID_META_KEY: &str = "ai.opencode/sessionID";
 pub const RECONNECT_MIN: Duration = Duration::from_millis(500);
 pub const RECONNECT_MAX: Duration = Duration::from_secs(10);
@@ -109,7 +109,7 @@ impl McpResult {
 pub enum ClientMcpStatus {
     /// Connecting or waiting on reconnect backoff.
     Connecting,
-    /// Socket open; waiting for `initialize` and `tools/list` to complete.
+    /// Socket open; waiting for `tools/list` to complete.
     Handshaking,
     /// `tools/list` has been answered on the active socket.
     Ready,
@@ -158,8 +158,8 @@ impl ClientMcpOptions {
 }
 
 pub(super) enum Outbound {
-    Reply { id: Value, result: McpResult },
-    ToolsChanged,
+    Reply { id: Request, result: McpResult },
+    ToolsChanged(Phase),
 }
 
 /// Where replies and notices for the open socket go: the worker's queue and a nudge that wakes the
@@ -194,7 +194,7 @@ pub struct McpCall {
     pub name: String,
     pub arguments: Value,
     pub session_id: Option<String>,
-    reply: Option<(Value, Outbox)>,
+    reply: Option<(Request, Outbox)>,
 }
 
 impl std::fmt::Debug for McpCall {
@@ -209,6 +209,18 @@ impl std::fmt::Debug for McpCall {
 }
 
 impl McpCall {
+    /// Check before dispatching queued work. Dropping the call retires its transport slot.
+    pub fn is_cancelled(&self) -> bool {
+        self.reply.as_ref().is_none_or(|(request, _)| request.is_cancelled())
+    }
+
+    /// Register one non-blocking cleanup action for cancellation or disconnect.
+    pub fn on_cancel(&self, notify: impl FnOnce() + Send + 'static) {
+        if let Some((request, _)) = &self.reply {
+            request.on_cancel(notify);
+        }
+    }
+
     pub fn respond(mut self, result: McpResult) {
         if let Some((id, tx)) = self.reply.take() {
             tx.send(Outbound::Reply { id, result });
@@ -253,6 +265,9 @@ pub(super) struct InnerState {
     tools_gen: u64,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Phase { Listing, Ready }
+
 /// The socket's life, one state at a time (`ClientMcpStatus` reads it). Official
 /// `packages/client/src/mcp.ts` keeps the same lifecycle in `disposed`, `delay`, `timer` and
 /// `socket`.
@@ -261,9 +276,7 @@ pub(super) enum Conn {
     Dialing,
     /// Waiting out a backoff before the next dial; `unsupported`: the server lacks the route.
     Waiting { unsupported: bool },
-    /// The socket is open; `ready` once `tools/list` was answered and flushed on it,
-    /// `list_changed` when the client's `initialize` negotiated `notifications/tools/list_changed`.
-    Open { out: Outbox, ready: Option<Instant>, list_changed: bool },
+    Open { out: Outbox, phase: Phase, catalog: Catalog },
     /// Closed for good (`close`, or the call receiver went away).
     Closed,
 }
@@ -273,8 +286,8 @@ impl Conn {
         match self {
             Conn::Dialing | Conn::Waiting { unsupported: false } => ClientMcpStatus::Connecting,
             Conn::Waiting { unsupported: true } => ClientMcpStatus::Unsupported,
-            Conn::Open { ready: None, .. } => ClientMcpStatus::Handshaking,
-            Conn::Open { ready: Some(_), .. } => ClientMcpStatus::Ready,
+            Conn::Open { phase: Phase::Listing, .. } => ClientMcpStatus::Handshaking,
+            Conn::Open { phase: Phase::Ready, .. } => ClientMcpStatus::Ready,
             Conn::Closed => ClientMcpStatus::Closed,
         }
     }
@@ -297,27 +310,27 @@ impl ClientMcp {
         self.status() == ClientMcpStatus::Ready
     }
 
-    /// Replaces the advertised tool list and notifies the server (`notifications/tools/list_changed`)
-    /// once this socket has listed tools. False only when an open socket negotiated a client
-    /// protocol without `notifications/tools/list_changed`, so the caller can reconnect it.
+    /// Replaces the catalog. The socket worker resolves live subscriptions when
+    /// draining its queue, so cancellations take effect before queued updates.
+    /// A legacy client without catalog notifications needs a reconnect (false).
     pub fn set_tools(&self, tools: impl Into<Arc<[McpTool]>>) -> bool {
         let tools = tools.into();
-        let (old, ok) = {
+        let (old, accepted) = {
             let mut st = lock(&self.shared.state);
             let old = std::mem::replace(&mut st.tools, tools);
             st.tools_gen = st.tools_gen.wrapping_add(1);
-            let ok = match &st.conn {
-                Conn::Open { list_changed: false, .. } => false,
-                Conn::Open { out, ready: Some(_), list_changed: true, .. } => {
-                    out.send(Outbound::ToolsChanged);
+            let accepted = match &st.conn {
+                Conn::Open { catalog: Catalog::Static, .. } => false,
+                Conn::Open { out, phase, .. } => {
+                    out.send(Outbound::ToolsChanged(*phase));
                     true
                 }
                 _ => true,
             };
-            (old, ok)
+            (old, accepted)
         };
         drop(old);
-        ok
+        accepted
     }
 
     /// Closes the WebSocket cleanly (`1000 Normal`) and stops reconnecting without blocking on slow dials.
@@ -456,12 +469,10 @@ pub(super) fn mark_ready(shared: &Shared, listed_gen: u64, waker: &Waker) {
     }
     let before = st.conn.status();
     let stale = st.tools_gen != listed_gen;
-    if let Conn::Open { out, ready, list_changed, .. } = &mut st.conn {
-        if ready.is_none() {
-            *ready = Some(Instant::now());
-        }
-        if stale && *list_changed {
-            out.send(Outbound::ToolsChanged);
+    if let Conn::Open { out, phase, .. } = &mut st.conn {
+        *phase = Phase::Ready;
+        if stale {
+            out.send(Outbound::ToolsChanged(Phase::Ready));
         }
     }
     let changed = st.conn.status() != before;

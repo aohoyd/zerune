@@ -1,6 +1,6 @@
 [
   {
-    "description": "Start a child chat on another coding harness. Optionally isolate its edits in a new worktree.",
+    "description": "Start a child chat. For an existing branch, pass branch alone to reuse its checkout or create one on that exact branch.",
     "inputSchema": {
       "properties": {
         "harness": {
@@ -18,28 +18,34 @@
         },
         "worktree": {
           "type": "boolean",
-          "description": "Use a separate worktree. Defaults to true when branch or workspaceName is supplied. With neither name, true creates a generated branch from HEAD."
+          "description": "Defaults to sharing the parent checkout. Either branch field implies true. With neither field, true creates a generated branch from HEAD."
         },
         "branch": {
           "type": "string",
           "minLength": 1,
-          "description": "Existing local source branch. Omit workspaceName to check out this branch directly. It must be free in Git."
+          "description": "Exact existing local branch. Reuse its worktree, including the main checkout, or check it out if free. For branch reviews omit newBranch."
         },
-        "workspaceName": {
+        "newBranch": {
           "type": "string",
-          "description": "Defaults to branch. A different name creates a new branch from branch or HEAD. An empty string generates a name such as rune/quiet-falcon."
+          "minLength": 1,
+          "description": "Create this new Git branch from branch or HEAD only when the user explicitly requests a new branch. Never invent a review name or use this as a directory label."
+        },
+        "allowDirty": {
+          "type": "boolean",
+          "description": "Allow reuse of an existing checkout with uncommitted changes only with user approval. Defaults to false."
         }
       },
       "required": [
         "harness",
         "prompt"
       ],
-      "type": "object"
+      "type": "object",
+      "additionalProperties": false
     },
     "name": "create_chat"
   },
   {
-    "description": "Launch several child chats before waiting. Each receives its own prompt.",
+    "description": "Launch independent child chats. For one workspace per existing branch, pass only branch alongside harness and prompt in each item. Check each result separately.",
     "inputSchema": {
       "properties": {
         "chats": {
@@ -60,23 +66,29 @@
               },
               "worktree": {
                 "type": "boolean",
-                "description": "Use a separate worktree. Defaults to true when branch or workspaceName is supplied. With neither name, true creates a generated branch from HEAD."
+                "description": "Defaults to sharing the parent checkout. Either branch field implies true. With neither field, true creates a generated branch from HEAD."
               },
               "branch": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Existing local source branch. Omit workspaceName to check out this branch directly. It must be free in Git."
+                "description": "Exact existing local branch. Reuse its worktree, including the main checkout, or check it out if free. For branch reviews omit newBranch."
               },
-              "workspaceName": {
+              "newBranch": {
                 "type": "string",
-                "description": "Defaults to branch. A different name creates a new branch from branch or HEAD. An empty string generates a name such as rune/quiet-falcon."
+                "minLength": 1,
+                "description": "Create this new Git branch from branch or HEAD only when the user explicitly requests a new branch. Never invent a review name or use this as a directory label."
+              },
+              "allowDirty": {
+                "type": "boolean",
+                "description": "Allow reuse of an existing checkout with uncommitted changes only with user approval. Defaults to false."
               }
             },
             "required": [
               "harness",
               "prompt"
             ],
-            "type": "object"
+            "type": "object",
+            "additionalProperties": false
           },
           "type": "array"
         }
@@ -84,7 +96,8 @@
       "required": [
         "chats"
       ],
-      "type": "object"
+      "type": "object",
+      "additionalProperties": false
     },
     "name": "create_chats"
   },

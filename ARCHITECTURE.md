@@ -88,6 +88,7 @@ Shell kernel, UI foundation, headless runtime, platform utilities, and embeddabl
 | `crates/otlp-lite` | `otlp-lite` | Lightweight OTLP/HTTP trace exporter for local collectors |
 | `crates/project-icon` | `project-icon` | Procedural CPU-shaded project icons and custom icon loader |
 | `crates/rune-drive` | `rune-drive` | OpenCode Drive's simulation frontend endpoint (`OPENCODE_DRIVE`) for any `rune::Runtime`: a headless wall-clock host, the protocol's handshake and `ui.*` requests over WebSocket, the element tree as `ui.state`/`ui.snapshot`, and offscreen pixels as `ui.captureImage` (the image surface), plus optional native MP4 recording via manifest `recording` ({ video, fps }), `ui.recording.finish` ({ path, durationMs }) |
+| `crates/rune-mcp-protocol` | `rune-mcp-protocol` | Modern and legacy MCP tool server protocol shared by `opencode-kit` and `zerune-engine` |
 | `crates/rune-parts` | `rune-parts` | Generative UI (```` ```ui ````) outline catalog, parser, checker, HTML renderer, and optional Rune `view` feature (`skills/rune-ui/SKILL.md`) |
 | `crates/rune-vcs` | `rune-vcs` | Native checkout inspection with gix and jj-lib, review source resolution, and linked Git worktree operations |
 | `crates/session-view` | `session-view` | Embeddable virtualized session timeline built on `opencode-ui` (`TimelineHost` + composable sub-traits in `traits.rs`, `ViewState`, `examples/read_only.rs`; re-exports core `opencode-ui` modules for embedder compatibility; free of desktop shell assumptions) |

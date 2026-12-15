@@ -30,17 +30,21 @@ When Codex or Claude Code spawns a native subagent, select it in the **Running**
 
 On the local backend, a top-level chat can delegate through Rune’s MCP tools to a child using another agent. Children share the selected checkout by default. Request an isolated worktree when the child should edit independently. The parent can read, message, or wait on its direct children. Select a delegated child in the parent’s **Running** popover to inspect its work or reply. Use the parent session’s **… → Finished work** menu to reopen a completed child or native subagent.
 
-`create_chat` and each entry in `create_chats.chats` require only `harness` and `prompt`. Either `branch` or `workspaceName` implies `worktree: true`. Explicit `worktree: false` conflicts with either field.
+Each `create_chat` request and each item in `create_chats.chats` requires `harness` and `prompt`. For one workspace per existing branch, pass the exact `branch` in each item. Both `branch` and `newBranch` imply `worktree: true` and conflict with `worktree: false`.
+
+**Migrating from `workspaceName`** — Both tools reject `workspaceName`. Remove it from each request or batch item. Pass `branch` alone to reuse an exact local branch, `newBranch` to create a named branch, or `worktree: true` without either name to generate a branch from the parent’s Git `HEAD`.
 
 | Worktree options | Checkout |
 | --- | --- |
-| `{"branch":"feature/search"}` | Check out the existing local branch `feature/search`. The workspace name defaults to that branch. |
-| `{"branch":"develop","workspaceName":"feature/search"}` | Create `feature/search` from local `develop`. |
-| `{"branch":"develop","workspaceName":""}` | Create a branch from `develop` using a composer suggestion such as `rune/quiet-falcon`. |
-| `{"worktree":true}` | Create a branch with a generated name from the parent checkout’s `HEAD`. |
-| `{"workspaceName":"feature/search"}` | Create `feature/search` from the parent checkout’s `HEAD`. |
+| None | Share the parent directory. |
+| `{"branch":"feature/search"}` | Reuse the main or linked worktree on `feature/search`, or create a checkout of that exact local branch if it is free. |
+| `{"branch":"develop","newBranch":"feature/search"}` | Create the explicitly requested branch `feature/search` from local `develop`. |
+| `{"newBranch":"feature/search"}` | Create that branch from the parent checkout’s Git `HEAD`. |
+| `{"worktree":true}` | Create an anonymous workspace on a generated branch from the parent’s Git `HEAD`. |
 
-If Git already has the selected branch checked out, supply a different or empty `workspaceName` for an isolated branch. The result includes the actual `branch` and `cwd`. The directory name follows the branch, with path separators replaced by hyphens.
+A reused worktree keeps its owner. Rune leaves its files untouched during selection and skips project setup. If that checkout has uncommitted changes, the request stops before starting a chat. With the user’s permission, retry that item with the same `branch` and `allowDirty: true`. A missing branch or multiple checkouts of the same branch require clarification.
+
+The result includes `cwd` and `worktreeAction` (`shared`, `created` or `reused`). Created and reused worktrees also report `branch` and `dirty`. The branch name may contain slashes even when the directory name uses hyphens.
 
 Session tabs follow their local checkout. A Git tab shows its branch. In a colocated jj checkout Rune shows the nearest local bookmark on the current change or up to five parent steps back. At a merge it searches all parents by distance. If the nearest bookmarked level has multiple bookmarks or a conflicted bookmark, or the search finds none, the tab shows the current short change ID. A tab with an unambiguous review source can show its GitHub PR or GitLab MR through `gh` or `glab`. Rune looks up the review on first observation and when the checkout label, review source, or revision changes. A provider-only change appears on the next lookup. An empty jj change can show its sole parent’s review when that parent has one published bookmark. Branch and bookmark changes trigger a filesystem update. Ordinary file edits can take 5–90 seconds to clear the parent’s review, depending on how long checking the working copy takes.
 
@@ -57,6 +61,16 @@ Rune stores these chats in its application data directory. On upgrade, Rune migr
 To check Codex image delivery manually, attach a red square to the first prompt and ask Codex to identify the attached image. Wait for the reply to finish. In the same chat, attach a blue circle and ask the same question. The first reply should identify the red square and the second should identify the blue circle. This checks an initial send and a follow-up. The harness fallback for a rejected active-turn steer remains unverified.
 
 To check journal replay manually, start a Codex or Claude Code chat and open the same session in a second window while a reply is streaming. Close and reopen its tab in one window. Both windows should show one copy of each turn and the same final status.
+
+## MCP setup and shutdown
+
+Open **Settings → Extensions → MCP → Agent integrations**. New managed Codex and Claude Code sessions default to **Prefer v2** (MCP `2026-07-28` with legacy fallback). Choose **Require v2** to reject legacy clients or **Legacy** to request the older handshake.
+
+External registration is opt-in. Under **External clients**, select **Register** next to Codex CLI or Claude Code CLI to add `rune` for your user account. Choose **Remove** to undo that registration. Each CLI has its own database. For other trusted local clients, choose **Copy JSON** and paste the result into their MCP configuration. Those clients share the `other` database and can access the same child chats when launched in the same directory.
+
+For a standalone stdio server, configure the client to run `zerune-engine mcp-standalone <database> <workspace> [--plan]`. Use a separate database file for each group of clients that can share chats. Supply an existing workspace directory and add `--plan` to request plan mode. Disconnecting leaves the session manager running. Run `zerune-engine shutdown <database>` to stop the manager for that database.
+
+External and standalone clients have delegation tools only. Child turns run with supervised access. If the agent needs an answer or approval to continue, including plan approval, the turn stops with an error. Start interactive work in Rune desktop.
 
 ## Verify migration from legacy OpenCode access settings
 

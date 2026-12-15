@@ -246,7 +246,7 @@ fn composer_attachments_stamp(s: &App) -> u64 {
     let server = s.checkout.active_untracked();
     let draft = match rune::Tracked::untracked(&s.route) {
         Route::Session { id, .. } | Route::Draft(id) => Some(id.as_str()),
-        Route::Home | Route::Automations => None,
+        Route::Home | Route::Automations | Route::PullRequests { .. } => None,
     };
     let mut scoped_uploads = attach.upload_cards_for(server, draft).peekable();
     let has_own_attach = !attach.files.is_empty() || !attach.paths.is_empty() || !attach.context.is_empty();
@@ -379,7 +379,7 @@ fn composer_body_hash(
         Route::Session { server, id } => (1u8, server.as_str(), id.as_str(), true, Some(id.as_str())),
         Route::Draft(id) => (2u8, checkout_server, id.as_str(), false, None),
         Route::Home => (3u8, checkout_server, "", false, None),
-        Route::Automations => (4u8, checkout_server, "", false, None),
+        Route::Automations | Route::PullRequests { .. } => (4u8, checkout_server, "", false, None),
     };
     let busy = session_id.is_some_and(|id| s.busy(id));
     let editing = session_id.is_some_and(|id| super::queue_editing_for_session(s, id));
@@ -468,7 +468,7 @@ fn composer_body_hash(
             std::mem::discriminant(&s.settings.follow_up),
         ),
         (
-            selection_stamp,
+            (selection_stamp, crate::pickers::access::stamp(s)),
             s.picker_show_agent(),
             presets,
             badge_stamp,
@@ -560,7 +560,7 @@ pub(in crate::shell::view) fn composer_dock_hash(
     let queue_stamp = (!is_child && !missing)
         .then(|| {
             let mut qh = DefaultHasher::new();
-            (pal_key, locale_id, dock_w_bits, queue_key, crate::keymap::overrides::version()).hash(&mut qh);
+            (pal_key, locale_id, dock_w_bits, queue_key, queue_version, s.kernel.slots.version(&crate::surfaces::plan_review::REVIEWS), crate::keymap::overrides::version()).hash(&mut qh);
             qh.finish()
         })
         .unwrap_or(0);
@@ -585,7 +585,7 @@ pub(in crate::shell::view) fn composer_dock_hash(
         dock_w_bits,
         composer_surfaces_ver,
         (route_server, checkout_server, session_id, is_child, missing, free_limited, session_chrome, queue_key, body_hash),
-        (go_stamp, pending_stamp, active_dock.map(|d| d.state), selected_badge, before_hash),
+        (go_stamp, pending_stamp, active_dock.map(|d| d.state), selected_badge, before_hash, s.kernel.slots.version(&crate::surfaces::plan_review::REVIEWS)),
     );
     let mut h = DefaultHasher::new();
     inputs.hash(&mut h);
@@ -687,11 +687,12 @@ pub(in crate::shell::view) fn composer_dock_with(
     // over it (`region.tsx`: `above` hides while `missing()`).
     let queue = match rune::Tracked::untracked(&s.route) {
         Route::Session { id, .. } if !missing => Some(rune::region_with("queue-room", queue_stamp, || {
-            col()
-                .transition(Transition::none())
-                .w_full()
-                .items_center()
-                .child(crate::queue::panel(s, p, id, has_queue && s.busy(id)))
+            let room = col().transition(Transition::none()).w_full().items_center();
+            #[cfg(not(target_arch = "wasm32"))]
+            if crate::session::agents::owns(s, id) {
+                return room.children(crate::session::agents::queue::panel(s, p, id));
+            }
+            room.child(crate::queue::panel(s, p, id, has_queue && s.busy(id)))
         })),
         _ => None,
     };

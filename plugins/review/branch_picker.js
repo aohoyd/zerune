@@ -67,7 +67,7 @@ function attach(ctx, refresh) {
             if (!info) throw new Error("Checkout discovery was interrupted.");
             const prior = store.Get().choices.find((r) => r.repo === info.repository && r.branch === preference(info))?.base;
             const missing = prior && !info.refs.includes(prior) ? prior : null;
-            const base = (missing ? null : prior) || info.branch || info.requestRef || info.defaultRef || null;
+            const base = (missing ? null : prior) || info.requestRef || info.defaultRef || info.branch || null;
             if (dispatch({ kind: "ready", pending, info, base, missing })) doc.SetBranchBase(base);
         } catch (e) {
             if (dispatch({ kind: "failed", pending, message: String(e.message || e) })) doc.SetBranchBase(null);

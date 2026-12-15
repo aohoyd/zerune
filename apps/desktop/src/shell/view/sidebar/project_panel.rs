@@ -25,14 +25,15 @@ pub(super) fn pin_breaks(s: &App, p: &Pal, rows: &[PanelRow]) -> Vec<rune_kit::s
 use session_row::{Indicator, corner_indicator, location};
 use std::collections::{HashMap, HashSet};
 
-use super::rows::{Lead, ghost_button, group_header, section_title};
+mod recent;
+mod header;
+use header::{section_title, ghost_button, folded, toggle_fold, age};
 use super::*;
 
 pub(super) fn view(s: &App, p: &Pal) -> El {
     let listing = listing::Listing::read(s);
     let order = listing.uids(s);
     let listing::Listing { pins, pin_rows, unassigned, sections, archived } = listing;
-    let server = crate::servers::runtime::active(s);
     let mut list = col().key("project-panel-list").w_full().gap(3.0);
     if !pins.is_empty() {
         let ids = pins.iter().map(|session| session.id.to_string()).collect();
@@ -61,19 +62,7 @@ pub(super) fn view(s: &App, p: &Pal) -> El {
         let project = section.project;
         let key = &section.key;
         let label = project.map_or_else(|| t!("sidebar.view.other").to_owned(), |p| p.name.clone());
-        let header = group_header(
-            s,
-            p,
-            key,
-            label,
-            project.map_or(Lead::Other, Lead::ProjectTile),
-            false,
-            false,
-            section.collapsed,
-            section.total,
-            project.map(|p| (p.directory.clone(), server.clone())),
-            None,
-        );
+        let header = header::group(s, p, key, label, project, section.collapsed, section.total);
         let header = if let Some(project) = project {
             let id = project.id.clone();
             let close = super::super::home::projects::icon_button(p, &format!("{key}-close"), t!("dialog.server.menu.hide"), &ic::XMARK_SMALL, false)
@@ -188,12 +177,12 @@ fn session_selected(s: &App, session: &str) -> bool {
 }
 
 fn archive(s: &App, p: &Pal, archive: Vec<&SessionInfo>, position: usize) -> El {
-    let expanded = s.kernel.slots.get(&crate::restore::RESTORE).inbox.archived_expanded;
+    let expanded = folded(s, "archive");
     let toggle = row().key("project-archive").role("button").label(t!("sidebar.inbox.section.archived"))
         .expanded(expanded).w_full().px(8.0).h(28.0).center_y().focus_inset(p).radius(6.0).hover(p.hover)
         .child(text(t!("sidebar.inbox.section.archived")).font(UI_MED).color(p.faint).grow(1.0))
         .child(text(archive.len().to_string()).font(UI_SMALL).color(p.faint))
-        .on_press(|s: &mut App, tx: &mut rune::Tx| { tx.instant(); s.toggle_inbox_archived(); });
+        .on_press(|s: &mut App, tx: &mut rune::Tx| { tx.instant(); toggle_fold(s, "archive"); });
     let mut list = col().w_full().child(toggle);
     if expanded {
         for (index, session) in archive.into_iter().enumerate() {
@@ -203,7 +192,7 @@ fn archive(s: &App, p: &Pal, archive: Vec<&SessionInfo>, position: usize) -> El 
             let vendor = vendor(s, session);
             let mark = session_row::shortcut_mark(s, p, session, position + index).or_else(|| vendor.as_ref().map(|(id, _)| opencode_ui::widgets::provider_mark(id, p.icon_muted)));
 
-            let age = crate::inbox_model::age(crate::inbox_model::InboxStatus::Ready, session.archived().get(), *s.now_ms);
+            let age = age(crate::inbox_model::InboxStatus::Ready, session.archived().get(), *s.now_ms);
             let heading = row().w_full().center_y().gap(4.0)
                 .child(text(session.title.as_ref()).font(UI).color(if selected { p.text } else { p.muted }).grow(1.0).shrink().min_w(0.0)
                     .truncate_fade().dir(rune::Direction::Auto))
@@ -248,22 +237,20 @@ fn archive(s: &App, p: &Pal, archive: Vec<&SessionInfo>, position: usize) -> El 
     list
 }
 
-/// Native agent sessions store the harness on the session even before a model is recorded.
+/// Native model metadata uses harness IDs for picker routing. Keep the provider
+/// mark stable when SessionStarted fills in the model after the row first appears.
 pub(super) fn vendor<'a>(s: &App, info: &'a SessionInfo) -> Option<(&'a str, String)> {
-    if let Some(model) = info.model.as_deref().filter(|m| !m.provider.is_empty()) {
-        let provider = model.provider.as_str();
-        return Some((provider, s.composer_ext.pickers.provider_label(model).unwrap_or_else(|| provider.to_owned())));
-    }
+    let model = info.model.as_deref().filter(|m| !m.provider.is_empty());
     #[cfg(not(target_arch = "wasm32"))]
-    if crate::session::agents::managed(&info.id) {
-        return match info.agent.as_str() {
-            "codex" => Some(("openai", "OpenAI · Codex".into())),
-            "claude-code" => Some(("anthropic", "Anthropic · Claude Code".into())),
-            "opencode" => Some(("opencode", "OpenCode".into())),
-            _ => None,
-        };
+    match info.agent.as_str() {
+        "codex" if crate::session::agents::managed(&info.id) => return Some(("openai", "OpenAI · Codex".into())),
+        "claude-code" if crate::session::agents::managed(&info.id) => return Some(("anthropic", "Anthropic · Claude Code".into())),
+        "opencode" if model.is_none() && crate::session::agents::managed(&info.id) => return Some(("opencode", "OpenCode".into())),
+        _ => {}
     }
-    None
+    let model = model?;
+    let provider = model.provider.as_str();
+    Some((provider, s.composer_ext.pickers.provider_label(model).unwrap_or_else(|| provider.to_owned())))
 }
 
 /// Keep project artwork and explicit colors, with a stable colored initial for Projects.
@@ -297,7 +284,7 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
     ("sidebar-project-panel", |s| {
         crate::scenes::open_scene(s);
         crate::scenes::side_tabs(s);
-        s.settings.sidebar_organize = crate::settings::Organize::ProjectPanel;
+        s.settings.new_navigation.mode = crate::settings::new_navigation::NavMode::Projects;
         if let crate::Route::Session { id, server } = &*s.route
             && let Some(info) = s.session(id)
             && let Some(branch) = s.fixture_run.fixture["vcs"]["branch"]["current"].as_str()
@@ -310,7 +297,7 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
             if requests.contains_key(info.directory.as_str()) { continue; }
             let gitlab = !requests.is_empty();
             requests.insert(info.directory.clone(), Request {
-                gitlab, number: if gitlab { 42 } else { 123 },
+                gitlab, number: if gitlab { 42 } else { 123 }, target: None,
                 status: if gitlab { Status::Merged } else { Status::Open },
                 title: info.title.to_string(),
                 url: if gitlab { "https://gitlab.example.com/team/project/-/merge_requests/42" }
@@ -319,9 +306,9 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
             if requests.len() == 2 { break; }
         }
         *s.kernel.slots.get_or_default(&SCENE_REQUESTS) = requests;
-        let server = crate::servers::runtime::active(s).as_str().to_owned();
+        let server = crate::servers::runtime::active(s).clone();
         for session in s.sessions.iter().filter(|i| i.parent.is_none()).take(2) {
-            s.project_state.recent.pin(crate::view::sidebar::state::key(&server, &session.id));
+            s.kernel.slots.get_mut(&crate::tabs::pins::PINS).doc.pin(crate::tabs::pins::PinRef::new(server.clone(), &*session.id));
         }
     }),
 ]);

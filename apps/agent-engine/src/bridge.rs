@@ -38,8 +38,11 @@ pub async fn ensure_running(path: &Path) -> Result<()> {
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()?;
+        let db = path.to_owned();
         std::thread::spawn(move || {
-            let _ = child.wait();
+            if let Ok(status) = child.wait() {
+                crate::diagnostics::exited(&db, child.id(), status);
+            }
         });
         let mut ready = false;
         for _ in 0..100 {
@@ -112,7 +115,9 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
                 if outstanding>0{
                     for reply in store.replies(&client)? {writeln!(out,"{reply}")?;outstanding=outstanding.saturating_sub(1);}
                 }
-                for (seq,event) in store.updates(cursor)? {
+                let mut updates = store.updates(cursor)?;
+                crate::codex_model::recover(updates.iter_mut().map(|(_, row)| row));
+                for (seq,event) in updates {
                     writeln!(out,"{event}")?;
                     cursor=seq;
                 }

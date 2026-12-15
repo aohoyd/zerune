@@ -328,6 +328,11 @@ impl SettingsHost for App {
         self.composer_ext.pickers.prefs.set_visibility([key], visible);
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    fn mcp_extensions_section(&self, p: &Pal) -> Option<El> {
+        crate::session::agents::integrations::view(self, p)
+    }
+
     fn mcp_row_trailing(&self, p: &Pal, dir: &str, server: &McpServer) -> El {
         split::mcp_row_trailing(self, p, dir, server)
     }

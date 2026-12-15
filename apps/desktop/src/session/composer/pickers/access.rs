@@ -6,8 +6,8 @@ use crate::Route;
 use opencode_kernel::Slot;
 use opencode_kit::access::Access;
 use serde_json::Value;
-use session_view::pickers::Item;
-use session_view::pickers::{PickerHost, plan};
+use opencode_pickers::Item;
+use opencode_pickers::{PickerHost, plan};
 use std::collections::HashMap;
 
 #[derive(Default)]
@@ -89,6 +89,10 @@ pub(crate) fn selected(s: &App) -> Option<Access> {
             .and_then(|c| c.drafts.get(h).copied())
             .unwrap_or_default(),
     )
+}
+
+pub(crate) fn stamp(s: &App) -> Option<&'static str> {
+    selected(s).map(Access::id)
 }
 
 pub(super) fn label(s: &App) -> String {

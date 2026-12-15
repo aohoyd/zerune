@@ -1,5 +1,5 @@
-//! Select work once per restored window. A tab restored without its saved directory can
-//! receive it later from the normal session info request. Projects has its own list readiness.
+//! Restore tab metadata once and queue one-shot reads when Projects reveals more
+//! checkouts. Visible idle rows never acquire long-lived filesystem watches.
 use std::{borrow::Cow, collections::HashSet, path::Path};
 
 use opencode_kit::{model::SessionInfo, servers::{ServerKey, TabKey}};
@@ -39,9 +39,72 @@ impl TabStamp {
 #[derive(Default)]
 enum Projects {
     #[default]
-    Initial,
-    WaitingForList(ServerKey),
-    Done,
+    Hidden,
+    WaitingForList,
+    Visible(Box<Visible>),
+}
+
+struct Visible {
+    server: ServerKey,
+    preferences: u64,
+    sandboxes: u64,
+    reads: rune::Reads,
+    dirs: HashSet<String>,
+}
+
+enum ProjectEvent {
+    Hide,
+    WaitForList,
+    Listed(Box<Visible>),
+}
+
+impl Projects {
+    fn step(&mut self, event: ProjectEvent, queue: &mut HashSet<String>) {
+        *self = match event {
+            ProjectEvent::Hide => Self::Hidden,
+            ProjectEvent::WaitForList => Self::WaitingForList,
+            ProjectEvent::Listed(next) => {
+                match self {
+                    Self::Visible(old) if old.server == next.server => {
+                        queue.extend(next.dirs.difference(&old.dirs).cloned());
+                    }
+                    _ => queue.extend(next.dirs.iter().cloned()),
+                }
+                Self::Visible(next)
+            }
+        };
+    }
+
+    fn poll(&mut self, s: &App, queue: &mut HashSet<String>) {
+        if !visible_projects(s) {
+            if !matches!(self, Self::Hidden) { self.step(ProjectEvent::Hide, queue); }
+            return;
+        }
+        let server = crate::servers::runtime::active(s);
+        let preferences = crate::session_menu::preferences::current_generation();
+        let sandboxes = opencode_kit::project::project_sandboxes_version();
+        if let Self::Visible(old) = self
+            && old.server == *server && old.preferences == preferences
+            && old.sandboxes == sandboxes && !old.reads.changed()
+        {
+            return;
+        }
+        // Local rows arrive independently of the server's first session page.
+        let agents = s.kernel.slots.get(&super::STATE);
+        let journal_pending = super::local(s) && matches!(agents.link, super::Link::Online(_))
+            && !matches!(agents.catch_up, super::history::CatchUp::Live);
+        let listed = !matches!(s.recent_reload, crate::recent_page::Reload::BeforeFirstPage);
+        if journal_pending || (!listed && !crate::launch::offline(s)) {
+            self.step(ProjectEvent::WaitForList, queue);
+            return;
+        }
+        // Capture the same row dependencies as the rendered listing, including
+        // disclosure, pins, paging and route-driven expansion of child chats.
+        let (dirs, reads) = rune::tracked_reads(|| visible_checkout_dirs(s));
+        self.step(ProjectEvent::Listed(Box::new(Visible {
+            server: server.clone(), preferences, sandboxes, reads, dirs,
+        })), queue);
+    }
 }
 
 fn visible_projects(s: &App) -> bool {
@@ -127,15 +190,14 @@ impl StartupCandidates {
     }
 
     pub(crate) fn finished(&self) -> bool {
-        matches!(self.tabs, Tabs::Done) && matches!(self.projects, Projects::Done)
+        matches!(self.tabs, Tabs::Done) && !matches!(self.projects, Projects::WaitingForList)
     }
 
     pub(crate) fn poll(&mut self, s: &App) -> HashSet<String> {
         let mut dirs = HashSet::new();
-        if self.finished() { return dirs; }
         if s.window.is_settings() {
             self.tabs = Tabs::Done;
-            self.projects = Projects::Done;
+            self.projects.step(ProjectEvent::Hide, &mut dirs);
             return dirs;
         }
 
@@ -161,27 +223,7 @@ impl StartupCandidates {
             }
         }
 
-        if matches!(self.projects, Projects::Initial) {
-            self.projects = if visible_projects(s) {
-                Projects::WaitingForList(crate::servers::runtime::active(s).clone())
-            } else { Projects::Done };
-        }
-        if let Projects::WaitingForList(server) = &self.projects {
-            if server != crate::servers::runtime::active(s) || !visible_projects(s) {
-                self.projects = Projects::Done;
-            } else {
-                // Both the saved first page and a live listing pass through sessions_listed.
-                // Local harness rows arrive independently through the journal snapshot.
-                let agents = s.kernel.slots.get(&super::STATE);
-                let journal_pending = super::local(s) && matches!(agents.link, super::Link::Online(_))
-                    && !matches!(agents.catch_up, super::history::CatchUp::Live);
-                let listed = !matches!(s.recent_reload, crate::recent_page::Reload::BeforeFirstPage);
-                if !journal_pending && (listed || crate::launch::offline(s)) {
-                    dirs.extend(visible_checkout_dirs(s));
-                    self.projects = Projects::Done;
-                }
-            }
-        }
+        self.projects.poll(s, &mut dirs);
         dirs
     }
 }

@@ -4,6 +4,7 @@ use crate::store::{
     worktrees::{Entry, Event, Phase},
 };
 use anyhow::{Context, Result, bail, ensure};
+use cap_std::fs::Dir;
 use rune_vcs::worktree::{Branch, Repository};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -11,6 +12,7 @@ use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+use zeron_harness::CancellationToken;
 
 #[derive(Deserialize, serde::Serialize)]
 enum Target {
@@ -146,8 +148,7 @@ fn execute(db: &Path, request: Request) -> Result<Value> {
             data,
             &operation,
             &cwd,
-            None,
-            Some(&target),
+            Selection::Composer(target),
             startup.as_deref(),
         ),
         Request::CreateWorktree {
@@ -224,6 +225,7 @@ fn execute(db: &Path, request: Request) -> Result<Value> {
                     .as_ref()
                     .map(|(op, _)| op.as_str())
                     .unwrap_or(directory.to_str().context("invalid worktree directory")?),
+                None,
             )?;
             if store.was_removed(&common, &directory)? {
                 return Ok(Value::Null);
@@ -270,24 +272,101 @@ fn legacy(store: &Store, data: &Path, dir: &Path) -> Result<bool> {
     Ok(dir.parent() == Some(data.join("worktrees").as_path())
         && name.len() == 32
         && name.bytes().all(|b| b.is_ascii_hexdigit())
-        && store.session_used_directory(dir)?)
+        && store.legacy_session_used_directory(dir)?)
 }
 
-fn lock(data: &Path, operation: &str) -> Result<File> {
-    lock_in(&data.join("worktree-locks"), operation)
+fn check_cancelled(cancel: Option<&CancellationToken>) -> Result<()> {
+    ensure!(!cancel.is_some_and(CancellationToken::is_cancelled), "checkout cancelled");
+    Ok(())
 }
 
-fn lock_in(dir: &Path, operation: &str) -> Result<File> {
+fn acquire(file: File, cancel: Option<&CancellationToken>) -> Result<File> {
+    if cancel.is_none() {
+        file.lock()?;
+        return Ok(file);
+    }
+    // A cancelled helper must be able to exit while another process owns the lock.
+    loop {
+        check_cancelled(cancel)?;
+        match file.try_lock() {
+            Ok(()) => break,
+            Err(std::fs::TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(25)),
+            Err(std::fs::TryLockError::Error(e)) => return Err(e.into()),
+        }
+    }
+    check_cancelled(cancel)?;
+    Ok(file)
+}
+
+fn lock(data: &Path, operation: &str, cancel: Option<&CancellationToken>) -> Result<File> {
     use sha2::{Digest, Sha256};
-    std::fs::create_dir_all(dir)?;
+    let dir = data.join("worktree-locks");
+    std::fs::create_dir_all(&dir)?;
     let file = OpenOptions::new()
         .read(true)
         .write(true)
         .create(true)
         .truncate(false)
         .open(dir.join(format!("{:x}", Sha256::digest(operation.as_bytes()))))?;
-    file.lock()?;
-    Ok(file)
+    acquire(file, cancel)
+}
+
+// All launchers see the same Git admin directory, even with separate journals.
+// Serialize gix's occupancy check and registration, never the setup command.
+fn repository_lock(common: &Path, cancel: Option<&CancellationToken>) -> Result<File> {
+    #[cfg(unix)]
+    let file: File = {
+        use rustix::fs::{Mode, OFlags, open};
+        open(
+            common,
+            OFlags::RDONLY | OFlags::CLOEXEC | OFlags::DIRECTORY | OFlags::NOFOLLOW,
+            Mode::empty(),
+        )?.into()
+    };
+    #[cfg(windows)]
+    let file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        let file = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .custom_flags(0x00200000)
+            .open(common.join("zerune-worktrees.lock"))?;
+        ensure!(file.metadata()?.is_file(), "Invalid repository lock");
+        file
+    };
+    acquire(file, cancel)
+}
+
+// Bound readiness metadata to a linked registration. Git removes the marker
+// with the registration, so a new checkout of the same branch starts clean.
+const PENDING: &str = "zerune-incomplete";
+
+fn registration(common: &Path, checkout: &Path) -> Result<Option<Dir>> {
+    let private = Repository::open(checkout)?.git_dir()?;
+    if private == common {
+        return Ok(None);
+    }
+    ensure!(
+        private.parent() == Some(common.join("worktrees").as_path()),
+        "Unexpected Git registration"
+    );
+    let root = Dir::open_ambient_dir(common, cap_std::ambient_authority())?;
+    let entries = root.open_dir("worktrees")?;
+    let name = private.file_name().context("Invalid Git registration")?;
+    Ok(Some(entries.open_dir(name)?))
+}
+
+fn mark_pending(common: &Path, checkout: &Path) -> Result<Dir> {
+    let admin = registration(common, checkout)?.context("Expected linked worktree")?;
+    match admin.create_dir(PENDING) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists
+            && admin.symlink_metadata(PENDING)?.is_dir() => {}
+        Err(e) => return Err(e.into()),
+    }
+    Ok(admin)
 }
 
 pub(crate) fn create(
@@ -298,35 +377,57 @@ pub(crate) fn create(
     base: Option<&str>,
     startup: Option<&str>,
 ) -> Result<Value> {
-    create_for(store, data, operation, cwd, base, None, startup)
+    create_for(store, data, operation, cwd, Selection::Generated(base), startup)
 }
 
-/// Follow the composer's branch selection. Like packages/core/src/worktree.ts,
-/// generate a name only when the caller leaves the workspace unnamed.
-pub(crate) fn create_for_chat(
-    store: &Store,
-    data: &Path,
-    operation: &str,
+enum Selection<'a> {
+    Generated(Option<&'a str>),
+    Composer(Target),
+    Chat(Target, CancellationToken),
+}
+
+/// A chat selects the branch itself. Creating a different ref requires an explicit
+/// new name. As in packages/core/src/worktree.ts, anonymous isolation generates one.
+pub(crate) async fn create_for_chat(
+    db: &Path,
+    operation: String,
     cwd: &Path,
     branch: Option<&str>,
-    workspace_name: Option<&str>,
+    new_branch: Option<&str>,
 ) -> Result<Value> {
-    let target = match workspace_name.or(branch) {
-        Some(name) if Some(name) == branch => Target::Checkout(name.into()),
-        Some("") | None => {
-            let repo = Repository::open(cwd)?;
-            let mut names = worktree_name::suggestions();
-            let name = loop {
-                let name = names.next().context("No generated branch names left. Supply workspaceName.")?;
-                if repo.local_tip(&name)?.is_none() {
-                    break name;
-                }
-            };
-            Target::Create { base: branch.map(str::to_owned), name }
-        }
-        Some(name) => Target::Create { base: branch.map(str::to_owned), name: name.into() },
+    static WORKERS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+    let permit = WORKERS.acquire().await?;
+    let cancel = CancellationToken::new();
+    let _stop = cancel.clone().drop_guard();
+    let db = db.to_owned();
+    let cwd = cwd.to_owned();
+    let target = match (branch, new_branch) {
+        (Some(name), None) => Some(Target::Checkout(name.into())),
+        (base, Some(name)) => Some(Target::Create { base: base.map(str::to_owned), name: name.into() }),
+        (None, None) => None,
     };
-    create_for(store, data, operation, cwd, None, Some(&target), None)
+    tokio::task::spawn_blocking(move || {
+        let _permit = permit;
+        check_cancelled(Some(&cancel))?;
+        let data = db.parent().context("missing sidecar data directory")?.canonicalize()?;
+        let store = Store::open(&db)?;
+        let target = match target {
+            Some(target) => target,
+            None => {
+                let repo = Repository::open(&cwd)?;
+                let mut names = worktree_name::suggestions();
+                let name = loop {
+                    check_cancelled(Some(&cancel))?;
+                    let name = names.next().context("No generated branch names left. Supply newBranch.")?;
+                    if repo.local_tip(&name)?.is_none() {
+                        break name;
+                    }
+                };
+                Target::Create { base: None, name }
+            }
+        };
+        create_for(&store, &data, &operation, &cwd, Selection::Chat(target, cancel), None)
+    }).await?
 }
 
 fn create_for(
@@ -334,28 +435,42 @@ fn create_for(
     data: &Path,
     operation: &str,
     cwd: &Path,
-    base: Option<&str>,
-    target: Option<&Target>,
+    request: Selection<'_>,
     startup: Option<&str>,
 ) -> Result<Value> {
+    let (base, target, cancel) = match &request {
+        Selection::Generated(base) => (*base, None, None),
+        Selection::Composer(target) => (None, Some(target), None),
+        Selection::Chat(target, cancel) => (None, Some(target), Some(cancel)),
+    };
     let selection = target.map(serde_json::to_string).transpose()?;
     ensure!(!operation.is_empty(), "missing worktree request ID");
-    let _guard = lock(data, operation)?;
+    check_cancelled(cancel)?;
+    let _guard = lock(data, operation, cancel)?;
     let cwd = cwd.canonicalize()?;
     let repo = Repository::open(&cwd)?;
     let common = repo.common_dir()?;
-    // gix checks branch occupancy before it writes the linked worktree registration.
-    let branch_guard = target
-        .map(|t| {
-            lock_in(
-                &data.join("branch-locks"),
-                &serde_json::to_string(&(&common, t.name()))?,
-            )
-        })
-        .transpose()?;
+    let branch_guard = repository_lock(&common, cancel)?;
     let mut entry = match store.worktree(operation, &common, &cwd, base, selection.as_deref())? {
         Some(entry) => entry,
         None => {
+            // Resolve under the repository lock before reserving a directory. Borrowing
+            // never writes an ownership row or runs setup on someone else's checkout.
+            if let Selection::Chat(Target::Checkout(branch), _) = &request
+                && let Some((directory, dirty)) = repo.branch_checkout(branch)?
+            {
+                store.ensure_reusable(&common, &directory)?;
+                if let Some(admin) = registration(&common, &directory)? {
+                    ensure!(
+                        matches!(admin.symlink_metadata(PENDING), Err(e) if e.kind() == std::io::ErrorKind::NotFound),
+                        "Worktree is not ready for reuse. Check project setup at {}", directory.display()
+                    );
+                }
+                return Ok(json!({
+                    "directory":directory, "branch":branch, "worktreeAction":"reused", "dirty":dirty
+                }));
+            }
+            check_cancelled(cancel)?;
             let key = uuid::Uuid::new_v4().simple().to_string();
             let parent = data.join("worktrees");
             std::fs::create_dir_all(&parent)?;
@@ -379,6 +494,7 @@ fn create_for(
                     .map(str::to_owned),
             };
             loop {
+                check_cancelled(cancel)?;
                 match entry.directory.symlink_metadata() {
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                         if store.reserve_worktree(
@@ -401,7 +517,11 @@ fn create_for(
         }
     };
     let branch = target.map_or_else(|| format!("rune/{}", entry.key), |t| t.name().to_owned());
-    let response = json!({"directory":entry.directory,"branch":branch});
+    let mut response = json!({"directory":entry.directory,"branch":branch});
+    if matches!(request, Selection::Chat(..)) {
+        response["worktreeAction"] = json!("created");
+        response["dirty"] = json!(false);
+    }
     match &entry.phase {
         Phase::Ready => {
             repo.verify(&entry.directory)?;
@@ -432,16 +552,32 @@ fn create_for(
             Some(Target::Create { .. }) => Branch::New(&branch),
             None => Branch::Legacy(&branch),
         };
+        let vacant = !entry.directory.try_exists()?;
+        // Once checkout starts, finish recording its ownership and readiness.
+        if let Err(error) = check_cancelled(cancel) {
+            if !resume {
+                store.release_reservation(operation, &entry)?;
+            }
+            return Err(error);
+        }
         if let Err(e) = repo.checkout(&entry.directory, checkout, &entry.commit, resume) {
+            if vacant && repo.verify(&entry.directory).is_ok() {
+                mark_pending(&common, &entry.directory)?;
+            }
             store.advance_worktree(operation, &mut entry, Event::Fail(format!("{e:#}")))?;
             return Err(e);
         }
+    }
+    repo.verify(&entry.directory)?;
+    let admin = mark_pending(&common, &entry.directory)?;
+    if matches!(entry.phase, Phase::CheckingOut) {
         store.advance_worktree(operation, &mut entry, Event::Created)?;
     }
-    drop(branch_guard);
     if let Some(command) = entry.startup.clone() {
         store.advance_worktree(operation, &mut entry, Event::BeginSetup)?;
+        drop(branch_guard);
         if let Err(e) = setup(&command, &cwd, &entry.directory) {
+            drop(admin);
             // Removing a named checkout would strand its branch and prevent reuse on retry.
             let removed = target.is_none()
                 && matches!(
@@ -462,8 +598,9 @@ fn create_for(
             store.advance_worktree(operation, &mut entry, Event::Fail(error.clone()))?;
             bail!("{error}");
         }
+        repo.verify(&entry.directory)?;
     }
-    repo.verify(&entry.directory)?;
+    admin.remove_dir(PENDING)?;
     store.advance_worktree(operation, &mut entry, Event::Finish)?;
     Ok(response)
 }

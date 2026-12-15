@@ -20,9 +20,10 @@ pub(super) enum OutboundDrain { Empty, Sent, Closed }
 pub(super) fn drain_outbound(conn: &mut ActiveConn) -> OutboundDrain {
     let mut queued = false;
     while let Ok(out) = conn.out_rx.try_recv() {
-        let msg = outbound_message(out, &mut conn.in_flight);
-        conn.pending_writes.push_back(Message::Text(msg.to_string().into()));
-        queued = true;
+        for msg in outbound_message(out, &mut conn.protocol, &conn.ctx.options) {
+            conn.pending_writes.push_back(Message::Text(msg.to_string().into()));
+            queued = true;
+        }
     }
     if !queued && conn.write_state == WriteState::Idle { return OutboundDrain::Empty; }
     if flush_conn(conn) {
@@ -91,7 +92,7 @@ fn dispatch_text_frame(conn: &mut ActiveConn, text: &str) -> Option<ConnExit> {
             if outcome == SendOutcome::Failed { write_failed = true; }
             outcome
         },
-        text, &conn.ctx.options, &conn.ctx.calls, &conn.ctx.waker, &conn.ctx.shared, &conn.out, &mut conn.in_flight,
+        text, &conn.ctx.options, &conn.ctx.calls, &conn.ctx.waker, &conn.ctx.shared, &conn.out, &mut conn.protocol,
     );
     match action {
         FrameAction::Initialized => conn.ready.on_initialized(),

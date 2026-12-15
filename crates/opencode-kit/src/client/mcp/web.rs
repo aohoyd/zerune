@@ -479,18 +479,20 @@ async fn serve(
     let (tx, out_rx) = channel();
     let out_tx = Outbox { tx, bell: guard.bell };
     let out = out_tx.clone();
-    if !transition(shared, move |_| Some(Conn::Open { out, ready: None, list_changed: true }), waker) {
+    if !transition(shared, move |_| Some(Conn::Open { out, phase: super::Phase::Listing, catalog: rune_mcp_protocol::Catalog::Dynamic }), waker) {
         return StepOutcome::Shutdown;
     }
-    let mut in_flight = 0usize;
+    let mut protocol = rune_mcp_protocol::State::default();
     let mut frames = Vec::new();
     loop {
         if let Some(exit) = check_serving(shared, control) {
             return exit;
         }
         while let Ok(reply) = out_rx.try_recv() {
-            if guard.ws.send_with_str(&outbound_message(reply, &mut in_flight).to_string()).is_err() {
-                return StepOutcome::Done;
+            for frame in outbound_message(reply, &mut protocol, options) {
+                if guard.ws.send_with_str(&frame.to_string()).is_err() {
+                    return StepOutcome::Done;
+                }
             }
         }
         {
@@ -505,7 +507,7 @@ async fn serve(
                 let mut send = |m: &Value| {
                     if guard.ws.send_with_str(&m.to_string()).is_ok() { SendOutcome::Flushed } else { SendOutcome::Failed }
                 };
-                match handle_frame(server, &mut send, raw, options, calls, waker, shared, &out_tx, &mut in_flight) {
+                match handle_frame(server, &mut send, raw, options, calls, waker, shared, &out_tx, &mut protocol) {
                     FrameAction::Initialized => apply_event(control, Event::SocketInitialized),
                     FrameAction::ReceiverDropped => return StepOutcome::Shutdown,
                     FrameAction::Continue | FrameAction::ToolsQueued(_) | FrameAction::ToolsFlushed => {}

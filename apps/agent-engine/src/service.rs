@@ -3,6 +3,9 @@ mod discovery;
 mod input;
 mod queue;
 mod rewind;
+mod turn;
+pub(crate) use turn::MAX_PENDING_INPUTS;
+use turn::{Effect, Event, Turn, step};
 use input::Input;
 use queue::Delivery;
 use std::collections::HashMap;
@@ -13,7 +16,7 @@ use anyhow::{Context, Result, bail, ensure};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 use zeron_harness::{CancellationToken, SteerMessage, TurnControl};
 use zeron_proto::{AgentEvent, UserInputAnswer};
 
@@ -138,88 +141,6 @@ enum Command {
     },
 }
 
-enum Turn {
-    Replacing(Box<(Live, Run)>),
-    ReplacementStopped(String),
-    Running,
-    Awaiting {
-        request: String,
-        reply: oneshot::Sender<Vec<UserInputAnswer>>,
-        input: Input,
-    },
-    Stopping,
-    Settled(std::time::Instant),
-}
-
-enum Event {
-    Replace(Box<(Live, Run)>),
-    Closed,
-    Ask(oneshot::Sender<Vec<UserInputAnswer>>, Input),
-    Answer(String, Vec<UserInputAnswer>),
-    Stop,
-    Done,
-    Begin,
-}
-
-enum Effect {
-    Launch(Box<(Live, Run)>),
-    Interrupted(String),
-    None,
-    Request(String),
-    Answer(oneshot::Sender<Vec<UserInputAnswer>>, Vec<UserInputAnswer>, Value),
-    Interrupt,
-}
-
-fn step(state: &mut Turn, event: Event) -> Result<Effect> {
-    match event {
-        Event::Replace(next) if matches!(state, Turn::Settled(_)) => {
-            *state = Turn::Replacing(next);
-            Ok(Effect::Interrupt)
-        }
-        Event::Stop if let Turn::Replacing(next) = state => {
-            *state = Turn::ReplacementStopped(next.0.message.clone());
-            Ok(Effect::None)
-        }
-        Event::Closed => Ok(match std::mem::replace(state, Turn::Stopping) {
-            Turn::Replacing(next) => Effect::Launch(next),
-            Turn::ReplacementStopped(message) => Effect::Interrupted(message),
-            _ => Effect::None,
-        }),
-        Event::Ask(reply, input) if matches!(state, Turn::Running) => {
-            let request = uuid::Uuid::new_v4().to_string();
-            *state = Turn::Awaiting {
-                request: request.clone(),
-                reply, input,
-            };
-            Ok(Effect::Request(request))
-        }
-        Event::Answer(id, answers) => {
-            ensure!(
-                matches!(state,Turn::Awaiting {request,..} if *request == id),
-                "input request expired"
-            );
-            let Turn::Awaiting { reply, input, .. } = std::mem::replace(state, Turn::Running) else {
-                unreachable!()
-            };
-            let resolved = input.resolve(&id, &answers);
-            Ok(Effect::Answer(reply, answers, resolved))
-        }
-        Event::Stop if matches!(state, Turn::Running | Turn::Awaiting { .. }) => {
-            *state = Turn::Stopping;
-            Ok(Effect::Interrupt)
-        }
-        Event::Begin if matches!(state, Turn::Settled(_)) => {
-            *state = Turn::Running;
-            Ok(Effect::None)
-        }
-        Event::Done => {
-            *state = Turn::Settled(std::time::Instant::now());
-            Ok(Effect::None)
-        }
-        _ => Ok(Effect::None),
-    }
-}
-
 struct Live {
     generation: String,
     proposal: crate::plan_wire::Capture,
@@ -257,8 +178,10 @@ impl Manager {
             };
             let response = match serde_json::from_str::<Envelope>(&line) {
                 Ok(Envelope { id, command: Command::Rename { session, title }, .. }) if title.is_empty() => {
-                    crate::titles::regenerate(&self.path, &self.store, &session, key, &id)?;
-                    continue;
+                    match crate::titles::regenerate(&self.path, &self.store, &session, key, &id) {
+                        Ok(()) => continue,
+                        Err(error) => json!({"id":id,"error":error.to_string()}),
+                    }
                 }
                 Ok(Envelope { id, command: query @ (Command::Options { .. } | Command::Invocations { .. }), .. }) => {
                     self.discover(key, id, query)?;
@@ -272,12 +195,7 @@ impl Manager {
                     self.store.replied(key, json!({"id":id,"result":null}))?;
                     return Ok(false);
                 }
-                Ok(Envelope { id, queue_if_busy: true, command: Command::Send { session, message, boundary: None, .. } })
-                    if self.busy(&session) || self.store.has_queued_prompt(&session)? => {
-                    self.store.queue_prompt(&session, &message, &line)?;
-                    json!({"id":id,"result":{"queued":true}})
-                }
-                Ok(Envelope { id, command, .. }) => match self.command(command) {
+                Ok(Envelope { id, command, queue_if_busy }) => match self.submit(command, queue_if_busy, &line) {
                     Ok(value) => json!({"id":id,"result":value}),
                     Err(error) => json!({"id":id,"error":error.to_string()}),
                 },
@@ -291,6 +209,17 @@ impl Manager {
 
     fn busy(&self, session: &str) -> bool {
         self.live.get(session).is_some_and(|live| !matches!(live.state, Turn::Settled(_)))
+    }
+
+    fn submit(&mut self, command: Command, queue_if_busy: bool, line: &str) -> Result<Value> {
+        if queue_if_busy
+            && let Command::Send { session, message, boundary: None, .. } = &command
+            && (self.busy(session) || self.store.has_queued_prompt(session)?)
+        {
+            self.store.queue_prompt(session, message, line)?;
+            return Ok(json!({"queued":true}));
+        }
+        self.command(command)
     }
 
     fn command(&mut self, command: Command) -> Result<Value> {
@@ -436,7 +365,11 @@ impl Manager {
             Command::Rewind { session, boundary } => self.rewind(&session, boundary.as_deref()),
             Command::Fork { session, destination, before, title } => self.store.fork(&session, &destination, before.as_deref(), &title),
             Command::List => Ok(json!(self.store.sessions()?)),
-            Command::Read { session, after } => Ok(json!(self.store.events(&session, after)?)),
+            Command::Read { session, after } => {
+                let mut rows = self.store.events(&session, after)?;
+                crate::codex_model::recover(rows.iter_mut());
+                Ok(Value::Array(rows))
+            }
             Command::Send {
                 boundary, session,
                 message,
@@ -510,17 +443,7 @@ impl Manager {
                 if let Some(token) = self.live.get(&session).and_then(|live| live.request.env.get(crate::plan_wire::GATE))
                     && let Some(next) = request.env.get_mut(crate::plan_wire::GATE) { next.clone_from(token); }
                 let options = json!({"model":request.model,"reasoning":reasoning,"access":request.access,"plan":request.plan});
-                request.mcp = Some(zeron_proto::McpServer {
-                    name: "rune".into(),
-                    command: std::env::current_exe()?.to_string_lossy().into_owned(),
-                    args: vec![
-                        "mcp".into(),
-                        self.path.to_string_lossy().into_owned(),
-                        session.clone(),
-                    ],
-                    env: Default::default(),
-                    http: None,
-                });
+                crate::integrations::configure(&mut request, &self.path, &session, &id)?;
                 let reuse = self
                     .live
                     .get(&session)
@@ -546,11 +469,6 @@ impl Manager {
                         !prev.control.background_live(),
                         "agent is running background work; keep its current configuration or wait for it to finish"
                     );
-                }
-                if request.plan
-                    && let Some(mcp) = request.mcp.as_mut()
-                {
-                    mcp.args.push("--plan".into());
                 }
                 // Reserve delivery before recording the user message. A rejected steer stays queued.
                 let permit = self.reserve_steer(&session, reuse)?;
@@ -644,10 +562,15 @@ impl Manager {
                 if let Effect::Answer(reply, answers, resolved) =
                     step(&mut live.state, Event::Answer(request, answers))?
                 {
-                    reply
-                        .send(answers)
-                        .map_err(|_| anyhow::anyhow!("agent stopped waiting"))?;
-                    self.store.append(&session, &live.message, &resolved, None)?;
+                    let delivered = reply.send(answers).is_ok();
+                    let event = if delivered { resolved } else {
+                        json!({"type":"inputResolved","request":resolved["request"],"approvedPlan":false})
+                    };
+                    if let Err(error) = self.store.append(&session, &live.message, &event, None) {
+                        self.fail_turn(&session, "resolve input", &error);
+                        return Err(error);
+                    }
+                    ensure!(delivered, "agent stopped waiting");
                 }
                 Ok(Value::Null)
             }
@@ -660,36 +583,61 @@ impl Manager {
         tokio::spawn(run.drive(cancel, self.signals.clone()));
     }
 
-    fn signal(&mut self, signal: Signal) -> Result<()> {
-        let Signal {
-            session,
-            message,
-            update,
-        } = signal;
-        let Some(live) = self.live.get_mut(&session) else {
+    fn signal(&mut self, signal: Signal) {
+        let Signal { session, message, update } = signal;
+        let operation = match &update {
+            Update::Event(AgentEvent::Subagent { .. }) => "subagent",
+            Update::Event(_) => "event",
+            Update::Input(..) => "input",
+            Update::AsyncQuestion(_) => "async question",
+            Update::Closed(_) => "close",
+        };
+        if let Err(error) = self.apply_signal(&session, &message, update) {
+            self.fail_turn(&session, operation, &error);
+        }
+    }
+
+    fn fail_turn(&mut self, session: &str, operation: &'static str, error: &anyhow::Error) {
+        crate::diagnostics::failure(&self.path, operation, error);
+        let Some(live) = self.live.remove(session) else { return };
+        live.cancel.cancel();
+        // Detach this generation before the driver sends its final events. Never
+        // advance a queued prompt automatically after a failed journal write.
+        let done = json!({"type":"done","status":"errored",
+            "error":"Could not record an agent event. Check the local session journal."});
+        self.park_queue(session);
+        if let Err(e) = self.store.append(session, &live.message, &done, None) {
+            crate::diagnostics::failure(&self.path, "record failure", &e);
+        }
+    }
+
+    fn apply_signal(&mut self, session: &str, generation: &str, update: Update) -> Result<()> {
+        let Some(live) = self.live.get_mut(session) else {
             return Ok(());
         };
-        if live.generation != message {
+        if live.generation != generation {
             return Ok(());
         }
-        if matches!(live.state, Turn::Replacing(_) | Turn::ReplacementStopped(_)) {
+        if matches!(live.state, Turn::Replacing(_) | Turn::ReplacementStopped(_) | Turn::InputRejected) {
             if matches!(update, Update::Closed(_)) {
                 let effect = step(&mut live.state, Event::Closed)?;
-                self.live.remove(&session);
+                self.live.remove(session);
                 match effect {
                     Effect::Launch(next) => {
                         let (live, run) = *next;
                         self.launch(live, run);
                     }
                     Effect::Interrupted(message) => {
-                        self.store.append(&session, &message, &json!({"type":"done","status":"interrupted"}), None)?;
+                        self.store.append(session, &message, &json!({"type":"done","status":"interrupted"}), None)?;
                     }
+                    Effect::None => self.store.close_children(Some(session))?,
                     _ => unreachable!(),
                 }
             }
             return Ok(());
         }
-        let message = live.message.clone();
+        let closed = matches!(update, Update::Closed(_));
+        let message = &live.message;
         let (body, native) = match update {
             // Codex retries a steer racing completion as a new turn.
             Update::Event(AgentEvent::Steered { .. }) if matches!(live.state, Turn::Settled(_))
@@ -700,7 +648,7 @@ impl Manager {
             }
             Update::Event(mut event) => {
                 if let Some(plan) = live.proposal.step(&mut event) {
-                    self.store.append(&session, &message, &json!({"type":"planProposed","plan":plan}), None)?;
+                    self.store.append(session, message, &json!({"type":"planProposed","plan":plan}), None)?;
                 }
                 if matches!(event, AgentEvent::Done { .. }) {
                     // An idle Codex writer can emit another Done as it shuts down.
@@ -715,14 +663,30 @@ impl Manager {
             // An async message leaves the turn free to work and to ask a blocking RPC.
             Update::AsyncQuestion(form) => (form, None),
             Update::Input(questions, reply) => {
+                if self.store.workspace_child(session)? {
+                    if matches!(step(&mut live.state, Event::RejectInput)?, Effect::Interrupt) {
+                        live.cancel.cancel();
+                        let _ = reply.send(Vec::new());
+                        self.store.append(session, message, &json!({
+                            "type":"done", "status":"errored",
+                            "error":"This turn needs interactive input or approval. Start it in Rune desktop to answer questions and review requests."
+                        }), None)?;
+                    }
+                    return Ok(());
+                }
                 let plan = questions.first().filter(|q| questions.len() == 1
                     && live.request.env.get(crate::plan_wire::GATE) == Some(&q.header));
                 let input = match plan {
                     Some(_) => Input::Plan,
                     None => Input::form(live.request.harness, &questions),
                 };
-                let Effect::Request(request) = step(&mut live.state, Event::Ask(reply, input))? else {
-                    return Ok(());
+                let request = match step(&mut live.state, Event::Ask(reply, input))? {
+                    Effect::Request(id) => id,
+                    Effect::Decline(reply) => {
+                        let _ = reply.send(Vec::new());
+                        return Ok(());
+                    }
+                    _ => return Ok(()),
                 };
                 (
                     match plan {
@@ -738,11 +702,11 @@ impl Manager {
                 )
             }
             Update::Closed(result) => {
-                let ended = self.live.remove(&session).context("missing live turn")?;
-                if matches!(ended.state, Turn::Settled(_)) {
-                    return self.store.close_children(Some(&session));
+                if matches!(live.state, Turn::Settled(_)) {
+                    self.live.remove(session);
+                    return self.store.close_children(Some(session));
                 }
-                let status = if ended.cancel.is_cancelled() {
+                let status = if live.cancel.is_cancelled() {
                     "interrupted"
                 } else {
                     "errored"
@@ -754,7 +718,10 @@ impl Manager {
             }
         };
         self.store
-            .append(&session, &message, &body, native.as_deref())?;
+            .append(session, message, &body, native.as_deref())?;
+        if closed {
+            self.live.remove(session);
+        }
         Ok(())
     }
 }
@@ -783,7 +750,7 @@ pub async fn serve(path: &Path) -> Result<()> {
             }
             signal = rx.recv() => {
                 let Some(signal) = signal else {bail!("session channel closed")};
-                manager.signal(signal)?;
+                manager.signal(signal);
             }
         }
     }
@@ -793,7 +760,7 @@ pub async fn serve(path: &Path) -> Result<()> {
     }
     while !manager.live.is_empty() {
         let signal = rx.recv().await.context("session channel closed")?;
-        manager.signal(signal)?;
+        manager.signal(signal);
     }
     Ok(())
 }

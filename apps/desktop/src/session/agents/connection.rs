@@ -170,7 +170,7 @@ pub(crate) fn checkout_snapshot_once(directory: &str) -> Option<Value> {
     serde_json::from_slice::<Option<Value>>(&output.stdout).ok().flatten()
 }
 
-fn connect(mut cmd: Command, data: PathBuf, wake: Option<rune::Waker>) -> Result<Connection, String> {
+pub(super) fn connect(mut cmd: Command, data: PathBuf, wake: Option<rune::Waker>) -> Result<Connection, String> {
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

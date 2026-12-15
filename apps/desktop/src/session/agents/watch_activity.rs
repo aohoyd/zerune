@@ -144,8 +144,17 @@ pub(super) fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         } && !crate::surfaces::plan_review::pending_on(s, &tab.server, &tab.id);
         observe(&tab.server, &tab.id, &dir, working);
     }
+    // A delegated chat can use its parent's strip tab while reviewing its own
+    // checkout. Track the routed directory even when Projects is hidden.
+    if let Some((id, _)) = viewed
+        && super::checkout_tabs::local_tab(s, here)
+        && let Some(info) = s.session_untracked(id)
+        && info.parent.is_some() && info.archived().is_none()
+    {
+        observe(here, id, &info.directory, false);
+    }
     // Inbox navigation opens pages without adding strip tabs (inbox-model.ts:407-409).
-    if inputs.layout == TabLayout::Inbox {
+    if s.nav_surface() != crate::tabs::actions::NavSurface::Tabs {
         s.for_each_local_inbox_watch_session(|server, session, working| observe(server, &session.id, &session.directory, working));
     }
     // Entries left behind belonged to closed or archived sessions.

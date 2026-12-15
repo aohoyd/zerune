@@ -22,6 +22,7 @@ struct ToolbarModelMeta {
     selected: crate::pickers::Selection,
     presets: bool,
     show_agent: bool,
+    access: Option<&'static str>,
     has_effort: bool,
     badge_stamp: Option<(bool, Option<u64>)>,
     measured: OnceCell<ToolbarMeasured>,
@@ -88,6 +89,7 @@ impl ToolbarModelMeta {
             selected,
             presets,
             show_agent,
+            access: crate::pickers::access::stamp(s),
             has_effort,
             badge_stamp,
             measured: OnceCell::new(),
@@ -110,7 +112,9 @@ impl ToolbarModelMeta {
                 };
                 narrow::text_w(effort.as_ref(), UI)
             });
-            let agent = self.show_agent.then(|| model::capitalize(&self.selected.agent));
+            // packages/desktop/apps/desktop/src/shell/view/composer/toolbar.rs shows the
+            // agent alone. Native harnesses also expose access in this same picker.
+            let agent = self.show_agent.then(|| s.picker_mode_label());
             let model_name = s.model_name_for(model, None);
             let provider = if self.presets {
                 None
@@ -191,6 +195,7 @@ pub(super) fn items(s: &App, p: &Pal, scope: &str, queues: bool) -> Vec<El> {
         (
             &meta.selected.model,
             &meta.selected.agent,
+            meta.access,
             meta.show_agent,
             meta.presets,
             meta.badge_stamp,
@@ -235,6 +240,7 @@ pub(super) fn trailing(s: &App, p: &Pal, scope: &str) -> Vec<El> {
         (
             &meta.selected.model,
             &meta.selected.agent,
+            meta.access,
             meta.show_agent,
             meta.has_effort,
             meta.presets,

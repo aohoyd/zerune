@@ -1,4 +1,4 @@
-use super::{Command, Envelope, Manager};
+use super::{Command, Envelope, Manager, QueueEvent};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::OwnedPermit;
@@ -16,29 +16,47 @@ impl Manager {
         // Keep the entire wire request so attachments and command invocations survive a restart.
         for (session, message) in self.store.queued_heads()? {
             if self.busy(&session) { continue; }
-            let body = self.store.queued_body(&session, &message)?;
-            let envelope: Envelope = serde_json::from_str(&body)?;
-            if let Err(error) = self.command(envelope.command) {
-                let wire: Value = serde_json::from_str(&body)?;
-                if !self.store.sent(&session, &message)? {
-                    self.store.append(&session, &message, &json!({"type":"user","text":wire["text"],"metadata":wire["extras"]["metadata"]}), None)?;
-                }
-                self.store.append(&session, &message, &json!({"type":"done","status":"errored","error":error.to_string()}), None)?;
+            if let Err(error) = self.dispatch_head(&session, &message) {
+                // Preserve an unreadable prompt for recovery without blocking other sessions.
+                crate::diagnostics::failure(&self.path, "dispatch queue", &error);
+                self.park_queue(&session);
             }
-            self.store.dequeue_prompt(&session, &message)?;
         }
-
         Ok(())
     }
 
-    pub(super) fn steer_queued(&mut self, session: &str, message: &str) -> Result<Value> {
-        let body = self.store.queued_body(session, message)?;
-        let queued: Envelope = serde_json::from_str(&body)?;
+    pub(super) fn park_queue(&self, session: &str) {
+        if let Err(error) = self.store.queue_event(session, QueueEvent::Stop) {
+            crate::diagnostics::failure(&self.path, "park queue", &error);
+        }
+    }
+
+    fn queued_command(body: &str, session: &str, message: &str) -> Result<Command> {
+        let queued: Envelope = serde_json::from_str(body)?;
         ensure!(
             matches!(&queued.command, Command::Send { session: s, message: m, .. } if s == session && m == message),
             "invalid queued prompt"
         );
-        let result = self.deliver(queued.command, Delivery::Steer)?;
+        Ok(queued.command)
+    }
+
+    fn dispatch_head(&mut self, session: &str, message: &str) -> Result<()> {
+        let body = self.store.queued_body(session, message)?;
+        let command = Self::queued_command(&body, session, message)?;
+        if let Err(error) = self.command(command) {
+            let wire: Value = serde_json::from_str(&body)?;
+            if !self.store.sent(session, message)? {
+                self.store.append(session, message, &json!({"type":"user","text":wire["text"],"metadata":wire["extras"]["metadata"]}), None)?;
+            }
+            self.store.append(session, message, &json!({"type":"done","status":"errored","error":error.to_string()}), None)?;
+        }
+        self.store.dequeue_prompt(session, message)
+    }
+
+    pub(super) fn steer_queued(&mut self, session: &str, message: &str) -> Result<Value> {
+        let body = self.store.queued_body(session, message)?;
+        let command = Self::queued_command(&body, session, message)?;
+        let result = self.deliver(command, Delivery::Steer)?;
         self.store.dequeue_prompt(session, message)?;
         Ok(result)
     }

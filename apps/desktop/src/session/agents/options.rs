@@ -2,7 +2,7 @@ use super::{Harness, STATE, picker_scope};
 use crate::App;
 use opencode_kit::model::ModelRef;
 use serde_json::{Value, json};
-use session_view::pickers::Item as ModelItem;
+use opencode_pickers::Item as ModelItem;
 
 const GLOBAL: &str = "opencode.global.dat";
 
@@ -120,7 +120,8 @@ impl App {
         let levels = if id == "Default model" {
             catalog["reasoning"].as_array()
         } else {
-            catalog_model(catalog, id)?["reasoningLevels"].as_array().or_else(|| catalog["reasoning"].as_array())
+            catalog_model(catalog, id).and_then(|m| m["reasoningLevels"].as_array())
+                .or_else(|| catalog["reasoning"].as_array())
         }?;
         Some(levels)
     }
@@ -164,17 +165,22 @@ pub(crate) fn mode(s: &App) -> Option<&'static str> {
 }
 
 pub(crate) fn model(s: &App) -> Option<ModelRef> {
-    let (h, scope, _) = picker_scope(s)?;
+    let (h, scope, draft) = picker_scope(s)?;
     if h == Harness::OpenCode {
         return None;
     }
     let options = s.kernel.slots.get(&STATE).options.get(scope);
+    // Like packages/desktop/apps/desktop/src/session/composer/pickers/mod.rs
+    // picker_running, use the session's model when there's no explicit pick.
+    let id = options.and_then(|v| v["model"].as_str()).filter(|id| !id.is_empty())
+        .or_else(|| {
+            if draft { return None; }
+            let model = s.session_untracked(scope)?.model.as_deref()?;
+            (model.provider == h.id() && !model.id.is_empty()).then_some(model.id.as_str())
+        });
     Some(ModelRef {
         provider: h.label().into(),
-        id: options
-            .and_then(|v| v["model"].as_str())
-            .unwrap_or("Default model")
-            .into(),
+        id: id.unwrap_or("Default model").into(),
         variant: options
             .and_then(|v| v["reasoning"].as_str())
             .unwrap_or_default()
@@ -239,6 +245,9 @@ pub(crate) fn pick(s: &mut App, key: &str, effort: Option<&str>) -> bool {
     if !draft && current != h {
         return false;
     }
+    let keep_default = effort.is_some() && !draft && s.session_untracked(&scope)
+        .and_then(|info| info.model.as_deref())
+        .is_some_and(|m| m.provider == h.id() && m.id == id);
     let persist = s.persists();
     let state = s.kernel.slots.get_mut(&STATE);
     if draft {
@@ -254,9 +263,12 @@ pub(crate) fn pick(s: &mut App, key: &str, effort: Option<&str>) -> bool {
     } else if cfg["model"].as_str() != model {
         cfg["reasoning"] = Value::Null;
     }
-    cfg["model"] = json!(model);
+    // An effort change on a resolved default must not pin that model.
+    if !keep_default || cfg["model"].is_string() {
+        cfg["model"] = json!(model);
+    }
     if persist {
-        let record = json!({"harness":h.id(),"model":model,"reasoning":cfg["reasoning"]});
+        let record = json!({"harness":h.id(),"model":cfg["model"],"reasoning":cfg["reasoning"]});
         crate::storage::set_json(GLOBAL, LAST_MODEL, &record);
         if draft {
             crate::storage::set_json(GLOBAL, &draft_key(&scope), &record);

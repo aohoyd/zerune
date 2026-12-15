@@ -151,6 +151,7 @@ impl Run {
         let ask = publish.clone();
         let persistent = self.harness.supports_steering();
         let codex = self.harness.id() == zeron_proto::HarnessId::Codex;
+        let mut receipt = codex.then(|| crate::codex_model::prepare(&mut self.request)).flatten();
         let tag = codex.then(|| crate::codex_questions::prepare(&mut self.request));
         let controls = RunControls {
             realtime: None,
@@ -167,7 +168,7 @@ impl Run {
         let result = async {
             let mut stream = self.harness.run(self.request, controls).await?;
             while let Some(event) = stream.next().await {
-                let event = match event {
+                let mut event = match event {
                     Err(error) if codex => {
                         // The producer retains its sender until app-server teardown finishes.
                         while stream.next().await.is_some() {}
@@ -175,6 +176,9 @@ impl Run {
                     }
                     event => event?,
                 };
+                if matches!(event, AgentEvent::SessionStarted { .. }) && let Some(dir) = receipt.take() {
+                    crate::codex_model::resolve(dir, &mut event);
+                }
                 if matches!(event, AgentEvent::TextDelta { .. } | AgentEvent::ToolCall { .. } | AgentEvent::Done { .. }) {
                     crate::titles::launch(self.title.step(crate::titles::Trigger::Output));
                 }

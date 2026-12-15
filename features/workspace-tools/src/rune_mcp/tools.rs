@@ -82,6 +82,9 @@ impl LazyCatalog {
 
 /// Routes `call` to the host or plugin whose tool it names, in this window.
 pub(super) fn execute(host: &mut dyn RuneMcpHost, sid: &str, call: McpCall, tx: &mut Tx) {
+    if call.is_cancelled() {
+        return;
+    }
     let name = call.name.clone();
     let caller = call.session_id.as_deref().filter(|s| !s.is_empty()).unwrap_or(sid);
     if super::is_browser_tool(&name)

@@ -77,6 +77,22 @@ pub fn discover(
     with_refs: bool,
     target_repo: Option<&str>,
 ) -> Result<Value, String> {
+    discover_with_request(directory, with_refs, target_repo, None)
+}
+
+pub struct RequestBase<'a> {
+    pub repository: &'a str,
+    pub head: &'a str,
+    pub base: &'a str,
+    pub same_repository: bool,
+}
+
+pub fn discover_with_request(
+    directory: &Path,
+    with_refs: bool,
+    target_repo: Option<&str>,
+    request: Option<RequestBase<'_>>,
+) -> Result<Value, String> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let directory = directory.canonicalize().map_err(|e| e.to_string())?;
     let root =
@@ -153,7 +169,11 @@ pub fn discover(
                         .and_then(|n| n.split_once('/'))
                         .map(|(_, b)| b)
         });
-    let target_remote = match target_repo {
+    // The branch can change between the sidebar lookup and this Git read.
+    let request = request.filter(|r| {
+        target_repo.is_none() && branch.and_then(|b| b.strip_prefix("refs/heads/")) == Some(r.head)
+    });
+    let target_remote = match target_repo.or_else(|| request.as_ref().map(|r| r.repository)) {
         Some(repo) => git(&["remote", "-v"])?.lines().find_map(|r| {
             let (name, value) = r.split_once('\t')?;
             let url = value.strip_suffix(" (fetch)")?;
@@ -161,6 +181,23 @@ pub fn discover(
         }),
         None => None,
     };
+    let mut default_ref = default_ref.map(str::to_owned);
+    if let (Some(request), Some(remote)) = (request, target_remote.as_deref()) {
+        let tracking = format!("refs/remotes/{remote}/{}", request.base);
+        let local = format!("refs/heads/{}", request.base);
+        let tracked = refs.contains(&tracking.as_str());
+        // Prefer the short local name only when it represents the target tip.
+        // A stale local branch must not override its remote-tracking ref.
+        if request.same_repository && refs.contains(&local.as_str())
+            && (!tracked || git(&["rev-parse", &local, &tracking]).is_ok_and(|tips| {
+                tips.split_once('\n').is_some_and(|(a, b)| a == b)
+            }))
+        {
+            default_ref = Some(local);
+        } else if tracked {
+            default_ref = Some(tracking);
+        }
+    }
     Ok(
         json!({"root": root, "prefix": prefix, "repository":common, "branch":branch, "detached":detached,
         "remote":remote, "refs":refs, "defaultRef":default_ref, "targetRemote":target_remote}),

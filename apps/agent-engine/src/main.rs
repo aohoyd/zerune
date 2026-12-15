@@ -3,8 +3,11 @@
 mod bridge;
 mod checkout_watch;
 mod codex_images;
+mod codex_model;
 mod codex_questions;
+mod diagnostics;
 mod driver;
+mod integrations;
 mod plan_wire;
 mod mcp;
 mod service;
@@ -40,7 +43,7 @@ async fn main() -> Result<()> {
                 .ok_or_else(|| anyhow::anyhow!("missing database path"))?;
             let path = std::path::Path::new(arg);
             if std::env::args().nth(1).as_deref() == Some("daemon") {
-                service::serve(path).await
+                service::serve(path).await.inspect_err(|e| diagnostics::failure(path, "daemon", e))
             } else {
                 bridge::connect(
                     path,
@@ -55,35 +58,32 @@ async fn main() -> Result<()> {
             }
         }
         Some("opencode-tool") => {
-            use std::io::Read;
+            use std::io::{Read, Write};
             let mut input = String::new();
-            std::io::stdin().read_to_string(&mut input)?;
+            std::io::stdin().read_line(&mut input)?;
+            anyhow::ensure!(input.ends_with('\n'), "incomplete tool request");
             let request: serde_json::Value = serde_json::from_str(&input)?;
             let db = std::env::args_os()
                 .nth(2)
                 .ok_or_else(|| anyhow::anyhow!("missing database path"))?;
             let db = std::path::Path::new(&db);
-            bridge::ensure_running(db).await?;
-            let origin = request["session"]
-                .as_str()
-                .ok_or_else(|| anyhow::anyhow!("missing session"))?;
-            store::Store::open(db)?.register_opencode(
-                origin,
-                request["cwd"]
-                    .as_str()
-                    .ok_or_else(|| anyhow::anyhow!("missing working directory"))?,
-            )?;
-            let result = mcp::call(
-                db,
-                origin,
-                request["name"].as_str().unwrap_or_default(),
-                &request["arguments"],
-                request["plan"] == true,
-            )
-            .await?;
-            println!("{result}");
+            // Tokio waits for blocking stdin reads at shutdown. The desktop keeps
+            // this pipe open until cancellation or the helper exits.
+            let (closed, cancelled) = tokio::sync::oneshot::channel();
+            std::thread::spawn(move || {
+                let _ = std::io::stdin().read(&mut [0]);
+                let _ = closed.send(());
+            });
+            tokio::select! {
+                biased;
+                _ = cancelled => return Ok(()),
+                result = mcp::desktop(db, &request) => writeln!(std::io::stdout().lock(), "{}", result?)?,
+            }
             Ok(())
         }
+        Some("mcp-settings") => integrations::settings().await,
+        Some("mcp-external") => integrations::external().await,
+        Some("mcp-standalone") => mcp::standalone().await,
         Some("mcp") => {
             let db = std::env::args_os()
                 .nth(2)
@@ -95,6 +95,7 @@ async fn main() -> Result<()> {
                 std::path::Path::new(&db),
                 &origin,
                 std::env::args().nth(4).as_deref() == Some("--plan"),
+                integrations::Launch::managed(std::path::Path::new(&db)),
             )
             .await
         }
@@ -168,6 +169,6 @@ async fn main() -> Result<()> {
             println!("{}", serde_json::to_string(&catalog)?);
             Ok(())
         }
-        _ => bail!("expected catalog, serve, daemon, mcp, opencode-tool, or shutdown"),
+        _ => bail!("expected catalog, serve, daemon, mcp, mcp-standalone, opencode-tool, or shutdown"),
     }
 }

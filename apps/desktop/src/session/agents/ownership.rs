@@ -84,6 +84,27 @@ pub fn managed(id: &str) -> bool {
     known.journals.contains(id) || known.children.contains_key(id)
 }
 
+// packages/desktop/apps/desktop/src/shell/panels.rs shares the containing tab's
+// strip with subagents. A delegated Rune chat has its own journal and checkout.
+// Its projected agents share that journal's strip, even inside a grandparent tab.
+pub(crate) fn panel_owner<'a>(app: &'a crate::App, id: &'a str) -> Option<&'a str> {
+    if !super::local(app) && !matches!(*app.source, crate::Source::Fixture) {
+        return None;
+    }
+    let index = INDEX.read().unwrap();
+    let known = index.contents();
+    if known.journals.contains(id) {
+        return Some(id);
+    }
+    let parent = app.session_untracked(id).and_then(|info| info.parent.as_deref());
+    if let Some(journal) = known.children.get(id) {
+        return parent.filter(|parent| *parent == journal);
+    }
+    // Until restore identifies the routed page, keep its saved panels from
+    // being permanently moved into the containing tab by adopt_child_strip.
+    (matches!(*index, Index::AwaitingSnapshot(_)) && parent.is_none()).then_some(id)
+}
+
 pub(super) fn journal(id: &str) -> Option<String> {
     INDEX.read().unwrap().contents().children.get(id).cloned()
 }

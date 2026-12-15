@@ -235,6 +235,7 @@ impl Gates {
 pub async fn run() -> Result<()> {
     let mut images = crate::codex_images::Source::from_env()?;
     let mut questions = crate::codex_questions::Wire::from_env();
+    let mut model = crate::codex_model::Capture::from_env();
     let binary = std::env::var_os(BINARY).context("missing plan provider executable")?;
     let mode = std::env::var_os(AFTER)
         .and_then(|v| v.into_string().ok())
@@ -242,12 +243,14 @@ pub async fn run() -> Result<()> {
     let gate = std::env::var_os(GATE).and_then(|v| v.into_string().ok());
     let mut cmd = Command::new(&binary);
     zeron_harness::compose_child_path(&mut cmd, Path::new(&binary));
+    cmd.args(std::env::args_os().skip(1));
+    crate::integrations::provider(&mut cmd);
     let mut child = cmd
-        .args(std::env::args_os().skip(1))
         .env_remove(BINARY)
         .env_remove(AFTER)
         .env_remove(GATE)
         .env_remove(crate::codex_questions::ENV)
+        .env_remove(crate::codex_model::ENV)
         .env_remove(crate::codex_images::DATABASE)
         .env_remove(crate::codex_images::SESSION)
         .stdin(Stdio::piped())
@@ -290,6 +293,7 @@ pub async fn run() -> Result<()> {
             }
             line = from_provider.next_line() => {
                 let Some(line) = line? else { break };
+                model.observe(&line);
                 if let Some(source) = images.as_mut().filter(|s| s.awaiting_steer())
                     && let Ok(frame) = serde_json::from_str(&line)
                 {

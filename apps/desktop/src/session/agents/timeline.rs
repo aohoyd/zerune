@@ -110,11 +110,20 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 }
                 a.model = opencode_kit::model::intern_model_opt(model);
             } else {
-                a.model = opencode_kit::model::intern_model_opt(ModelRef {
-                    id: raw.into(),
-                    provider: event["harness"].as_str().unwrap_or_default().into(),
+                let provider = event["harness"].as_str().unwrap_or_default();
+                let model = |id: &str| opencode_kit::model::intern_model_opt(ModelRef {
+                    id: id.into(),
+                    provider: provider.into(),
                     ..Default::default()
                 });
+                // Thread metadata can recover the current picker label for older
+                // journals, but cannot identify which model wrote a past reply.
+                a.model = if raw.is_empty() { None } else { model(raw) };
+                if matches!(provider, "codex" | "claude-code")
+                    && let Some(info) = s.sessions.iter_mut().find(|info| info.id == id)
+                {
+                    info.model = a.model.clone().or_else(|| event["threadModel"].as_str().and_then(model));
+                }
             }
         }
         "textDelta" => {
@@ -272,6 +281,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 })
                 .collect();
             s.add_pending(Pending::Form {
+                kind: None,
                 secret: None,
                 id: request,
                 session: id.into(),

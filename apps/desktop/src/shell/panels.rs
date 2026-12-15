@@ -27,8 +27,6 @@ use crate::surfaces::plan_review;
 
 pub(crate) static SIDE: Slot<SideState> = Slot::new();
 
-
-
 /// Untracked O(1) verification that `App::poll_plugins`'s cached `watched_stamp` still equals
 /// `expected` (covering projects, review state, server links, sessions, permissions, theme, etc.)
 /// without recomputing the full watched hash.
@@ -91,7 +89,7 @@ impl PanelsHost for App {
         fn command_strokes(&self, id: &str) -> Vec<Chord> = command_strokes;
     );
     fn panel_providers(&self) -> Vec<PanelRegistration> {
-        plan_review::providers(self)
+        plan_review::providers(dispatch::providers(self))
     }
     fn panel_list(&self, ctx: &PanelSessionCtx<'_>) -> Vec<PanelTabDesc> {
         if ctx.plugin == plan_review::PLUGIN { return plan_review::list(self, ctx.session_id) }
@@ -394,9 +392,7 @@ impl App {
         }
     }
 
-    /// The session whose side panel strip the routed session shows: its root's when a tab holds
-    /// that root, so a subagent's page shows its parent's tabs and a tab picked there is the
-    /// parent's too (official `session-layout.ts` `panelKey`, opencode#65957).
+    /// The owner of the routed session's panel strip (`session-layout.ts` `panelKey`).
     pub fn panel_session_id(&self) -> Option<&str> {
         match &*self.route {
             Route::PullRequests { .. } => Some("board"),
@@ -404,10 +400,18 @@ impl App {
         }
     }
 
-    /// [`Self::panel_session_id`] for session `sid` of the server the window works against
-    /// (official `host-apis.tsx` `panelSessionID`: the root of the tab that holds it). A session
-    /// whose parents aren't loaded, or whose root has no tab, keeps its own.
+    /// Subagent pages share their owner's panels (opencode#65957).
     pub fn panel_root<'a>(&'a self, sid: &'a str) -> &'a str {
+        let tab = self.page_tab_root(sid);
+        #[cfg(not(target_arch = "wasm32"))]
+        if tab != sid && let Some(owner) = crate::session::agents::panel_owner(self, sid) {
+            return owner;
+        }
+        tab
+    }
+
+    /// The tab holding this page, independent of which session owns its panels.
+    pub(crate) fn page_tab_root<'a>(&'a self, sid: &'a str) -> &'a str {
         root_cache::resolve(self, sid)
     }
 

@@ -65,12 +65,12 @@ pub(crate) fn root_of<'a>(s: &'a App, sid: &'a str) -> &'a str {
     }
 }
 
-/// The tab whose side panel the page draws and the page's session, when that tab isn't the
+/// The tab holding the page and the page's session, when that tab isn't the
 /// page's own (`RestoreHost::routed_child`): what the next launch may take the page's tab from.
 /// Known from the sessions the server listed, or held from a save that knew.
 pub(crate) fn routed_child(s: &App) -> Option<(String, String)> {
     let Route::Session { server, id } = &*s.route else { return None };
-    let root = s.panel_root(id);
+    let root = s.page_tab_root(id);
     if root == id {
         return None;
     }

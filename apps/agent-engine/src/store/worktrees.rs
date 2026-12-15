@@ -53,6 +53,15 @@ pub(super) fn upgrade(db: &rusqlite::Connection) -> Result<()> {
     )? {
         db.execute_batch("ALTER TABLE worktrees ADD COLUMN target TEXT")?;
     }
+    // Freeze the old cwd evidence before any chat can borrow an external checkout.
+    // Reopening an empty journal must never add directories to this set.
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS legacy_worktree_paths AS
+         SELECT DISTINCT cwd FROM sessions
+         WHERE harness IN ('codex','claude-code')
+           AND substr(cwd,-32) NOT GLOB '*[^0-9A-Fa-f]*'
+           AND NOT EXISTS(SELECT 1 FROM worktrees WHERE directory=sessions.cwd)",
+    )?;
     Ok(())
 }
 
@@ -132,6 +141,32 @@ impl Store {
         Ok(())
     }
 
+    /// Only for a fresh reservation when checkout has never been attempted.
+    pub(crate) fn release_reservation(&self, operation: &str, entry: &Entry) -> Result<()> {
+        self.0.execute(
+            "DELETE FROM worktrees WHERE operation=? AND key=? AND phase=?",
+            params![operation, entry.key, serde_json::to_string(&Phase::CheckingOut)?],
+        )?;
+        Ok(())
+    }
+
+    /// External Git worktrees have no row. A sidecar checkout must finish
+    /// creation and project setup before another chat can use it.
+    pub(crate) fn ensure_reusable(&self, repo: &Path, dir: &Path) -> Result<()> {
+        let phase: Option<String> = self.0.query_row(
+            "SELECT phase FROM worktrees WHERE repo=? AND directory=? AND phase!=?",
+            params![unicode(repo)?, unicode(dir)?, serde_json::to_string(&Phase::Removed)?],
+            |r| r.get(0),
+        ).optional()?;
+        if let Some(phase) = phase {
+            ensure!(
+                matches!(serde_json::from_str::<Phase>(&phase)?, Phase::Ready),
+                "Worktree is not ready for reuse at {}", dir.display()
+            );
+        }
+        Ok(())
+    }
+
     pub(crate) fn worktree_owner(
         &self,
         repo: &Path,
@@ -170,9 +205,10 @@ impl Store {
         )?)
     }
 
-    pub(crate) fn session_used_directory(&self, dir: &Path) -> Result<bool> {
+    pub(crate) fn legacy_session_used_directory(&self, dir: &Path) -> Result<bool> {
         Ok(self.0.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sessions WHERE cwd=?1 AND harness IN ('codex','claude-code')) AND NOT EXISTS(SELECT 1 FROM worktrees WHERE directory=?1)",
+            "SELECT EXISTS(SELECT 1 FROM legacy_worktree_paths WHERE cwd=?1)
+             AND NOT EXISTS(SELECT 1 FROM worktrees WHERE directory=?1)",
             [unicode(dir)?],
             |r| r.get(0),
         )?)

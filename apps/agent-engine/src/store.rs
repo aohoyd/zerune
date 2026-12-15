@@ -100,6 +100,16 @@ impl Store {
         Ok(self.0.last_insert_rowid())
     }
 
+    /// MCP issues one command per client. Poll without opening a write transaction.
+    pub fn command_reply(&self, id: i64) -> Result<Option<String>> {
+        Ok(self.0.query_row("SELECT reply FROM calls WHERE id=?", [id], |r| r.get(0))?)
+    }
+
+    pub fn forget_command(&self, id: i64) -> Result<()> {
+        self.0.execute("DELETE FROM calls WHERE id=?", [id])?;
+        Ok(())
+    }
+
     pub fn next_call(&self) -> Result<Option<(i64, String)>> {
         Ok(self
             .0
@@ -135,8 +145,9 @@ impl Store {
         Ok(replies)
     }
 
-    pub fn register_opencode(&self, id: &str, cwd: &str) -> Result<()> {
-        ensure!(!id.is_empty(), "invalid OpenCode parent");
+    /// Keep the persisted external-owner marker shared by stdio and desktop hosts.
+    pub fn register_external(&self, id: &str, cwd: &str) -> Result<()> {
+        ensure!(!id.is_empty(), "invalid external parent");
         let changed = self.0.execute(
             "INSERT INTO sessions(id,harness,cwd) SELECT ?1,'opencode-host',?2 WHERE NOT EXISTS (SELECT 1 FROM projected_sessions WHERE id=?1)
             ON CONFLICT(id) DO UPDATE SET cwd=excluded.cwd WHERE sessions.harness='opencode-host'",
@@ -153,6 +164,18 @@ impl Store {
                 r.get(0)
             })?)
     }
+
+    // Desktop OpenCode sessions also use opencode-host. Only stdio workspaces
+    // use mcp_ followed by the SHA-256 digest of the launch directory.
+    pub fn workspace_child(&self, session: &str) -> Result<bool> {
+        Ok(self.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions child JOIN sessions host ON child.parent=host.id
+             WHERE child.id=? AND host.harness='opencode-host' AND host.id GLOB 'mcp_*'
+             AND length(host.id)=68 AND substr(host.id,5) NOT GLOB '*[^0-9a-f]*')",
+            [session], |row| row.get(0),
+        )?)
+    }
+
     pub fn updates(&self, after: i64) -> Result<Vec<(i64, Value)>> {
         let mut stmt = self.0.prepare(
             "SELECT seq,session,message,body,CAST(at AS INTEGER) FROM events WHERE seq>? ORDER BY seq LIMIT 512",
@@ -439,7 +462,9 @@ impl Store {
         body: &Value,
         native: Option<&str>,
     ) -> Result<i64> {
-        let tx = self.0.transaction()?;
+        // Projection and rewind read before writing. Reserve the writer first so a
+        // concurrent bridge reply cannot invalidate the WAL snapshot mid-append.
+        let tx = self.0.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         if let Some(boundary) = body["rewoundFrom"].as_str().filter(|_| body["type"] == "user") { rewind::commit(&tx, session, boundary)?; }
         // A stopped or interrupted turn cannot consume its outstanding MCP call.
         if body["type"] == "done" {

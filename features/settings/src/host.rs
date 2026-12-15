@@ -252,6 +252,7 @@ pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback +
     fn mcp_servers(&self, _dir: &str) -> Option<&[McpServer]> {
         None
     }
+    fn mcp_extensions_section(&self, _p: &Pal) -> Option<El> { None }
     fn mcp_row_trailing(&self, _p: &Pal, _dir: &str, _server: &McpServer) -> El {
         el()
     }

@@ -6,6 +6,7 @@ pub(crate) use capabilities::{
 mod catalog;
 pub(crate) mod invocations;
 mod connection;
+pub(crate) mod integrations;
 #[cfg(not(target_arch="wasm32"))]
 pub(crate) mod migrate;
 pub(crate) mod worktrees;
@@ -104,6 +105,7 @@ impl Feature<App> for Agents {
     }
     fn register(&self, b: &mut KernelBuilder<App>) {
         b.register_slot(&STATE);
+        integrations::register(b);
         b.register_slot(&queue::QUEUES);
         b.register_slot(&checkout_tabs::LINK);
         b.register_slot(&watch_activity::ACTIVITY);
@@ -116,7 +118,7 @@ impl Feature<App> for Agents {
 }
 
 pub use ownership::managed;
-pub(crate) use ownership::{load_ownership, ownership_ready};
+pub(crate) use ownership::{load_ownership, ownership_ready, panel_owner};
 pub(crate) fn local(s: &App) -> bool {
     crate::servers::runtime::active(s).is_sidecar()
         && matches!(

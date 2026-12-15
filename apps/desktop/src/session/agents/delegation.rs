@@ -56,6 +56,9 @@ pub fn dispatch(s: &mut App, call: McpCall) -> Option<McpCall> {
         return None;
     };
     std::thread::spawn(move || {
+        if call.is_cancelled() {
+            return;
+        }
         let result = (|| -> std::io::Result<_> {
             let mut process = Command::new(exe)
                 .arg("opencode-tool")
@@ -64,11 +67,20 @@ pub fn dispatch(s: &mut App, call: McpCall) -> Option<McpCall> {
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
                 .spawn()?;
-            if let Some(mut input) = process.stdin.take() {
-                write!(input, "{request}")?;
+            let mut input = process.stdin.take().expect("piped helper input");
+            let written = writeln!(input, "{request}");
+            if written.is_ok() {
+                call.on_cancel(move || drop(input));
+            } else {
+                drop(input);
             }
-            process.wait_with_output()
+            let output = process.wait_with_output()?;
+            written?;
+            Ok(output)
         })();
+        if call.is_cancelled() {
+            return;
+        }
         call.respond(match result {
             Ok(out) if out.status.success() => {
                 McpResult::text(String::from_utf8_lossy(&out.stdout).trim())

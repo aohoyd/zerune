@@ -1,0 +1,206 @@
+<div id="rune-branch-demo" class="viz-carousel viz-dotted-background" aria-label="New worktree composer layouts">
+  <section data-variant="Inline menu" aria-label="Inline branch mode menu"></section>
+  <section data-variant="Branch popover" aria-label="Combined branch popover" hidden></section>
+  <section data-variant="Two-way switch" aria-label="New or existing branch switch" hidden></section>
+</div>
+<style>
+#rune-branch-demo section {container-type:inline-size}
+#rune-branch-demo .stage {
+  --paper:light-dark(#fafaf9,#191918); --panel:light-dark(#fff,#222221);
+  --line:light-dark(#dededb,#3e3e3b); --ink:light-dark(#232321,#f1f1ee);
+  --dim:light-dark(#696965,#b2b2ac); --hover:light-dark(#efefec,#323230);
+  --issue:light-dark(#a33e12,#ffb084); --edge:light-dark(#9e9e96,#797974);
+  display:grid;place-items:center;min-height:426px;padding:48px 14px 24px;
+  font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color:var(--ink)
+}
+#rune-branch-demo .stage, #rune-branch-demo .stage * {box-sizing:border-box}
+#rune-branch-demo .stage [hidden] {display:none!important}
+#rune-branch-demo .window {width:100%;max-width:680px;background:var(--paper);border:1px solid var(--line);border-radius:16px;box-shadow:0 6px 24px #0000000d;min-width:0}
+#rune-branch-demo .inner {padding:22px 22px 14px}
+#rune-branch-demo .flex {display:flex;align-items:center;gap:6px;min-width:0}
+#rune-branch-demo .heading {margin:0 1px 14px;justify-content:space-between;font-size:15px;font-weight:550;flex-wrap:wrap}
+#rune-branch-demo .heading span {font-weight:400;font-size:12px;color:var(--dim)}
+#rune-branch-demo .editor {padding:14px;background:var(--panel);border:1px solid var(--line);border-radius:13px;box-shadow:0 1px 3px #00000008}
+#rune-branch-demo .stage :is(input,textarea,button,select) {font:inherit;color:inherit;margin:0;background:transparent;border:0;padding:0;min-width:0}
+#rune-branch-demo .stage textarea {display:block;width:100%;height:65px;resize:none;font-size:14px;line-height:1.55}
+#rune-branch-demo .tools {color:var(--dim);gap:12px;flex-wrap:wrap}
+#rune-branch-demo .tools .model {flex:1}
+#rune-branch-demo .stage button {border-radius:6px;padding:5px 8px;max-width:100%;overflow-wrap:anywhere}
+#rune-branch-demo .stage button:hover, #rune-branch-demo .pick:hover {background:var(--hover)}
+#rune-branch-demo .stage .send {display:grid;place-items:center;background:var(--ink);color:var(--paper);height:30px;width:30px;border-radius:8px;padding:0}
+#rune-branch-demo .stage .send:hover {opacity:.85}
+#rune-branch-demo .stage .send:disabled {opacity:.3}
+#rune-branch-demo .location {position:relative;flex-wrap:wrap;margin-top:8px;gap:4px;color:var(--dim);min-height:36px}
+#rune-branch-demo .project {padding:4px 6px}
+#rune-branch-demo .pick {position:relative;border-radius:5px;padding:0 6px;max-width:100%;gap:4px}
+#rune-branch-demo .stage select {appearance:none;height:30px;padding:0 20px 0 0;field-sizing:content;max-width:100%}
+#rune-branch-demo .pick .down {position:absolute;right:6px;pointer-events:none}
+#rune-branch-demo .stage option {background:var(--panel);color:var(--ink)}
+#rune-branch-demo .stage input {width:100%;flex:1 1 144px;max-width:240px;padding:5px 8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);border-radius:6px}
+#rune-branch-demo .stage input::placeholder {color:var(--dim)}
+#rune-branch-demo .switch {border-radius:7px;background:var(--hover);padding:2px;gap:1px}
+#rune-branch-demo .switch button {font-size:12px;padding:4px 8px}
+#rune-branch-demo .switch button[aria-pressed=true] {color:var(--ink);background:var(--panel);box-shadow:0 1px 3px #0002}
+#rune-branch-demo .popover {position:absolute;bottom:calc(100% + 4px);left:min(16%, 64px);width:min(310px,84%);background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:12px;box-shadow:0 8px 26px #0002;z-index:2;display:grid;gap:8px}
+#rune-branch-demo .popover .pick {border:1px solid var(--line);justify-content:space-between}
+#rune-branch-demo .popover select {flex:1}
+#rune-branch-demo .popover input {max-width:none}
+#rune-branch-demo .popover .done {justify-self:end;background:var(--ink);color:var(--paper);padding:4px 12px}
+#rune-branch-demo .result {border-top:1px solid var(--line);padding:14px 24px;min-height:88px;font-size:12px;display:grid;align-content:center;gap:6px;color:var(--dim);overflow-wrap:anywhere}
+#rune-branch-demo .result b {font-weight:500;color:var(--ink)}
+#rune-branch-demo .result .issue {color:var(--issue)}
+#rune-branch-demo .result button {justify-self:start;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+#rune-branch-demo .stage svg {flex:none}
+@container (max-width:540px) {
+  #rune-branch-demo .stage {min-height:486px;padding-inline:6px}
+  #rune-branch-demo .inner {padding:16px 10px 10px}
+  #rune-branch-demo .result {padding:12px}
+  #rune-branch-demo .stage input {max-width:none}
+  #rune-branch-demo .popover {left:0;width:100%}
+}
+@container (max-width:390px) {
+  #rune-branch-demo .stage {min-height:555px}
+  #rune-branch-demo .project {width:100%}
+  #rune-branch-demo .tools {gap:8px;font-size:12px}
+}
+@media(pointer:coarse){
+  #rune-branch-demo .stage :is(select,button,input) {min-height:44px}
+  #rune-branch-demo .stage :is(textarea,input) {font-size:16px}
+  #rune-branch-demo .stage {padding-top:84px}
+}
+</style>
+<template id="rune-branch-view">
+  <div class="stage">
+    <div class="window">
+      <div class="inner">
+        <div class="heading flex">New session <span class="flex"><i data-lucide="git-fork"></i> New worktree</span></div>
+        <div class="editor">
+          <textarea aria-label="Session prompt" placeholder="Ask anything…">Fix the timeout when signing in.</textarea>
+          <div class="tools flex">
+            <i data-lucide="paperclip"></i>
+            <span class="flex">Build</span>
+            <span class="model flex">Codex</span>
+            <button class="send" aria-label="Preview send" data-tooltip="Preview send"><i data-lucide="arrow-up"></i></button>
+          </div>
+        </div>
+        <div class="location flex">
+          <span class="project flex"><i data-lucide="folder"></i> web-app</span>
+          <button class="summary flex" aria-expanded="false" hidden><i data-lucide="git-branch"></i><span></span><i data-lucide="chevron-down"></i></button>
+          <div class="popover" hidden><strong>Worktree branch</strong><button class="done">Done</button></div>
+          <label class="base pick flex"><i data-lucide="git-branch"></i><span>From</span>
+            <select aria-label="Base branch"><option>main</option><option>feature/login</option><option>release/2.0</option><option>fix/cache</option></select>
+            <span class="down flex"><i data-lucide="chevron-down"></i></span>
+          </label>
+          <span class="arrow flex"><i data-lucide="arrow-right"></i></span>
+          <label class="mode pick flex"><select aria-label="Branch mode"><option>Auto</option><option selected>New</option><option>Existing</option></select><span class="down flex"><i data-lucide="chevron-down"></i></span></label>
+          <div class="switch flex" role="group" aria-label="Branch mode" hidden><button>New</button><button>Existing</button></div>
+          <input aria-label="New Git branch name" value="fix/login-timeout" placeholder="Branch name" spellcheck="false" autocomplete="off" maxlength="120">
+        </div>
+      </div>
+      <div class="result" aria-live="polite">
+        <div class="message"></div>
+        <div class="flex path"><i data-lucide="folder-git-2"></i><span></span></div>
+        <button class="reuse" hidden>Use existing worktree</button>
+      </div>
+    </div>
+  </div>
+</template>
+<script>
+(()=>{
+const root=document.getElementById('rune-branch-demo')
+const template=document.getElementById('rune-branch-view')
+const state=window.openai?.widgetState?.privateContent || {}
+const views=[]
+for(const [i,section] of root.querySelectorAll('section[data-variant]').entries()){
+  section.append(template.content.cloneNode(true))
+  const q=s=>section.querySelector(s)
+  const mode=q('.mode select'),base=q('.base select'),name=q('input'),panel=q('.popover'),summary=q('.summary'),done=q('.done'),send=q('.send'),reuse=q('.reuse'),prompt=q('textarea')
+  const segments=Array.from(q('.switch').children)
+  const pop=i===1,dual=i===2
+  const design={showFolder:true}
+  let action='draft'
+  if(pop){
+    summary.hidden=false
+    q('.arrow').hidden=true
+    done.before(q('.mode'),q('.base'),name)
+  }
+  if(dual){
+    q('.mode').hidden=true
+    q('.switch').hidden=false
+    q('.arrow').hidden=true
+    name.placeholder='Branch name (auto)'
+  }
+  function display(){
+    const b=base.value,m=mode.value,n=name.value,existing=m==='Existing',auto=m==='Auto'||(dual&&!existing&&!n)
+    const branch=existing?b:auto?'rune/8a32e14c…':n
+    const busy=existing&&['main','fix/cache'].includes(b)
+    const folder=busy?(b==='main'?'~/code/web-app':'~/worktrees/fix-cache'):'~/worktrees/'+(auto?'8a32e14c…':branch.replaceAll('/','-'))
+    name.hidden=existing||m==='Auto'
+    q('.base span').textContent=existing?'On':'From'
+    base.setAttribute('aria-label',existing?'Branch to check out':'Base branch')
+    q('.arrow').hidden=pop||dual||existing
+    segments.forEach(el=>el.setAttribute('aria-pressed',String(m===el.textContent)))
+    q('.summary span').textContent=existing?'On '+b:'From '+b+' → '+(auto?'Auto':n||'New branch')
+    let error=''
+    if(!existing&&!auto){
+      if(!n) error='Enter a branch name or choose Auto.'
+      else if(Array.from(base.options).some(o=>o.value===n)) error='This branch exists. Choose Existing or enter another name.'
+      else if(/[\s~^:?*\\[]/.test(n)||n.startsWith('-')||n.endsWith('.')||n.includes('..')||n.includes('@{')||n.split('/').some(s=>!s||s.startsWith('.')||s.endsWith('.lock'))) error='Enter a valid Git branch name.'
+    }
+    const msg=q('.message'),bold=document.createElement('b')
+    bold.textContent=branch
+    msg.classList.toggle('issue',!!error||busy&&action==='draft')
+    if(error) msg.textContent=error
+    else if(action!=='draft') msg.replaceChildren('Session preview · ',bold,action==='reuse'?' in the existing worktree':' in a new worktree')
+    else if(busy) msg.replaceChildren(bold,' is already checked out here.')
+    else if(existing) msg.replaceChildren('Check out ',bold,' in a new worktree')
+    else msg.replaceChildren('Create ',bold,' from '+b)
+    q('.path').hidden=!!error||(!design.showFolder&&!busy)
+    q('.path span').textContent=folder
+    reuse.hidden=!busy&&action==='draft'
+    reuse.textContent=action==='draft'?'Use existing worktree':'Back to draft'
+    send.disabled=!!error||busy||!prompt.value.trim()
+    name.setAttribute('aria-invalid',String(!!error))
+  }
+  function restore(v){
+    if(v){
+      if(['New','Existing','Auto'].includes(v.mode)&&!(dual&&v.mode==='Auto'))mode.value=v.mode
+      if(Array.from(base.options).some(o=>o.value===v.base))base.value=v.base
+      if(typeof v.name==='string')name.value=v.name
+    }
+    display()
+  }
+  views.push({restore,read:()=>({base:base.value,name:name.value,mode:mode.value})})
+  function edit(){
+    action='draft'
+    display()
+    window.openai?.setWidgetState?.({modelContent:null,privateContent:{views:views.map(v=>v.read())}})?.catch(()=>{})
+  }
+  function open(yes){
+    panel.hidden=!yes
+    summary.setAttribute('aria-expanded',String(yes))
+    if(yes)mode.focus()
+  }
+  summary.onclick=()=>open(panel.hidden)
+  done.onclick=()=>{open(false);summary.focus()}
+  section.addEventListener('keydown',e=>{if(!panel.hidden&&e.key==='Escape')done.click()})
+  document.addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&!summary.contains(e.target))open(false)})
+  segments.forEach(el=>el.onclick=()=>{mode.value=el.textContent;edit();if(!name.hidden)name.focus()})
+  mode.onchange=()=>{edit();if(!name.hidden)name.select()}
+  base.onchange=name.oninput=edit
+  prompt.oninput=()=>{action='draft';display()}
+  send.onclick=()=>{action='preview';display()}
+  reuse.onclick=()=>{action=action==='draft'?'reuse':'draft';display()}
+  restore(state.views?.[i])
+  if(globalThis.Tweak){
+    const tweak=new Tweak({container:section,onChange:display})
+    tweak.addToggle(design,'showFolder',{label:'Show folder preview'})
+  }
+}
+window.addEventListener('openai:set_globals',e=>{
+  const saved=e.detail?.globals?.widgetState?.privateContent?.views
+  if(Array.isArray(saved))views.forEach((v,i)=>v.restore(saved[i]))
+})
+globalThis.lucide?.createIcons({attrs:{width:15,height:15}})
+})()
+</script>

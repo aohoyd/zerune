@@ -59,6 +59,9 @@ fn route(
     parent_cache: &Arc<Mutex<ParentCache>>,
     call: McpCall,
 ) -> ControlFlow<()> {
+    if call.is_cancelled() {
+        return ControlFlow::Continue(());
+    }
     let Some(hub) = weak_hub.upgrade() else {
         call.respond(McpResult::error(SESSION_NOT_OPEN_ERROR));
         return ControlFlow::Break(());
@@ -66,7 +69,7 @@ fn route(
     let fk: FolderKey = (server.endpoint_key(), folder_key(&clean_dir(&call.directory)));
     if !hub.is_connection_active(&fk) {
         call.respond(McpResult::error(SESSION_NOT_OPEN_ERROR));
-        return;
+        return ControlFlow::Continue(());
     }
     if let Some(reason) = super::ext_local::refusal(&hub, server, &call.name) {
         call.respond(McpResult::error(reason));
@@ -110,7 +113,13 @@ fn route(
         let lookup_srv = server.clone();
         let cache = Arc::clone(parent_cache);
         drop(opencode_kit::async_task::spawn_async("desktop-rune-mcp-lookup", async move {
+            if call.is_cancelled() {
+                return;
+            }
             parents::fetch_chain(&lookup_srv, &sid, &cache).await;
+            if call.is_cancelled() {
+                return;
+            }
             let Some(hub) = weak_hub.upgrade() else {
                 call.respond(McpResult::error(SESSION_NOT_OPEN_ERROR));
                 return;

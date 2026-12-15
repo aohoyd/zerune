@@ -33,6 +33,14 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val, sid: &str) -> JsResult<()
         };
         #[cfg(not(target_arch = "wasm32"))]
         {
+            let request = with_app("DiffDocument.CheckoutAsync", |app| {
+                use crate::session::inbox::branches::requests::WATCHES;
+                Ok(if with_refs && target.is_none() {
+                    app.kernel.slots.get(&WATCHES).borrow().request(&directory).and_then(|r| r.target.clone())
+                } else {
+                    None
+                })
+            })?;
             let Some(slot) = DiscoverySlot::acquire() else {
                 done.reject("Checkout discovery is busy. Retry when the current read finishes.");
                 return Ok(());
@@ -44,7 +52,10 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val, sid: &str) -> JsResult<()
                     if !done.is_live() {
                         return;
                     }
-                    match review::branch::discover(std::path::Path::new(&directory), with_refs, target.as_deref()) {
+                    let request = request.as_deref().map(|r| review::branch::RequestBase {
+                        repository: &r.repository, head: &r.head, base: &r.base, same_repository: r.same_repository,
+                    });
+                    match review::branch::discover_with_request(std::path::Path::new(&directory), with_refs, target.as_deref(), request) {
                         Ok(info) => done.complete(json_to_data(&info)),
                         Err(why) => done.reject(why),
                     }

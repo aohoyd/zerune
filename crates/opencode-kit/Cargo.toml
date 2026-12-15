@@ -10,6 +10,7 @@ base64.workspace = true
 getrandom = "0.4"
 memchr = "2"
 net-trust = { path = "../net-trust" }
+rune-mcp-protocol = { path = "../rune-mcp-protocol" }
 rune-core.workspace = true
 rune-text.workspace = true
 rustc-hash.workspace = true

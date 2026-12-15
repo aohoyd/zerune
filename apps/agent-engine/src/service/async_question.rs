@@ -35,7 +35,7 @@ fn reply(
     }
     let text = lines.join("\n\n");
     match turn {
-        Some(Turn::Running | Turn::Awaiting { .. }) => Ok(Reply::Steer(text)),
+        Some(Turn::Running | Turn::Awaiting(_)) => Ok(Reply::Steer(text)),
         None | Some(Turn::Settled(_)) => Ok(Reply::FollowUp(text)),
         _ => bail!("turn is stopping"),
     }

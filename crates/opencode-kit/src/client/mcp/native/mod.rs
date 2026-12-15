@@ -76,7 +76,7 @@ struct ActiveConn {
     out: Outbox,
     out_rx: Receiver<Outbound>,
     outbox_pending: Arc<AtomicBool>,
-    in_flight: usize,
+    protocol: rune_mcp_protocol::State,
     ready: ReadyState,
     pending_writes: VecDeque<Message>,
     write_state: WriteState,
@@ -224,7 +224,7 @@ fn prepare_attach(
     let pending = Arc::new(AtomicBool::new(false));
     let out = Outbox { tx, wake: ReactorWake { poller: poller.clone(), pending: pending.clone() } };
     let open = out.clone();
-    let Some(changed) = transition_no_wake(&ctx.shared, move |_| Some(Conn::Open { out: open, ready: None, list_changed: true })) else {
+    let Some(changed) = transition_no_wake(&ctx.shared, move |_| Some(Conn::Open { out: open, phase: super::Phase::Listing, catalog: rune_mcp_protocol::Catalog::Dynamic })) else {
         return Err(ws);
     };
     let wake = changed.then(|| ctx.waker.clone());
@@ -314,7 +314,7 @@ fn run_reactor(poller: Arc<polling::Poller>) {
                 Ok(ws) => {
                     guard.conns.insert(key, ActiveConn {
                         ws, ctx: pending.ctx, out: pending.out, out_rx: pending.out_rx,
-                        outbox_pending: pending.pending, in_flight: 0,
+                        outbox_pending: pending.pending, protocol: rune_mcp_protocol::State::default(),
                         ready: ReadyState::Handshaking { initialized: false },
                         pending_writes: VecDeque::new(), write_state: WriteState::Idle,
                         armed: ArmedInterest::Readable,

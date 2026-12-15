@@ -11,7 +11,7 @@ mod checkout;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod git;
 #[cfg(not(target_arch = "wasm32"))]
-pub use checkout::discover;
+pub use checkout::{RequestBase, discover, discover_with_request};
 
 /// Git links and normal repositories both expose a .git marker at the worktree root.
 pub fn checkout_root(directory: &std::path::Path) -> Option<std::path::PathBuf> {

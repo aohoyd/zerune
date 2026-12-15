@@ -70,6 +70,7 @@ members = [
     "crates/otlp-lite",
     "crates/project-icon",
     "crates/rune-drive",
+    "crates/rune-mcp-protocol",
     "crates/rune-parts",
     "crates/rune-vcs",
     "crates/session-view",
@@ -80,7 +81,7 @@ members = [
     "crates/win-install",
     "crates/worktree-name",
 ]
-exclude = ["apps/browser-engine", "apps/office-engine", "crates/office-preview", "tools/terminal-wasm"]
+exclude = ["apps/agent-engine", "apps/browser-engine", "apps/office-engine", "crates/office-preview", "tools/terminal-wasm"]
 
 [workspace.package]
 edition = "2024"

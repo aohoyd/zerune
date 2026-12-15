@@ -186,7 +186,7 @@ fn history_cursor(id: &Identity) -> Result<Cursor, ()> {
 const GITHUB: &str = r#"query($owner:String!,$repo:String!,$head:String!){
   repository(owner:$owner,name:$repo){ref(qualifiedName:$head){
     open:associatedPullRequests(first:1,states:[OPEN],orderBy:{field:UPDATED_AT,direction:DESC}){
-      nodes{number title html_url:url state draft:isDraft}
+      nodes{number title html_url:url state draft:isDraft baseRefName}
     }
     historical:associatedPullRequests(first:1,states:[MERGED,CLOSED],orderBy:{field:UPDATED_AT,direction:DESC}){
       nodes{number title html_url:url state draft:isDraft}
@@ -196,7 +196,7 @@ const GITHUB: &str = r#"query($owner:String!,$repo:String!,$head:String!){
 
 const GITLAB: &str = r#"query($repo:ID!,$head:String!,$after:String){
   project(fullPath:$repo){sourcedMergeRequests(sourceBranches:[$head],first:100,after:$after){
-    nodes{iid title web_url:webUrl state draft updated_at:updatedAt}
+    nodes{iid title web_url:webUrl state draft updated_at:updatedAt target_branch:targetBranch}
     pageInfo{hasNextPage endCursor}
   }}
 }"#;
@@ -349,6 +349,11 @@ fn decode(v: &Value, gitlab: bool, id: &Identity) -> Result<Request, ()> {
     }
     Ok(Request {
         gitlab,
+        target: if matches!(status, Status::Open | Status::Draft) {
+            review_target(v, gitlab, id, &link).map(std::sync::Arc::new)
+        } else {
+            None
+        },
         status,
         url: url.into(),
         title: v["title"].as_str().ok_or(())?.into(),
@@ -359,5 +364,21 @@ fn decode(v: &Value, gitlab: bool, id: &Identity) -> Result<Request, ()> {
                 .or_else(|| number.as_str()?.parse().ok())
                 .ok_or(())?
         },
+    })
+}
+
+fn review_target(v: &Value, gitlab: bool, id: &Identity, link: &Url) -> Option<super::change_request::Target> {
+    // Both the GraphQL and REST responses link to the destination project.
+    let (path, _) = link.path().strip_prefix('/')?.rsplit_once(if gitlab { "/-/merge_requests/" } else { "/pull/" })?;
+    let base = if gitlab {
+        v["target_branch"].as_str()?
+    } else {
+        v["baseRefName"].as_str().or_else(|| v["base"]["ref"].as_str())?
+    };
+    Some(super::change_request::Target {
+        repository: format!("{}/{path}", id.host),
+        head: id.head.clone(),
+        base: base.to_owned(),
+        same_repository: path == id.repo,
     })
 }

@@ -44,6 +44,10 @@ impl Repository {
         Ok(self.0.common_dir().canonicalize()?)
     }
 
+    pub fn git_dir(&self) -> Result<PathBuf> {
+        Ok(self.0.git_dir().canonicalize()?)
+    }
+
     pub fn resolve(&self, base: Option<&str>) -> Result<String> {
         let id = self.0.rev_parse_single(base.unwrap_or("HEAD"))?;
         Ok(id.object()?.peel_to_commit()?.id.to_string())
@@ -79,6 +83,47 @@ impl Repository {
                 .context("Expected a direct local branch")?
                 .to_string(),
         ))
+    }
+
+    /// Find a unique checkout by its attached local ref, never by folder name
+    /// or commit (multiple branches and detached worktrees can share a tip).
+    pub fn branch_checkout(&self, branch: &str) -> Result<Option<(PathBuf, bool)>> {
+        let tip = self.local_tip(branch)?
+            .with_context(|| format!("Local branch {branch} is unavailable"))?;
+        let reference = format!("refs/heads/{branch}");
+        let mut found = None;
+        for candidate in self.0.worktrees_including_main()? {
+            let candidate = candidate?;
+            if candidate.is_bare() || candidate.head_name()?.is_none_or(|name|
+                name.as_bstr() != reference.as_bytes())
+            {
+                continue;
+            }
+            ensure!(found.is_none(), "Branch {branch} has multiple checkouts. Select one manually.");
+            let path = candidate.workdir().context("missing checkout path")?;
+            let directory = canonical_parent(path)?;
+            ensure!(directory.symlink_metadata()?.is_dir(), "Checkout for {branch} was replaced");
+            let private = candidate.git_dir().canonicalize()?;
+            if private != self.common_dir()? {
+                self.verify(&directory)?;
+            }
+            // Reopen from the checkout so a stale registration cannot redirect a chat.
+            let actual = Self::open(&directory)?;
+            ensure!(
+                actual.0.git_dir().canonicalize()? == private
+                    && actual.common_dir()? == self.common_dir()?
+                    && actual.0.workdir().context("missing checkout")?.canonicalize()? == directory,
+                "Checkout for {branch} no longer matches its registration"
+            );
+            let dirty = working_changes(&actual.0)?;
+            ensure!(
+                actual.0.head_name()?.is_some_and(|name| name.as_bstr() == reference.as_bytes())
+                    && actual.0.head_id()?.detach() == gix::ObjectId::from_hex(tip.as_bytes())?,
+                "Branch {branch} changed during checkout inspection"
+            );
+            found = Some((directory, dirty));
+        }
+        Ok(found)
     }
 
     pub fn create(&self, directory: &Path, branch: &str, commit: &str, resume: bool) -> Result<()> {
@@ -268,18 +313,9 @@ impl Repository {
         let checkout = self.target(directory)?.repository()?;
         let worktree = checkout.worktree().context("missing linked worktree")?;
         let locked = worktree.is_locked();
-        let index = checkout.index()?;
-        if has_unchecked_entries(&index) {
+        if working_changes(&checkout)? {
             return Ok((true, locked));
         }
-        check_attributes(&checkout, &index, Source::WorktreeThenIdMapping)?;
-        let working = checkout
-            .status(Discard)?
-            .untracked_files(gix::status::UntrackedFiles::Files)
-            .into_iter(Vec::new())?
-            .next()
-            .transpose()?
-            .is_some();
         let head = checkout.head_id()?.detach();
         let reference = match base {
             Some(commit) => gix::ObjectId::from_hex(commit.as_bytes())?,
@@ -292,7 +328,7 @@ impl Repository {
                 .0
                 .merge_base(main, head)?
                 .is_none_or(|id| id.detach() != head);
-        Ok((working || unique, locked))
+        Ok((unique, locked))
     }
 
     pub fn remove(&self, directory: &Path, force: bool) -> Result<()> {
@@ -306,6 +342,23 @@ impl Repository {
             Discard,
         )?)
     }
+}
+
+// Unlike deletion preflight, selecting a checkout does not treat local commits
+// as unsaved edits. Ignored build output is also safe to leave in place.
+fn working_changes(checkout: &gix::Repository) -> Result<bool> {
+    let index = checkout.index()?;
+    if has_unchecked_entries(&index) {
+        return Ok(true);
+    }
+    check_attributes(checkout, &index, Source::WorktreeThenIdMapping)?;
+    Ok(checkout
+        .status(Discard)?
+        .untracked_files(gix::status::UntrackedFiles::Files)
+        .into_iter(Vec::new())?
+        .next()
+        .transpose()?
+        .is_some())
 }
 
 // Git status skips these tracked paths, so an empty result cannot establish cleanliness.
