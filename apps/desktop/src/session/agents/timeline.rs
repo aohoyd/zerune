@@ -39,9 +39,16 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
     if kind == "user" {
         super::attachments::restore_history(message, event);
         if !t.messages.iter().any(|m| m.id() == message) {
+            // Keep the turn boundary. packages/desktop/crates/session-view/src/timeline/delivery.rs
+            // skips blank prompts, so only the Questions row shows the answer.
+            let text = if event["metadata"]["questionReply"] == true {
+                ""
+            } else {
+                event["text"].as_str().unwrap_or_default()
+            };
             t.messages.push(Message::User {
                 id: message.into(),
-                text: event["text"].as_str().unwrap_or_default().into(),
+                text: text.into(),
             });
         }
         if let Some(info) = s.sessions.iter_mut().find(|i| i.id == id) {
@@ -287,6 +294,14 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 let input = serde_json::json!({"questions": event["questions"]});
                 a.parts.push(Part::tool(request, "question", status, vec![],
                     ToolPayload::new("question", input, metadata)));
+                // Older journals wrote the follow-up immediately before resolving
+                // the question, using the request ID as the user message ID.
+                if !answers.is_empty() && request.starts_with("codex-async-")
+                    && let Some(Message::User { id, text }) = t.messages.last_mut()
+                    && id == request && !text.is_blank()
+                {
+                    *text = Default::default();
+                }
             }
             s.forget(request);
         }

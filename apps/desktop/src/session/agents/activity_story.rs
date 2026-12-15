@@ -5,7 +5,10 @@ use rune::Play;
 use serde_json::json;
 
 const MESSAGE: &str = "story_activity";
-pub(super) const VARIANTS: &[(&str, usize)] = &[("Answered", 0), ("Async", 1), ("After completion", 2)];
+pub(super) const VARIANTS: &[(&str, usize)] = &[
+    ("Answered", 0), ("Async", 1), ("After completion", 2),
+    ("Follow-up", 3), ("Legacy follow-up", 4),
+];
 
 fn open(s: &mut App, _: &mut Play<App>) {
     s.finish_stream();
@@ -33,10 +36,22 @@ fn open(s: &mut App, _: &mut Play<App>) {
     ]}), now + 7);
     let event = match variant {
         1 => json!({"type":"textDelta","text":"I’ll inspect the available profiles while you choose."}),
-        2 => json!({"type":"done","status":"completed"}),
+        2..=4 => json!({"type":"done","status":"completed"}),
         _ => json!({"type":"inputResolved","request":request,"questions":[{"question":question}],"answers":[["Release"]]}),
     };
     super::timeline::apply(s, &session, MESSAGE, &event, now + 8);
+    if matches!(variant, 3 | 4) {
+        let mut reply = json!({"type":"user","text":format!("Q: {question}\nA: Release")});
+        if variant == 3 {
+            reply["metadata"] = json!({"questionReply":true});
+        }
+        super::timeline::apply(s, &session, request, &reply, now + 9);
+        super::timeline::apply(s, &session, MESSAGE, &json!({
+            "type":"inputResolved","request":request,"questions":[{"question":question}],"answers":[["Release"]]
+        }), now + 10);
+        super::timeline::apply(s, &session, request, &json!({"type":"textDelta","text":"The Release build succeeded."}), now + 11);
+        super::timeline::apply(s, &session, request, &event, now + 12);
+    }
 }
 
 fn finish(s: &mut App, _: &mut Play<App>) {

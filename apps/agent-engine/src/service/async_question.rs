@@ -87,7 +87,10 @@ impl Manager {
                     message: request.into(),
                     text,
                     boundary: None,
-                    extras: Default::default(),
+                    extras: super::PromptExtras {
+                        metadata: Some(serde_json::json!({"questionReply": true})),
+                        ..Default::default()
+                    },
                     encoded: None,
                     model: opts["model"].as_str().map(str::to_owned),
                     reasoning: serde_json::from_value(opts["reasoning"].clone())?,
