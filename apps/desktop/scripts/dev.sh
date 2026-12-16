@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # One-command dev build and install of "Zerune.app" into ~/Applications.
-#   apps/desktop/scripts/dev.sh              build (dev profile), install, relaunch with --live
+#   apps/desktop/scripts/dev.sh              build (dev-fast profile), install, relaunch with --live
 #   apps/desktop/scripts/dev.sh --release    same with the release profile
-# Skips the relaunch when the binary is unchanged.
+# Skips the relaunch when the app, sidecar and icon are unchanged.
 set -uo pipefail
 export PATH="$HOME/bin:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -42,7 +42,7 @@ bin="$ROOT/target/$PROFILE/zerune"
 ( cd "$ROOT" && cargo build -p opencode-desktop ${CARGO_FLAGS[@]+"${CARGO_FLAGS[@]}"} ) || { say "build failed"; exit 1; }
 test -x "$bin" || { say "no binary at $bin after build"; exit 1; }
 agent=$("$ROOT/apps/agent-engine/build.sh") || exit 1
-sha=$(shasum "$bin" "$agent" | shasum | cut -d" " -f1)
+sha=$(shasum "$bin" "$agent" "$HERE/../assets/zerune/icon.icns" | shasum | cut -d" " -f1)
 if [ "$(cat "$STAMP" 2>/dev/null)" = "$sha" ] && [ -n "$(pids)" ]; then
   say "binary unchanged, not relaunching ($((SECONDS - start))s)"
   exit 0

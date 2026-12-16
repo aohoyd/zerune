@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1024" height="1024" viewBox="0 0 512 512" role="img" aria-labelledby="title">
+  <title id="title">Zerune</title>
+  <defs>
+    <!-- The blue OpenCode Dev tile, redrawn on a 512-unit grid. -->
+    <path id="tile" d="M142 0H370C414 0 436 1 458 12C476 21 491 36 500 54C511 76 512 98 512 142V370C512 414 511 436 500 458C491 476 476 491 458 500C436 511 414 512 370 512H142C98 512 76 511 54 500C36 491 21 476 12 458C1 436 0 414 0 370V142C0 98 1 76 12 54C21 36 36 21 54 12C76 1 98 0 142 0Z"/>
+    <clipPath id="bounds"><use xlink:href="#tile"/></clipPath>
+    <linearGradient id="rim" x2="0" y2="1">
+      <stop stop-color="#79cbff"/>
+      <stop offset=".25" stop-color="#529fff"/>
+      <stop offset=".5" stop-color="#296eff"/>
+      <stop offset=".8" stop-color="#0036cf"/>
+      <stop offset="1" stop-color="#0011a5"/>
+    </linearGradient>
+    <linearGradient id="blue" x2="0" y2="1">
+      <stop stop-color="#60aeff"/>
+      <stop offset=".31" stop-color="#539bff"/>
+      <stop offset=".52" stop-color="#4388ff"/>
+      <stop offset=".68" stop-color="#387aff"/>
+      <stop offset=".87" stop-color="#2d69e5"/>
+      <stop offset="1" stop-color="#2560d7"/>
+    </linearGradient>
+    <linearGradient id="inset" x2="0" y2="1">
+      <stop stop-color="#377eff"/>
+      <stop offset=".7" stop-color="#1b5ee3"/>
+      <stop offset="1" stop-color="#1746a3"/>
+    </linearGradient>
+    <linearGradient id="grid" x2="0" y2="1">
+      <stop stop-color="#d4f7ff" stop-opacity=".46"/>
+      <stop offset="1" stop-color="#c5daff" stop-opacity=".3"/>
+    </linearGradient>
+    <filter id="grain" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="3" stitchTiles="stitch"/>
+      <feColorMatrix type="saturate" values="0"/>
+    </filter>
+    <filter id="ambient" x="-35%" y="-30%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="13"/>
+    </filter>
+    <filter id="contact" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4"/>
+    </filter>
+    <linearGradient id="edge" x2="0" y2="1">
+      <stop stop-color="#12398d"/>
+      <stop offset=".43" stop-color="#103278"/>
+      <stop offset="1" stop-color="#092350"/>
+    </linearGradient>
+    <linearGradient id="bevel" x2="0" y2="1">
+      <stop stop-color="#fff"/>
+      <stop offset=".2" stop-color="#75beff"/>
+      <stop offset=".42" stop-color="#eaffff"/>
+      <stop offset=".7" stop-color="#ccf8ff"/>
+      <stop offset="1" stop-color="#7ac4ff"/>
+    </linearGradient>
+    <path id="z" d="M116 81H396V145L208 361H396V431H116V367L304 151H116Z"/>
+  </defs>
+
+  <use xlink:href="#tile" fill="url(#rim)"/>
+  <g clip-path="url(#bounds)">
+    <use xlink:href="#tile" transform="translate(5 5) scale(.98046875)" fill="url(#blue)"/>
+    <g fill="none" stroke="url(#grid)" stroke-width="2">
+      <path d="M34 34H478V478H34ZM160 0V512M256 0V512M352 0V512M0 160H512M0 256H512M0 352H512M0 0L512 512M512 0L0 512"/>
+      <circle cx="256" cy="256" r="220"/>
+    </g>
+    <g id="recess">
+      <path fill="url(#inset)" fill-opacity=".72" stroke="#2266ee" d="M186 221H326V361H186Z"/>
+      <path fill="none" stroke="#fff" stroke-opacity=".16" d="M191 226H321V356H191Z"/>
+    </g>
+    <path d="M0 0H512V512H0Z" filter="url(#grain)" opacity=".055"/>
+  </g>
+
+  <g id="letter">
+    <g fill="#02102c">
+      <use xlink:href="#z" y="17" opacity=".54" filter="url(#ambient)"/>
+      <use xlink:href="#z" y="8" opacity=".87" filter="url(#contact)"/>
+    </g>
+    <use xlink:href="#z" y="2" fill="#061a42" stroke="#061a42" stroke-width="3"/>
+    <use xlink:href="#z" fill="url(#bevel)" stroke="url(#edge)" stroke-width="1.5"/>
+    <path fill="#fff" d="M116 81H396V143L202 366H391V426H121V369L315 146H120L116 150Z"/>
+  </g>
+</svg>

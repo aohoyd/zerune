@@ -8,10 +8,9 @@ version=${OPENCODE_RUNE_VERSION:?}
 expected="zerune $version (${OPENCODE_RUNE_BUILD_CHANNEL:?})"
 [[ $("$bin" --version) == "$expected" ]] || { echo "Expected $expected" >&2; exit 1; }
 
-# The stable channel is the production OpenCode: its name, icons and window class (the app id
-# `apps/desktop/src/workspace/lifecycle/launch/boot.rs` sets), not the Rune build's.
+icon_assets=$(dirname "$0")/../assets/zerune
 if [[ $OPENCODE_RUNE_BUILD_CHANNEL == stable ]]; then
-  app_name="Zerune Stable" wm_class=ai.opencode.desktop icon_assets=$(dirname "$0")/../assets/icon-prod
+  app_name="Zerune Stable" wm_class=ai.opencode.desktop
   # The package, executable, share folder and icon take the name of the Electron app they replace
   # in place. The Rune build's stay apart, so both can be installed at once.
   slug=opencode
@@ -19,7 +18,7 @@ if [[ $OPENCODE_RUNE_BUILD_CHANNEL == stable ]]; then
   compat_relaunch_link=opt/OpenCode/ai.opencode
   deb_replaces=$'Replaces: opencode\n'
 else
-  app_name=Zerune wm_class=opencode-rune icon_assets=$(dirname "$0")/../assets/icon
+  app_name=Zerune wm_class=opencode-rune
   slug=opencode-rune
   compat_relaunch_dir=
   compat_relaunch_link=
@@ -188,10 +187,10 @@ fi
 icon_rpm_files=""
 for size in 16 22 24 32 48 64 128 256; do
   rel="$icon_dir/${size}x${size}/apps/$slug.png"
-  install -Dm644 "$icon_assets/linux/${size}.png" "$root/usr/$rel"
+  install -Dm644 "$icon_assets/${size}.png" "$root/usr/$rel"
   icon_rpm_files+=$'\n'"/usr/$rel"
 done
-install -Dm644 "$icon_assets/art-512.png" "$root/usr/$icon"
+install -Dm644 "$icon_assets/512.png" "$root/usr/$icon"
 icon_rpm_files+=$'\n'"/usr/$icon"
 icon_rpm_files=${icon_rpm_files#$'\n'}
 install -Dm644 "$repo_root/LICENSE" "$root/usr/$doc/LICENSE"

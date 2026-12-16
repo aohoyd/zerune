@@ -25,7 +25,7 @@ from mac_app_install import build
 
 flags = shlex.split(os.environ.get("MAC_APP_FLAGS", ""))
 parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-parser.add_argument("--icon", default="assets/icon.icns")
+parser.add_argument("--icon", default="assets/zerune/icon.icns")
 parser.add_argument("--scheme")
 parser.add_argument("--mic")
 metadata, _ = parser.parse_known_args(flags)
