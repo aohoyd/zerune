@@ -79,24 +79,39 @@ enum Source {
 enum Watch {
     #[default]
     Due,
-    NextPage(Search),
-    Loading(mpsc::Receiver<Event>),
+    NextPage(Search, Option<Box<Request>>),
+    Loading(mpsc::Receiver<Event>, Option<Box<Request>>),
     Settled(Option<Request>),
 }
 
 enum Event {
+    Recheck,
     Start(mpsc::Receiver<Event>),
     Finished(Option<Request>),
     NextPage(Search),
 }
 
 impl Watch {
+    fn request(&self) -> Option<&Request> {
+        match self {
+            Self::Settled(request) => request.as_ref(),
+            Self::Loading(_, previous) | Self::NextPage(_, previous) => previous.as_deref(),
+            Self::Due => None,
+        }
+    }
+
     fn step(&mut self, event: Event) -> bool {
-        match (&self, event) {
-            (Self::Due | Self::NextPage(_), Event::Start(replies)) => *self = Self::Loading(replies),
-            (Self::Loading(_), Event::NextPage(search)) => *self = Self::NextPage(search),
-            (Self::Loading(_), Event::Finished(request)) => {
-                let changed = request.is_some();
+        match (&mut *self, event) {
+            (Self::Settled(request), Event::Recheck) => {
+                *self = Self::NextPage(Search::default(), request.take().map(Box::new));
+            }
+            (Self::Due, Event::Start(replies)) => *self = Self::Loading(replies, None),
+            (Self::NextPage(_, previous), Event::Start(replies)) => *self = Self::Loading(replies, previous.take()),
+            (Self::Loading(_, previous), Event::NextPage(search)) => *self = Self::NextPage(search, previous.take()),
+            (Self::Loading(_, previous), Event::Finished(request)) => {
+                let changed = request.as_ref() != previous.as_deref();
+                // Preserve the published target identity across an unchanged recheck.
+                let request = if changed { request } else { previous.take().map(|r| *r) };
                 *self = Self::Settled(request);
                 return changed;
             }
@@ -109,9 +124,22 @@ impl Watch {
 impl Watches {
     pub(crate) fn request(&self, dir: &str) -> Option<&Request> {
         if let Some((_, request)) = self.idle.get(dir) { return request.as_ref(); }
-        match self.entries.get(self.roots.get(dir)?)? {
-            Watch::Settled(request) => request.as_ref(),
-            _ => None,
+        self.entries.get(self.roots.get(dir)?)?.request()
+    }
+
+    pub(crate) fn request_pending(&self, dir: &str) -> bool {
+        self.idle.contains_key(dir) || self.roots.get(dir).is_some_and(|root| {
+            self.snapshots.get(root).is_some_and(|(_, id)| id.is_some())
+                && !matches!(self.entries.get(root), Some(Watch::Settled(_)))
+        })
+    }
+
+    pub(crate) fn recheck(&mut self, dir: &str) {
+        if let Some(root) = self.roots.get(dir)
+            && let Some(watch) = self.entries.get_mut(root)
+        {
+            watch.step(Event::Recheck);
+            self.startup.settled.remove(root);
         }
     }
 
@@ -221,7 +249,7 @@ impl Watches {
         for (key, (_, id)) in &self.snapshots {
             let Some(id) = id else { continue };
             let watch = self.entries.entry(key.clone()).or_default();
-            if let Watch::Loading(replies) = watch {
+            if let Watch::Loading(replies, _) = watch {
                 let event = match replies.try_recv() {
                     Ok(event) => event,
                     Err(mpsc::TryRecvError::Empty) => continue,
@@ -230,10 +258,10 @@ impl Watches {
                 changed |= watch.step(event);
             }
             if self.workers.len() + self.startup.running() >= WORKERS || self.workers.contains_key(key) { continue; }
-            if !matches!(watch, Watch::Due | Watch::NextPage(_)) { continue; }
-            let mut search = match std::mem::take(watch) {
-                Watch::NextPage(search) => search,
-                _ => Search::default(),
+            let mut search = match watch {
+                Watch::NextPage(search, _) => std::mem::take(search),
+                Watch::Due => Search::default(),
+                _ => continue,
             };
             let (send, replies) = mpsc::channel();
             watch.step(Event::Start(replies));
@@ -253,7 +281,7 @@ impl Watches {
             }).is_ok() {
                 self.workers.insert(key.clone(), token);
             } else {
-                watch.step(Event::Finished(None));
+                changed |= watch.step(Event::Finished(None));
             }
         }
         changed

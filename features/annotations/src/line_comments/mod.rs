@@ -18,6 +18,8 @@ mod index;
 pub mod machine;
 mod peers;
 pub mod review;
+mod types;
+pub use types::{LineComment, Surface};
 pub mod saved;
 #[cfg(target_arch = "wasm32")]
 pub mod saved_bridge;
@@ -292,32 +294,6 @@ pub trait LineCommentsHost: QuoteHost + opencode_kernel::AppEnv {
     }
 }
 
-/// A saved comment on lines of a file (`LineComment`, `composer/schema.ts`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct LineComment {
-    pub id: String,
-    pub file: String,
-    pub selection: Range,
-    pub comment: String,
-    /// When it was written, in ms since the epoch.
-    pub time: i64,
-}
-
-/// The view a mode belongs to: the Files tab, the wide Changes preview, or the narrow Changes
-/// list (whose files share one set of modes, `transitionReviewCommentModes`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Surface {
-    Files,
-    Review,
-    Narrow,
-}
-
-impl Surface {
-    pub fn origin(self) -> CommentOrigin {
-        if self == Surface::Files { CommentOrigin::File } else { CommentOrigin::Review }
-    }
-}
-
 /// Where a comment box stands: a session's file in a view.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Spot {
@@ -410,7 +386,8 @@ impl SessionComments {
 #[derive(Default)]
 pub struct LineComments {
     pub selection: selection::State,
-    pub sessions: HashMap<String, SessionComments>,
+    /// Server-scoped comment state so identical session IDs never collide across servers.
+    pub by_server: HashMap<ServerKey, HashMap<String, SessionComments>>,
     pub reviews: review::Store,
     focus_seq: Seq,
     focus_wake: Cell<Option<f64>>,
@@ -473,6 +450,7 @@ impl LineComments {
             .saturating_add(self.mention_for.as_ref().map_or(0, spot_b))
             .saturating_add(self.active_card.as_ref().map_or(0, |(srv, _)| srv.as_str().len()))
             .saturating_add(self.plus_quiet.as_ref().map_or(0, spot_b))
+            .saturating_add(self.reviews.estimated_bytes())
             .saturating_add(self.saved.estimated_bytes());
         match &self.selection {
             selection::State::Settling { offer, .. } | selection::State::Shown(offer) => {

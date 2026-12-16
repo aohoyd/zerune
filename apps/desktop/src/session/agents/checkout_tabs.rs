@@ -76,7 +76,9 @@ pub(super) fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     changed |= watches.poll(s);
     let update = active.filter(|info| {
-        watches.request(&info.directory).and_then(|r| r.target.as_ref()) != target.as_ref()
+        // A new publication can change the request number or title without changing its base.
+        let current = watches.request(&info.directory).and_then(|r| r.target.as_ref());
+        current.map(std::sync::Arc::as_ptr) != target.as_ref().map(std::sync::Arc::as_ptr)
     }).map(|info| info.id.to_string());
     drop(watches);
     drop(cell);

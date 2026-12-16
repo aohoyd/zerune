@@ -1,11 +1,43 @@
-use super::{Phase, loaded};
+use super::SavedSlot;
 use super::super::{LineComments, LineCommentsHost, review};
+
+#[derive(Default)]
+pub(super) enum Read {
+    #[default]
+    Unread,
+    Reading(SavedSlot),
+}
+
+pub(super) enum Phase {
+    Loading {
+        read: Read,
+        /// Receipts can precede the corresponding annotation database rows on restart.
+        receipts: Vec<Accepted>,
+    },
+    Read,
+}
+
+impl Default for Phase {
+    fn default() -> Self {
+        Self::Loading { read: Read::Unread, receipts: Vec::new() }
+    }
+}
+
+pub fn loaded(comments: &LineComments) -> bool {
+    matches!(comments.saved.phase, Phase::Read)
+}
 
 pub(super) struct Accepted {
     server: String,
     session: String,
     id: String,
     body: String,
+}
+
+impl Accepted {
+    pub(super) fn heap_bytes(&self) -> usize {
+        self.server.capacity() + self.session.capacity() + self.id.capacity() + self.body.capacity()
+    }
 }
 
 fn mark_sent(store: &mut review::Store, server: &str, session: &str, id: &str, body: &str) {
@@ -48,4 +80,19 @@ pub(super) fn sync(host: &mut dyn LineCommentsHost) -> bool {
     };
     host.line_comments_mut().saved.review_revision = Some(revision);
     changed
+}
+
+pub(super) fn restore(lc: &mut LineComments, comments: Vec<review::Comment>) {
+    for comment in comments { lc.reviews.restore(comment); }
+    if let Phase::Loading { receipts, .. } = std::mem::replace(&mut lc.saved.phase, Phase::Read) {
+        replay(&mut lc.reviews, receipts);
+    }
+    for (srv, sessions) in &mut lc.by_server {
+        for (sid, session) in sessions {
+            let before = session.list().len();
+            session.mutate_list(|list| list.retain(|row| !lc.reviews.get(&row.id).is_some_and(|c|
+                matches!(&c.snapshot, review::Snapshot::Local { local } if local.session == *sid && local.server == srv.as_str()))));
+            if before != session.list().len() { lc.saved.touch(srv, sid); }
+        }
+    }
 }

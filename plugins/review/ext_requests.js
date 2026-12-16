@@ -136,6 +136,7 @@ function attach(ctx, panel, localEnv) {
             api = live.Get(),
             r = api?.info(key);
         if (!r || (key !== "board" && showsLocal(key, r))) return null;
+        if (key !== "board" && localEnv.Sessions.Routed()?.id === key) localEnv.bases.reset();
         if (r.kind === "pinned" && props.active !== false)
             task.defer(() => {
                 const current = live.Get();

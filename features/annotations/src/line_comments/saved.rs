@@ -8,9 +8,8 @@ use std::borrow::Cow;
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 mod review_receipts;
-pub use review_receipts::accepted;
-use review_receipts::Accepted;
-
+pub use review_receipts::{accepted, loaded};
+use review_receipts::{Accepted, Phase, Read};
 
 use std::sync::{Arc, Mutex};
 
@@ -68,44 +67,14 @@ pub struct Saved {
 
 #[derive(Default)]
 struct LoadedComments {
+    reviews: Vec<super::review::Comment>,
     scoped: Vec<(ServerKey, String, Vec<LineComment>)>,
     legacy: Vec<(String, Vec<LineComment>)>,
 }
 
 pub const REVIEW_PREFIX: &str = "review-comment:";
 
-enum StoredRow {
-    FileDrafts(String, Vec<LineComment>),
-    Review(Box<super::review::Comment>),
-}
-
 type SavedSlot = Arc<Mutex<Option<LoadedComments>>>;
-
-#[derive(Default)]
-enum Read {
-    #[default]
-    Unread,
-    Reading(SavedSlot),
-}
-
-enum Phase {
-    Loading {
-        read: Read,
-        /// Receipts can precede the corresponding annotation database rows on restart.
-        receipts: Vec<Accepted>,
-    },
-    Read,
-}
-
-impl Default for Phase {
-    fn default() -> Self {
-        Self::Loading { read: Read::Unread, receipts: Vec::new() }
-    }
-}
-
-pub fn loaded(comments: &super::LineComments) -> bool {
-    matches!(comments.saved.phase, Phase::Read)
-}
 
 impl Saved {
     pub(super) fn estimated_bytes(&self) -> usize {
@@ -143,29 +112,40 @@ impl Saved {
             .saturating_add(self.deleted_ids.iter().fold(0usize, |a, (srv, sid, id)| {
                 a.saturating_add(srv.as_str().len()).saturating_add(sid.capacity()).saturating_add(id.capacity())
             }));
-        let phase_b = match &self.phase {
-            Phase::Loading { read: Read::Reading(slot), .. } => slot.try_lock().ok().and_then(|g| {
-                g.as_ref().map(|rows| {
-                    rows.capacity()
-                        .saturating_mul(std::mem::size_of::<StoredRow>())
-                        .saturating_add(rows.iter().fold(0usize, |a, row| match row {
-                            StoredRow::Review(_) => a.saturating_add(std::mem::size_of::<super::review::Comment>()),
-                            StoredRow::FileDrafts(sid, list) =>
+        let Phase::Loading { read, receipts } = &self.phase else { return dirty_b.saturating_add(legacy_b).saturating_add(forgotten_b).saturating_add(cleared_b).saturating_add(deleted_b) };
+        let receipts_b = receipts.capacity() * size_of::<Accepted>() + receipts.iter().map(Accepted::heap_bytes).sum::<usize>();
+        let phase_b = match read {
+            Read::Reading(slot) => slot.try_lock().ok().and_then(|g| {
+                g.as_ref().map(|loaded| {
+                    let scoped_b = loaded
+                        .scoped
+                        .capacity()
+                        .saturating_mul(size_of::<(ServerKey, String, Vec<LineComment>)>())
+                        .saturating_add(loaded.scoped.iter().fold(0usize, |a, (srv, sid, list)| {
+                            a.saturating_add(srv.as_str().len())
+                                .saturating_add(sid.capacity())
+                                .saturating_add(list.capacity().saturating_mul(size_of::<LineComment>()))
+                        }));
+                    let leg_b = loaded
+                        .legacy
+                        .capacity()
+                        .saturating_mul(size_of::<(String, Vec<LineComment>)>())
+                        .saturating_add(loaded.legacy.iter().fold(0usize, |a, (sid, list)| {
                             a.saturating_add(sid.capacity())
                                 .saturating_add(list.capacity().saturating_mul(size_of::<LineComment>()))
                         }));
-                    scoped_b.saturating_add(leg_b)
+                    scoped_b.saturating_add(leg_b).saturating_add(loaded.reviews.capacity() * size_of::<super::review::Comment>()).saturating_add(loaded.reviews.iter().map(|r| r.estimated_bytes()).sum::<usize>())
                 })
             }).unwrap_or(0),
-            Phase::Loading { read: Read::Unread, .. } | Phase::Read => 0,
+            Read::Unread => 0,
         };
-        dirty_b.saturating_add(legacy_b).saturating_add(forgotten_b).saturating_add(cleared_b).saturating_add(deleted_b).saturating_add(phase_b)
+        dirty_b.saturating_add(legacy_b).saturating_add(forgotten_b).saturating_add(cleared_b).saturating_add(deleted_b).saturating_add(receipts_b).saturating_add(phase_b)
     }
 
     #[cfg(target_arch = "wasm32")] #[inline] fn bump_mutation(&mut self) { self.mutation_seq = self.mutation_seq.wrapping_add(1); }
     #[cfg(not(target_arch = "wasm32"))] #[inline] fn bump_mutation(&self) {}
     #[cfg(target_arch = "wasm32")] #[inline] pub(super) fn has_dirty(&self) -> bool { !self.dirty.is_empty() }
-    #[cfg(target_arch = "wasm32")] #[inline] pub(super) fn is_reading(&self) -> bool { matches!(self.phase, Phase::Reading(_)) }
+    #[cfg(target_arch = "wasm32")] #[inline] pub(super) fn is_reading(&self) -> bool { matches!(self.phase, Phase::Loading { read: Read::Reading(_), .. }) }
     #[cfg(target_arch = "wasm32")] #[inline] pub(super) fn mutation_seq(&self) -> u64 { self.mutation_seq }
     #[cfg(target_arch = "wasm32")] #[inline] pub(super) fn has_tombstones(&self) -> bool {
         !self.forgotten_servers.is_empty() || !self.cleared_sessions.is_empty() || !self.deleted_ids.is_empty()
@@ -581,8 +561,8 @@ fn poll_with(host: &mut dyn LineCommentsHost, core: ops::Core) -> bool {
         Land(LoadedComments),
     }
     let action = match &host.line_comments_untracked().saved.phase {
-        Phase::Unread if host.storage_ready() => Action::StartRead,
-        Phase::Reading(slot) => {
+        Phase::Loading { read: Read::Unread, .. } if host.storage_ready() => Action::StartRead,
+        Phase::Loading { read: Read::Reading(slot), .. } => {
             let landed = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
             match landed {
                 Some(loaded) => Action::Land(loaded),
@@ -600,6 +580,10 @@ fn poll_with(host: &mut dyn LineCommentsHost, core: ops::Core) -> bool {
                 Box::new(move |rows| {
                     let mut loaded = LoadedComments::default();
                     for (k, v) in rows {
+                        if let Some(id) = k.strip_prefix(REVIEW_PREFIX) {
+                            if let Ok(c) = serde_json::from_str::<super::review::Comment>(&v) && c.id == id { loaded.reviews.push(c); }
+                            continue;
+                        }
                         let Some(rest) = k.strip_prefix(KEY_PREFIX) else { continue };
                         let parsed = match rest.split_once(SCOPE_SEPARATOR) {
                             Some((server, session)) if !server.is_empty() && !session.is_empty() => {
@@ -738,18 +722,9 @@ fn poll_with(host: &mut dyn LineCommentsHost, core: ops::Core) -> bool {
                     ops::touch(&mut lc.saved, core, &bucket, &sid);
                 }
             }
-            if let Phase::Loading { receipts, .. } = std::mem::replace(&mut lc.saved.phase, Phase::Read) {
-                review_receipts::replay(&mut lc.reviews, receipts);
-            }
-            // A composer attachment lives in the draft document. A legacy row
-            // with the same ID must not reappear beneath a resolved review.
-            for (sid, session) in &mut lc.sessions {
-                let before = session.list.len();
-                session.list.retain(|row| !lc.reviews.get(&row.id).is_some_and(|c|
-                    matches!(&c.snapshot, super::review::Snapshot::Local { local } if local.session == *sid)));
-                if before != session.list.len() {
-                    lc.saved.touch(sid);
-                }
+            review_receipts::restore(host.line_comments_mut(), loaded.reviews);
+            for dk in delete_keys {
+                host.delete_saved_comments(NAMESPACE, &dk);
             }
             landed = true;
         }

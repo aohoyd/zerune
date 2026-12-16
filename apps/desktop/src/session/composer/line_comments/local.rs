@@ -9,7 +9,7 @@ use crate::{
     review::{ReviewHost, context},
 };
 use opencode_kit::{
-    model::{CommentOrigin, FileComment, NoteComment, PromptComment},
+    model::{CommentOrigin, DiffSide, FileComment, NoteComment, PromptComment},
     path,
 };
 use rune_kit::diff::Side;
@@ -153,7 +153,7 @@ pub(super) fn save(app: &mut App, spot: &Spot, id: &str, range: Range, body: &st
 }
 
 fn card(comment: &review::Comment) -> Option<PromptComment> {
-    let (path, lines, preview) = match &comment.placement {
+    let (path, lines, side, preview) = match &comment.placement {
         review::Placement::General => {
             return Some(
                 NoteComment {
@@ -171,20 +171,24 @@ fn card(comment: &review::Comment) -> Option<PromptComment> {
             path,
             start_line,
             end_line,
+            side,
             excerpt,
             ..
         } => {
             let preview = (!excerpt.is_empty())
                 .then(|| excerpt.split('\n').take(2).collect::<Vec<_>>().join("\n"));
-            (path, Some((*start_line, *end_line)), preview)
+            let side = match side { review::Side::Old => DiffSide::Deletions, review::Side::New => DiffSide::Additions };
+            (path, Some((*start_line, *end_line)), Some(side), preview)
         }
-        review::Placement::File { path } => (path, None, None),
-        review::Placement::Inline { .. } => return None,
+        review::Placement::File { path } => (path, None, None, None),
+        review::Placement::Inline { .. } | review::Placement::Reply { .. } => return None,
     };
     Some(
         FileComment {
             path: path.clone(),
             lines,
+            side,
+            end_side: None,
             comment: comment.body.clone(),
             preview,
             id: Some(comment.id.clone()),
@@ -334,7 +338,7 @@ pub(super) fn detach(app: &mut App, owner: &review::LocalOwner, id: &str) {
             return;
         };
         app.kernel.slots.get_mut(&QUOTE).remove(card);
-        if app.kernel.slots.get(&LINE_COMMENTS).active_card == Some(card) {
+        if app.kernel.slots.get(&LINE_COMMENTS).active_card.as_ref().is_some_and(|(server, key)| *key == card && crate::servers::runtime::same_peer_key(server, crate::servers::runtime::active(app))) {
             app.kernel.slots.get_mut(&LINE_COMMENTS).active_card = None;
         }
         crate::plugin_host::services::composer_state::on_composer_edit(app);

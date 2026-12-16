@@ -311,6 +311,12 @@ impl LineNotes<App> for Notes {
                         context
                     });
                     let action = match &self.document {
+                        Origin::Session(sid, _) if app.active_session_id() == Some(sid) && a.id.starts_with("forge:") => {
+                            Some(self.press.attach(
+                                crate::line_comments::projection::attach_label(p, &a.id),
+                                vec![("value", Data::String(a.id.clone())), ("action", Data::String("attach".into()))],
+                            ))
+                        }
                         Origin::Session(sid, _) if app.active_session_id() == Some(sid) => {
                             Some(crate::line_comments::projection::attach_button(p, &a.id))
                         }

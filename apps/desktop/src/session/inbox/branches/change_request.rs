@@ -21,8 +21,8 @@ pub(crate) struct Request {
 /// A fork can have a branch with the same name as the upstream base.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Target {
+    pub source: String,
     pub repository: String,
     pub head: String,
     pub base: String,
-    pub same_repository: bool,
 }

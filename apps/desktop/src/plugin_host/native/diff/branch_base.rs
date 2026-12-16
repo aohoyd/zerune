@@ -16,6 +16,7 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val, sid: &str) -> JsResult<()
         use opencode_plugin_runtime::js::{arg_opt_bool, json_to_data};
         let with_refs = arg_opt_bool(args, 0)?.unwrap_or(false);
         let target = arg_opt_str(ctx, args, 1)?;
+        let recheck = arg_opt_bool(args, 2)?.unwrap_or(false);
         if let Some(info) = with_app("DiffDocument.CheckoutAsync", |app| Ok(fixture(app, &checkout_owner)))? {
             done.complete(json_to_data(&info));
             return Ok(());
@@ -33,13 +34,15 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val, sid: &str) -> JsResult<()
         };
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let request = with_app("DiffDocument.CheckoutAsync", |app| {
+            let (request, pending) = with_app("DiffDocument.CheckoutAsync", |app| {
                 use crate::session::inbox::branches::requests::WATCHES;
-                Ok(if with_refs && target.is_none() {
-                    app.kernel.slots.get(&WATCHES).borrow().request(&directory).and_then(|r| r.target.clone())
-                } else {
-                    None
-                })
+                if !with_refs { return Ok((None, false)); }
+                let mut watches = app.kernel.slots.get(&WATCHES).borrow_mut();
+                if recheck {
+                    watches.recheck(&directory);
+                }
+                Ok((watches.request(&directory).filter(|r| r.target.is_some()).cloned(),
+                    watches.request_pending(&directory)))
             })?;
             let Some(slot) = DiscoverySlot::acquire() else {
                 done.reject("Checkout discovery is busy. Retry when the current read finishes.");
@@ -52,11 +55,18 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val, sid: &str) -> JsResult<()
                     if !done.is_live() {
                         return;
                     }
-                    let request = request.as_deref().map(|r| review::branch::RequestBase {
-                        repository: &r.repository, head: &r.head, base: &r.base, same_repository: r.same_repository,
+                    let request = request.as_ref().and_then(|r| {
+                        let dest = r.target.as_ref()?;
+                        Some(review::branch::RequestBase {
+                            gitlab: r.gitlab, number: r.number, title: &r.title, url: &r.url,
+                            source: &dest.source, repository: &dest.repository, head: &dest.head, base: &dest.base,
+                        })
                     });
                     match review::branch::discover_with_request(std::path::Path::new(&directory), with_refs, target.as_deref(), request) {
-                        Ok(info) => done.complete(json_to_data(&info)),
+                        Ok(mut info) => {
+                            if pending { info["requestPending"] = true.into(); }
+                            done.complete(json_to_data(&info))
+                        }
                         Err(why) => done.reject(why),
                     }
                 })
@@ -64,7 +74,7 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val, sid: &str) -> JsResult<()
         }
         #[cfg(target_arch = "wasm32")]
         {
-            let _ = (directory, with_refs, target);
+            let _ = (directory, with_refs, target, recheck);
             done.complete(json_to_data(&serde_json::Value::Null));
         }
         Ok(())
@@ -142,8 +152,7 @@ impl Drop for DiscoverySlot {
     }
 }
 
-/// Offline scenes expose only the two branch names present in the fixture. They never
-/// run Git against a fixture's directory.
+/// Offline scenes can supply resolved request metadata without running Git or a forge CLI.
 fn fixture(app: &App, sid: &str) -> Option<serde_json::Value> {
     if !matches!(*app.source, crate::Source::Fixture) {
         return None;
@@ -152,6 +161,11 @@ fn fixture(app: &App, sid: &str) -> Option<serde_json::Value> {
     let branches = &app.fixture_run.fixture["vcs"]["branch"];
     let current = format!("refs/heads/{}", branches["current"].as_str()?);
     let default = format!("refs/heads/{}", branches["default"].as_str()?);
-    Some(serde_json::json!({"root":folder, "prefix":"", "repository":folder, "branch":current,
-        "defaultRef":default, "refs":[current, default]}))
+    let mut refs = vec![current.as_str(), default.as_str()];
+    if let Some(extra) = branches["refs"].as_array() {
+        refs.extend(extra.iter().filter_map(serde_json::Value::as_str));
+    }
+    Some(serde_json::json!({"fixture":true, "root":folder, "prefix":"", "repository":folder, "branch":current,
+        "defaultRef":default, "refs":refs, "remote":branches["remote"],
+        "remotes":branches["remotes"], "request":branches["request"]}))
 }

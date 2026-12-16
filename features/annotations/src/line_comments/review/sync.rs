@@ -64,6 +64,16 @@ impl Edit {
 }
 
 impl Change {
+    pub(super) fn heap_bytes(&self) -> usize {
+        use publication::Event as Publish;
+        self.id.capacity() + match &self.edit {
+            Edit::Insert(comment) => comment.estimated_bytes(),
+            Edit::Body(text) | Edit::Sent(text)
+            | Edit::Publish(Publish::Preview(text) | Publish::Confirm(text) | Publish::Submit { body: text, .. }) => text.capacity(),
+            Edit::Pin | Edit::Unpin | Edit::Remove | Edit::Resolve | Edit::Publish(Publish::Uncertain) => 0,
+        }
+    }
+
     pub fn apply(self, row: &mut Option<Comment>) -> bool {
         self.edit.apply(row)
     }

@@ -19,6 +19,7 @@ use crate::plugin_host::{
 use crate::{App, Route};
 
 pub(crate) mod local;
+mod forge;
 mod publication;
 mod promotions;
 mod binding;
@@ -227,6 +228,7 @@ pub(crate) fn make_comment(
     };
     Ok(review::Comment {
         id,
+        source_id: None,
         created_at: *app.now_ms,
         body,
         author,
@@ -292,6 +294,7 @@ fn read_comment(ctx: &HostCtx<'_>, args: DirectArgs<'_>, reference: Option<Strin
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     publication::build(ctx, vmx, obj);
     local::install(ctx, obj);
+    forge::install(ctx, vmx, obj)?;
     promotions::install(ctx, vmx, obj)?;
     let plugin = vmx.half.id.clone();
     method(
@@ -394,7 +397,7 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
                     }
                     return Ok(Val::bool(false));
                 };
-                if !app.active_session_id().is_some_and(|sid| {
+                if c.source_id.is_some() || !app.active_session_id().is_some_and(|sid| {
                     c.snapshot.belongs_to(&server(app), sid) && match &c.snapshot {
                         review::Snapshot::Local { local: owner } => local::owner(app, sid).as_ref() == Some(owner),
                         review::Snapshot::Hosted { .. } => true,

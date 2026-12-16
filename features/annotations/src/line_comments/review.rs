@@ -5,6 +5,7 @@ mod close;
 pub(super) use close::adopt;
 pub use close::{Close, close};
 pub mod location;
+mod memory;
 
 use std::collections::BTreeMap;
 pub mod sync;
@@ -83,6 +84,7 @@ pub enum Side {
 )]
 pub enum Placement {
     General,
+    Reply { thread_id: Box<str> },
     File { path: String },
     Line {
         path: String,
@@ -138,6 +140,8 @@ pub use publication::Publication;
 #[serde(rename_all = "camelCase")]
 pub struct Comment {
     pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_id: Option<Box<str>>,
     pub snapshot: Snapshot,
     pub author: Author,
     pub placement: Placement,

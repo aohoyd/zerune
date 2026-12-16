@@ -186,7 +186,7 @@ fn history_cursor(id: &Identity) -> Result<Cursor, ()> {
 const GITHUB: &str = r#"query($owner:String!,$repo:String!,$head:String!){
   repository(owner:$owner,name:$repo){ref(qualifiedName:$head){
     open:associatedPullRequests(first:1,states:[OPEN],orderBy:{field:UPDATED_AT,direction:DESC}){
-      nodes{number title html_url:url state draft:isDraft baseRefName}
+      nodes{number title html_url:url state draft:isDraft baseRefName headRefName headRepository{nameWithOwner}}
     }
     historical:associatedPullRequests(first:1,states:[MERGED,CLOSED],orderBy:{field:UPDATED_AT,direction:DESC}){
       nodes{number title html_url:url state draft:isDraft}
@@ -196,7 +196,7 @@ const GITHUB: &str = r#"query($owner:String!,$repo:String!,$head:String!){
 
 const GITLAB: &str = r#"query($repo:ID!,$head:String!,$after:String){
   project(fullPath:$repo){sourcedMergeRequests(sourceBranches:[$head],first:100,after:$after){
-    nodes{iid title web_url:webUrl state draft updated_at:updatedAt target_branch:targetBranch}
+    nodes{iid title web_url:webUrl state draft updated_at:updatedAt target_branch:targetBranch sourceBranch sourceProject{fullPath}}
     pageInfo{hasNextPage endCursor}
   }}
 }"#;
@@ -287,6 +287,13 @@ impl Search {
                 }
                 for field in ["open", "historical"] {
                     if let Some(first) = reference[field]["nodes"].as_array().ok_or(())?.first() {
+                        if field == "open" && (first["headRefName"] != id.head
+                            || !first["headRepository"]["nameWithOwner"].as_str().is_some_and(|p| p.eq_ignore_ascii_case(&id.repo)))
+                        {
+                            // A commit can also be associated with a PR from a different fork.
+                            self.cursor = Cursor::HistoryMetadata;
+                            return Ok(Page::More);
+                        }
                         self.best = Some(first.clone());
                         break;
                     }
@@ -310,6 +317,9 @@ impl Search {
                 }
                 let requests = &response["data"]["project"]["sourcedMergeRequests"];
                 for v in requests["nodes"].as_array().ok_or(())? {
+                    if is_open(v) && (v["sourceBranch"] != id.head || v["sourceProject"]["fullPath"] != id.repo) {
+                        continue;
+                    }
                     consider(&mut self.best, v);
                 }
                 let page = &requests["pageInfo"];
@@ -376,9 +386,9 @@ fn review_target(v: &Value, gitlab: bool, id: &Identity, link: &Url) -> Option<s
         v["baseRefName"].as_str().or_else(|| v["base"]["ref"].as_str())?
     };
     Some(super::change_request::Target {
+        source: format!("{}/{}", id.host, id.repo),
         repository: format!("{}/{path}", id.host),
         head: id.head.clone(),
         base: base.to_owned(),
-        same_repository: path == id.repo,
     })
 }

@@ -433,8 +433,13 @@ pub(crate) fn finding_card(
 }
 
 pub(crate) fn attach_button(p: &Pal, id: &str) -> El {
-    let title = opencode_i18n::t!("rune.review.attachToChat");
     let id = id.to_owned();
+    attach_label(p, &id)
+        .on_press(move |app: &mut App, tx: &mut Tx| local::attach_existing(app, &id, tx))
+}
+
+pub(crate) fn attach_label(p: &Pal, id: &str) -> El {
+    let title = opencode_i18n::t!("rune.review.attachToChat");
     text(title)
         .key(format!("attach-review-thread-{id}"))
         .role("button")
@@ -446,7 +451,6 @@ pub(crate) fn attach_button(p: &Pal, id: &str) -> El {
         .py(4.0)
         .radius(4.0)
         .hover(p.hover)
-        .on_press(move |app: &mut App, tx: &mut Tx| local::attach_existing(app, &id, tx))
 }
 
 fn card(

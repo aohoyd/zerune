@@ -76,13 +76,28 @@ function document(env, sid, doc, threads, order, file) {
     // Avoid marshalling a comparison over native/diff/continuous.rs's limits.
     // The tree and arrows still use the full order from model().
     const scoped = file && (order.length > 8192 || threads.byId.size - threads.general.length > 4096);
-    const comments = scoped ? threads?.groups.get(file) : threads?.byId.values();
     if (scoped) order = [file];
+    const comments = order.flatMap(path => threads?.groups.get(path) || []);
     const commentsOnly = filtered(env, sid);
-    const ranges = [], annotations = [];
-    for (const c of comments || []) {
+    const ranges = [], annotations = [], seen = new Set();
+    let remaining = 8 * 1024 * 1024;
+    // UTF-8 needs at most three bytes per UTF-16 code unit. Keep all cards even
+    // if their optional source windows exceed native/diff/continuous.rs's budget.
+    function addRange(range) {
+        const key = JSON.stringify([range.path, range.side, range.startLine, range.endLine, range.draft]);
+        if (seen.has(key) || ranges.length >= 4096 || range.path.length * 3 > remaining) return;
+        seen.add(key);
+        remaining -= range.path.length * 3;
+        if (range.text) {
+            const bytes = range.text.length * 3;
+            if (bytes <= remaining) remaining -= bytes;
+            else delete range.text;
+        }
+        ranges.push(range);
+    }
+    for (const c of comments) {
         if (c.file) {
-            ranges.push({path:c.file,side:c.side || "new",startLine:c.startLine,endLine:c.stopLine,draft:true});
+            addRange({path:c.file,side:c.side || "new",startLine:c.startLine,endLine:c.stopLine,draft:true});
             continue;
         }
         if (!c.placement.path) continue;
@@ -90,8 +105,8 @@ function document(env, sid, doc, threads, order, file) {
         const inline = window || c.projected;
         const path = inline?.path || c.displayPath || c.placement.path;
         const bounds = inline ? {side:inline.side, startLine:inline.startLine, endLine:inline.endLine} : {};
-        ranges.push({path, pending:c.context?.status === "loading", ...bounds, ...(window ? {firstLine:window.firstLine,totalLines:window.totalLines,text:window.text} : {})});
-        let body = c.body;
+        addRange({path, pending:c.context?.status === "loading", ...bounds, ...(window ? {firstLine:window.firstLine,totalLines:window.totalLines,text:window.text} : {})});
+        let body = threads.body(c);
         if (!inline && c.placement.kind === "line") {
             const p = c.placement;
             const location = p.path + ":" + p.startLine + (p.endLine === p.startLine ? "" : "–" + p.endLine)
@@ -130,8 +145,6 @@ function navigation(env, sid, doc, order, active, threads) {
     for (const path of order) {
         const group = threads.groups.get(path);
         if (path === active) first = ids.length;
-        // Missing anchors render at the header. Native drafts precede annotations on the same row.
-        group.sort((a, b) => (a.displayRow ?? -1) - (b.displayRow ?? -1) || Number(!!b.file) - Number(!!a.file));
         for (const c of group) ids.push(c.id);
     }
     const index = threads?.picked ? ids.indexOf(threads.picked.id) : first;
@@ -159,7 +172,7 @@ function model(env, sid, doc, changed) {
 }
 
 function discussion(env, threads, files) {
-    const picked = threads.picked?.placement?.kind === "general" ? threads.picked : null;
+    const picked = threads.general.includes(threads.picked) ? threads.picked : null;
     const rows = picked ? [picked, ...threads.general.filter(c => c !== picked)] : threads.general;
     return ui.col({
         key: "review-general-" + (picked?.id || ""), w: "full", minH: 0, scrollY: true,

@@ -9,7 +9,8 @@ function attach(ctx, env, panel, refresh) {
     env.reading = ctx.GetService("Store").SessionValue("reading", { mode: "single" });
     env.comments = ctx.GetService("Comments");
     require("./chat_findings").attach(ctx, env, panel);
-    env.bases = require("./branch_picker").attach(ctx, refresh);
+    env.forge = require("./forge_comments").attach(ctx, env, refresh);
+    env.bases = require("./branch_picker").attach(ctx, refresh, env.forge.select, env.forge.reset);
     env.threads = require("./local_comments").attach(ctx, env, refresh);
     const requests = require("./ext_requests").attach(ctx, panel, env);
     env.Diff.RevealLocal.Connect((sid, path, clearFilter) => {
@@ -35,6 +36,7 @@ function attach(ctx, env, panel, refresh) {
                 const focus = () => env.threads.focusThread(sid, c.id, doc);
                 const p = c.placement;
                 const location = c.file ? c.file + ":" + c.startLine :
+                    c.forge ? threads.heading(c) + " · " + (drawer.location(p, key => I18n.T("comments." + key)) || I18n.T("comments.group")) :
                     p.path ? p.path + (p.kind === "line" ? ":" + p.startLine : "") : I18n.T("comments.group");
                 const label = I18n.T("rune.review.attachToChat");
                 return ui.row({w: "full", align: "center", gap: 4}, [

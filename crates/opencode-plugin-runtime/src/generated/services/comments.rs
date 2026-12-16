@@ -27,7 +27,7 @@ pub const SERVICE: &str = "Comments";
 pub const HALVES: &[spec::Half] = &[spec::Half::Window];
 pub const SIGNALS: &[&str] = &["Changed"];
 /// Methods opted out with `"rust": false` in `contract.json` (registered manually alongside [`register`]).
-pub const HANDWRITTEN: &[&str] = &["ReviewLocalContext", "ReviewLocalSelection", "ReviewLocalDrafts", "ReviewPromotions", "ReviewPromoteAsync", "ReviewLocalList", "ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewAction"];
+pub const HANDWRITTEN: &[&str] = &["ReviewLocalContext", "ReviewLocalSelection", "ReviewLocalDrafts", "ReviewPromotions", "ReviewPromoteAsync", "ReviewLocalList", "ReviewForgePrepareAsync", "ReviewForgeProject", "ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewAction"];
 pub const KEY_REVIEW_LOCAL_CONTEXT: Key = Key::new("ReviewLocalContext");
 pub const KEY_REVIEW_LOCAL_SELECTION: Key = Key::new("ReviewLocalSelection");
 pub const KEY_REVIEW_LOCAL_VERSION: Key = Key::new("ReviewLocalVersion");
@@ -35,6 +35,8 @@ pub const KEY_REVIEW_LOCAL_DRAFTS: Key = Key::new("ReviewLocalDrafts");
 pub const KEY_REVIEW_PROMOTIONS: Key = Key::new("ReviewPromotions");
 pub const KEY_REVIEW_PROMOTE_ASYNC: Key = Key::new("ReviewPromoteAsync");
 pub const KEY_REVIEW_LOCAL_LIST: Key = Key::new("ReviewLocalList");
+pub const KEY_REVIEW_FORGE_PREPARE_ASYNC: Key = Key::new("ReviewForgePrepareAsync");
+pub const KEY_REVIEW_FORGE_PROJECT: Key = Key::new("ReviewForgeProject");
 pub const KEY_REVIEW_CONTEXT: Key = Key::new("ReviewContext");
 pub const KEY_REVIEW_SELECT: Key = Key::new("ReviewSelect");
 pub const KEY_REVIEW_LIST: Key = Key::new("ReviewList");
@@ -68,7 +70,7 @@ pub trait Service: 'static {
 }
 
 /// Registers the contract-bound `Comments` methods on `obj` using static keys after checking `half`.
-/// Handwritten opt-outs (attach separately): "ReviewLocalContext", "ReviewLocalSelection", "ReviewLocalDrafts", "ReviewPromotions", "ReviewPromoteAsync", "ReviewLocalList", "ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewAction".
+/// Handwritten opt-outs (attach separately): "ReviewLocalContext", "ReviewLocalSelection", "ReviewLocalDrafts", "ReviewPromotions", "ReviewPromoteAsync", "ReviewLocalList", "ReviewForgePrepareAsync", "ReviewForgeProject", "ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewAction".
 pub fn register<S: Service>(ctx: &mut HostCtx<'_>, obj: Val, half: spec::Half, svc: Rc<S>) -> JsResult<()> {
     check_service_half(SERVICE, HALVES, half)?;
     let svc_0 = Rc::clone(&svc);

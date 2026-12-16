@@ -33,16 +33,26 @@ module.exports = plugin.defineWindow((ctx) => {
         load(current.id, current.directory, url.trim(), null);
     }
     let closeBoard;
+    function reviewingGit(sid) {
+        const record = saved.Get(sid);
+        return record.selection !== "request" || (!record.url && !entries.has(scope(sid)));
+    }
+    const { dropSession, ...overlay } = require("./overlay").attach(ctx, publish, reviewingGit);
     function selectSource(key, selection) {
         const record = { ...saved.Get(key) },
             entry = entries.get(scope(key));
         if (selection === "local") comments.ReviewSelect(key, null);
-        else if (entry?.state.kind === "ready") comments.ReviewSelect(key, entry.state.snapshot);
+        else {
+            // Invalidate publication immediately, before Review renders the hosted source.
+            dropSession(key);
+            if (entry?.state.kind === "ready") comments.ReviewSelect(key, entry.state.snapshot);
+        }
         record.selection = selection;
         saved.Set(key, record);
     }
     function publish() {
         contracts.Provide("change-request.review", {
+            ...overlay,
             publishComment,
             openRequest,
             selectSource(key, selection) {
@@ -136,6 +146,7 @@ module.exports = plugin.defineWindow((ctx) => {
             );
         const entry = { state: { kind: "loading", url }, directory, generation: pin ? serial : serial + 1 };
         entries.set(scoped, entry);
+        if (pin && key !== "board") dropSession(key);
         if (key !== "board" && !pin) {
             comments.ReviewSelect(key, null);
             selectSource(key, "request");

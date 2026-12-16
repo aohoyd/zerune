@@ -76,7 +76,23 @@ In this view, each commented range appears with a few surrounding lines of code.
 
 ### Review pull and merge requests
 
-On desktop, open **Pull requests**, choose a local project, and select a request to open its diff in the native **Files Changed** panel. In a session, run **Open PR or MR**. Enter the request URL or source branch, or leave the field blank for the current branch. Click the request title to open it on GitHub or GitLab. Hover over the title for the request number, branches, and author. Sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.
+On desktop, install and sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.
+
+#### Read discussions alongside local changes
+
+In **Review → Git changes**, open **Base**. Under **Suggested**, choose a matching PR or MR to compare against its target and show remote comments, even if that base is already selected. Choose a remote copy of your current branch to compare against its merge base while keeping uncommitted changes visible.
+
+If you select the target branch directly, click the PR or MR badge beside **Base** to show remote comments. Click again to hide them. Switching away from the target hides the badge and discussions.
+
+Click the comment button in the **Review** header to see remote threads alongside local comments. Outdated threads stay in this list even when Zerune can’t verify their location in your checkout. Choose **Open discussion** to see the original on GitHub or GitLab.
+
+Drafts stay private to your session. **Attach to chat** adds a comment to the composer without sending or publishing it. Choose **Post to PR** or **Post to MR**, then select a draft, an agent finding or **New comment** for general discussion. Use **Reply** on a supported thread.
+
+Zerune can post a finding inline only when its saved lines match a unique location in both the local comparison and the published file, and that location is in the current request diff. For older drafts or lines it can’t verify, choose **Preview general comment** or cancel. Check the destination, location and text before choosing **Post comment** or **Post reply**. Anyone who can read the request can see the post.
+
+#### Review a request snapshot
+
+Open **Pull requests**, choose a local project, and select a request to open its diff in the native **Files Changed** panel. In a session, run **Open PR or MR**. Enter the request URL or source branch, or leave the field blank for the current branch. Click the request title to open it on GitHub or GitLab. Hover over the title for the request number, branches, and author.
 
 Expand **Comments** at the bottom of the file list to read forge discussions and local findings. Select a line comment to jump to its location in the displayed revision. In the session that owns a review, use the diff gutter to add a line comment. Open a local comment’s actions to pin it, send it to the agent, or preview a post to the PR or MR.
 

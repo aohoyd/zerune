@@ -40,7 +40,11 @@ function attach(ctx, env, refresh) {
         return !!reference && owner(sid)?.reference === reference;
     }
     function heading(c) {
+        if (c.forge) return env.forge.heading(c);
         return c.author.kind === "agent" ? c.author.label + " · " + tr(c.author.severity) : tr("you");
+    }
+    function body(c) {
+        return c.forge ? env.forge.body(c) : c.body;
     }
     async function add(sid, reference, placement) {
         if (!owns(sid, reference)) return;
@@ -103,7 +107,10 @@ function attach(ctx, env, refresh) {
         update({kind : "file", sid, path});
     }
     function focusThread(sid, id, doc) {
-        const record = comments.ReviewLocalList(sid, id, true)[0];
+        const remote = id.startsWith("forge:");
+        const record = remote ? env.forge.rows(sid, doc, true).find(c => c.id === id) :
+            comments.ReviewLocalList(sid, id, true)[0];
+        if (remote && !record) return false;
         if (!record) {
             const draft = comments.ReviewLocalDrafts(sid, id)[0];
             if (!draft) return false;
@@ -115,8 +122,8 @@ function attach(ctx, env, refresh) {
             } else doc.Focus(draft.file, draft.stopLine, draft.side);
             return true;
         }
-        if (record.resolution !== "open") return false;
-        if (record.placement.kind === "general") require("./continuous").update(env, sid, "comments");
+        if (!remote && record.resolution !== "open") return false;
+        if (!record.placement.path) require("./continuous").update(env, sid, "comments");
         update({kind : "thread", sid, id});
         const anchor = record.context?.status === "ready" ? record.context : record.projected;
         if (anchor) doc.Focus(anchor.path, anchor.endLine, anchor.side);
@@ -155,6 +162,14 @@ function attach(ctx, env, refresh) {
         for (const draft of comments.ReviewLocalDrafts(sid)) {
             if (!byId.has(draft.id)) byId.set(draft.id, draft);
         }
+        let selectedId = selected.id;
+        for (const c of env.forge.rows(sid, doc, true)) {
+            for (const id of c.sourceIds) {
+                byId.delete(id);
+                if (id === selectedId) selectedId = c.id;
+            }
+            byId.set(c.id, c);
+        }
         const groups = new Map(), general = [];
         for (const c of byId.values()) {
             const path = c.file || c.projected?.path || c.displayPath || c.placement.path;
@@ -167,7 +182,12 @@ function attach(ctx, env, refresh) {
         }
         const changed = new Set(paths);
         const extras = [...groups.keys()].filter((p) => !changed.has(p));
-        const picked = byId.get(selected.id);
+        // Header cards come first. Native drafts precede annotations on a shared row.
+        for (const group of groups.values()) {
+            group.sort((a, b) => (a.displayRow ?? -1) - (b.displayRow ?? -1) || Number(!!b.file) - Number(!!a.file));
+        }
+        const picked = byId.get(selectedId);
+        if (selected.kind === "thread" && !picked) reset();
         const pick =
             selected.kind === "file" ? selected.path : picked?.file || picked?.projected?.path || picked?.displayPath || picked?.placement.path;
         const current = doc.Active();
@@ -178,17 +198,27 @@ function attach(ctx, env, refresh) {
         const active = pick && groups.has(pick) ? pick : auto;
         const note = (c) => {
             const children = [ ui.text(heading(c), {size : 12, weight : "medium", color : "text-muted"}) ];
-            children.push(ui.text(c.body, {size : 13, wrap : true}));
-            if (c.resolution === "open")
+            children.push(ui.text(body(c), {size : 13, wrap : true}));
+            if (c.forge || c.resolution === "open")
                 children.push(ui.row({align : "center", gap : 4}, [
                     ui.button({key : "attach-review-thread-" + c.id, text : env.I18n.T("rune.review.attachToChat"),
                         size : "small", variant : "ghost", onPress : () => attachToChat(c.id)}),
+                    c.forge ?
+                    ui.button({key : "open-review-thread-" + c.id, text : env.I18n.T("forge.open"),
+                        size : "small", variant : "ghost", onPress : () => env.forge.action(sid, doc, c, "open")}) :
                     ui.button({key : "resolve-review-thread-" + c.id, text : tr("resolve"),
-                        size : "small", variant : "ghost", onPress : () => resolve(c.id)})
+                        size : "small", variant : "ghost", onPress : () => resolve(c.id)}),
+                    ...(c.canReply ? [ui.button({key : "reply-review-thread-" + c.id, text : env.I18n.T("forge.reply"),
+                        size : "small", variant : "ghost", onPress : () => env.forge.action(sid, doc, c, "reply")})] : [])
                 ]));
+            const post = !c.forge && env.forge.postLabel(sid, doc);
+            if (post) children.push(ui.button({key : "post-review-thread-" + c.id, text : post,
+                size : "small", variant : "ghost", onPress : () => env.forge.publish(sid, doc, c.id)}));
             return ui.col({key : "review-thread-" + c.id, gap : 4, pad : 8, w : "full"}, children);
         };
         function attachToChat(id) {
+            const c = byId.get(id);
+            if (c?.forge) return env.forge.action(sid, doc, c, "attach");
             if (sessions.Routed()?.id === sid && (byId.get(id)?.file || owns(sid, reference)))
                 comments.ReviewAction(id, "attach");
         }
@@ -200,7 +230,7 @@ function attach(ctx, env, refresh) {
         function annotations(all) {
             const list = all ? [...byId.values()] : groups.get(active) || [];
             return list.filter(c => c.projected).map(c => ({
-                id : c.id, ...c.projected, heading : heading(c), body : c.body, severity : c.author.severity,
+                id : c.id, ...c.projected, heading : heading(c), body : body(c), severity : c.author.severity,
             }));
         }
         return {
@@ -210,6 +240,7 @@ function attach(ctx, env, refresh) {
             picked,
             byId,
             heading,
+            body,
             annotations,
             attachToChat,
             note,
@@ -218,20 +249,34 @@ function attach(ctx, env, refresh) {
         };
         async function safelyEvent(event) {
             const c = byId.get(event.value);
+            if (c?.forge) {
+                const choice = event.action || await dialog.SelectAsync({
+                    title : heading(c), body : body(c),
+                    options : [
+                        ...(c.canReply ? [{value : "reply", label : env.I18n.T("forge.reply")}] : []),
+                        {value : "open", label : env.I18n.T("forge.open")},
+                        {value : "attach", label : env.I18n.T("rune.review.attachToChat")}
+                    ]
+                });
+                return env.forge.action(sid, doc, c, choice);
+            }
             if (!c?.placement || !owns(sid, reference)) return;
             const open = safely(() => jump(sid, reference, c));
             if (event.path) return open();
+            const post = env.forge.postLabel(sid, doc);
             const answer = await dialog.SelectAsync({
                 title : tr("actions"),
                 body : c.body,
                 options : [
                     {value : "open", label : c.placement.path},
                     {value : "attach", label : env.I18n.T("rune.review.attachToChat")},
+                    ...(post ? [{value : "post", label : post}] : []),
                     {value : "resolve", label : tr("resolve")}
                 ]
             });
             if (answer === "open") return open();
             if (answer === "attach") return attachToChat(c.id);
+            if (answer === "post") return env.forge.publish(sid, doc, c.id);
             if (answer === "resolve") resolve(c.id);
         }
     }

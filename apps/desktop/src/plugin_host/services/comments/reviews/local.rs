@@ -188,6 +188,7 @@ pub(crate) fn make(
     };
     Ok(review::Comment {
         id,
+        source_id: None,
         snapshot: review::Snapshot::Local { local },
         created_at: *app.now_ms,
         author,
@@ -201,7 +202,7 @@ pub(crate) fn make(
 
 // Keep the preview on the displayed file (packages/desktop/plugins/review/panel.js),
 // even when its historical side used the name saved in the comment.
-fn project(app: &App, sid: &str, placement: &review::Placement, value: &mut Value, context: bool) {
+pub(super) fn project(app: &App, sid: &str, placement: &review::Placement, value: &mut Value, context: bool) {
     use crate::review::context::{Status, read_anchor};
     if let review::Placement::File { path } = placement {
         let display = display_path(app, sid, path, review::Side::New);
@@ -260,7 +261,7 @@ fn project(app: &App, sid: &str, placement: &review::Placement, value: &mut Valu
 
 // Collapsing a file removes its viewport rows. Count the projected code rows
 // instead, scanning each requested file once and indexing only comment anchors.
-fn display_rows(app: &App, sid: &str, records: &mut [Value]) {
+pub(super) fn display_rows(app: &App, sid: &str, records: &mut [Value]) {
     let Some(sr) = app.kernel.slots.get(&crate::review::REVIEW).sessions.get(sid)
         .filter(|sr| sr.git.filtered()) else { return };
     let doc = sr.display();

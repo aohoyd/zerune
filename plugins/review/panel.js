@@ -386,16 +386,16 @@ function noGit(env) {
 
 // Shared with the forge view, following packages/session-ui/src/v2/components/session-review-v2.tsx.
 // The sidebar: its header (source, totals, Open in without changes), the filter and the tree.
-function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, allowed) {
+function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, allowed, base) {
     const totals = doc.Totals();
     const status = doc.Status();
     const query = env.filter.Text();
     const themeKey = `${env.Theme.Current().id}:${String(view.dark)}`;
     const look = `${env.I18n.Locale().id}:${themeKey}`;
-    const base = baseControl(env, sid, doc);
     // Keep the title and picker inline as in packages/desktop/plugins/review/panel.js.
     const titleNode = view.Memo("review-title-sidebar-slot", `${sid}:${doc.Source()}:${doc.Sources().length}:${base?.version ?? ""}:${look}`, () =>
-        ui.row({ align: "center", shrink: true, minW: 0 }, [panel.title(env, view, sid, "review-mode-btn"), ...(base ? [base.button()] : [])])
+        base?.omitTitle ? base.button() :
+            ui.row({ align: "center", shrink: true, minW: 0 }, [panel.title(env, view, sid, "review-mode-btn"), ...(base ? [base.button()] : [])])
     );
     const headerEnd = [];
     if (totals.added + totals.removed > 0) {
@@ -499,7 +499,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
 
 // The arrows and the position shown when the sidebar is closed track
 // individual comments while the comments filter is on, and files otherwise.
-function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, compact, count, comments) {
+function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, compact, count, comments, base) {
     const length = comments?.length ?? order.length;
     const index = comments ? comments.index : active != null ? order.indexOf(active) : -1;
     const previous = comments ? comments.previous : order.length ? order[(Math.max(0, index) + order.length - 1) % order.length] : null;
@@ -509,7 +509,6 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, comp
     const diffStyle = env.style.Get().diffStyle;
     const themeKey = `${env.Theme.Current().id}:${String(view.dark)}`;
     const look = `${env.I18n.Locale().id}:${themeKey}`;
-    const base = opened ? null : baseControl(env, sid, doc);
     let shutMeta = "";
     if (!opened) {
         const totals = doc.Totals();
@@ -713,11 +712,12 @@ panel.wide = function (env, view, props) {
     const doc = panel.doc(env, sid);
     const status = doc.Status();
     const cur = panel.cachedTree(env, sid);
+    const base = baseControl(env, sid, doc);
     const { all, threads, allowed, order, active, single, count } = continuous.model(env, sid, doc, cur.order);
     const bar = env.Layout.PanelSidebar();
     const compact = props.width > 0 && props.width < 420;
     const comments = continuous.navigation(env, sid, doc, order, active, threads);
-    const main = [toolbar(env, view, sid, doc, order, active, bar.opened, cur.treeVersion, bar.side, compact, count, comments)];
+    const main = [toolbar(env, view, sid, doc, order, active, bar.opened, cur.treeVersion, bar.side, compact, count, comments, base)];
     const hasRows = doc.Totals().files > 0;
     if (env.notice) main.push(ui.text(env.notice, { px: 16, wrap: true, color: "text-weak" }));
     if (single) {
@@ -757,15 +757,18 @@ panel.wide = function (env, view, props) {
         main.push(ui.diffView(diffProps));
     }
     const maxW = Math.min(480, Math.max(200, props.width * 0.6));
+    if (base?.status) main.push(base.status);
     if (!bar.opened && !env.request) main.push(env.localFooter(sid, doc, threads, order));
     return ui.panelSidebar({ id: "review", maxWidth: maxW }, [
-        bar.opened ? sidebar(env, view, sid, doc, cur.marks, active, cur.treeVersion, bar.side, compact, allowed) : ui.col({}, []),
+        bar.opened ? sidebar(env, view, sid, doc, cur.marks, active, cur.treeVersion, bar.side, compact, allowed, base) : ui.col({}, []),
         ui.col({ w: "full", h: "full" }, main),
     ]);
 };
 
 function baseControl(env, sid, doc) {
-    return !env.request && doc.Source() === "branch" ? env.bases.control(sid, doc) : null;
+    if (env.request) return null;
+    const base = doc.Source() === "branch" ? env.bases.control(sid, doc) : null;
+    return env.forge.decorate(sid, doc, base);
 }
 
 // The narrow Changes view: every file in one list, its source picker at the header's start.
@@ -774,11 +777,12 @@ panel.mobile = function (env, view, props) {
     const doc = panel.doc(env, sid);
     const base = baseControl(env, sid, doc);
     const { all, threads, order, count, single, active } = continuous.model(env, sid, doc, panel.cachedTree(env, sid).order);
-    const title = ui.row({ align: "center" }, [
+    const controls = ui.row({ align: "center", minW: 0, shrink: true }, [
         panel.title(env, view, sid, "narrow-review-scope"),
         ...(base ? [base.button()] : []),
         continuous.control(env, sid, count),
     ]);
+    const title = base?.status ? ui.col({ minW: 0, shrink: true }, [controls, base.status]) : controls;
     if (all || (!order.length && threads?.general.length)) return ui.col({ w: "full", h: "full" }, [
         title, continuousBody(env, view, sid, doc, threads, order), env.localFooter(sid, doc, threads, order),
     ]);

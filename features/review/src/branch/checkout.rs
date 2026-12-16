@@ -81,10 +81,14 @@ pub fn discover(
 }
 
 pub struct RequestBase<'a> {
+    pub gitlab: bool,
+    pub number: u64,
+    pub title: &'a str,
+    pub url: &'a str,
+    pub source: &'a str,
     pub repository: &'a str,
     pub head: &'a str,
     pub base: &'a str,
-    pub same_repository: bool,
 }
 
 pub fn discover_with_request(
@@ -113,30 +117,36 @@ pub fn discover_with_request(
     let listing = git(&[
         "for-each-ref",
         "--count=8193",
-        "--format=%(refname)%09%(HEAD)%09%(symref)%09%(upstream:remotename)",
+        "--format=%(refname)%09%(HEAD)%09%(symref)%09%(upstream:remotename)%09%(push:remotename)%09%(objectname)%09%(upstream)",
         "refs/heads",
         "refs/remotes",
     ])?;
     let mut refs = Vec::new();
     let mut branch = None;
     let mut remote = None;
+    let mut push_remote = None;
+    let mut tips = BTreeMap::new();
     let mut defaults = BTreeMap::new();
     for (i, row) in listing.lines().enumerate() {
         if i >= 8192 {
             return Err("Too many branches to list (limit 8192).".into());
         }
         let mut fields = row.split('\t');
-        let (Some(name), Some(head), Some(target), Some(upstream)) =
-            (fields.next(), fields.next(), fields.next(), fields.next())
+        let (Some(name), Some(head), Some(target), Some(upstream), Some(push), Some(tip), Some(tracking)) =
+            (fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next(), fields.next())
         else {
             return Err("Invalid branch listing".into());
         };
         if head == "*" {
             branch = Some(name);
             remote = Some(upstream).filter(|s| !s.is_empty());
+            push_remote = Some(push).filter(|s| !s.is_empty());
         }
         if target.is_empty() {
             refs.push(name);
+            if request.is_some() {
+                tips.insert(name, (tip, tracking));
+            }
         } else if let Some(key) = name
             .strip_prefix("refs/remotes/")
             .and_then(|s| s.strip_suffix("/HEAD"))
@@ -169,49 +179,93 @@ pub fn discover_with_request(
                         .and_then(|n| n.split_once('/'))
                         .map(|(_, b)| b)
         });
-    // The branch can change between the sidebar lookup and this Git read.
-    let request = request.filter(|r| {
-        target_repo.is_none() && branch.and_then(|b| b.strip_prefix("refs/heads/")) == Some(r.head)
-    });
-    let target_remote = match target_repo.or_else(|| request.as_ref().map(|r| r.repository)) {
-        Some(repo) => git(&["remote", "-v"])?.lines().find_map(|r| {
-            let (name, value) = r.split_once('\t')?;
-            let url = value.strip_suffix(" (fetch)")?;
-            (remote_slug(url).as_deref() == Some(repo)).then(|| name.to_owned())
-        }),
-        None => None,
+    // Keep remote URLs (which can include credentials) out of plugin data.
+    let listing = match git(&["remote", "-v"]) {
+        Ok(listing) => listing,
+        Err(error) if target_repo.is_some() => return Err(error),
+        Err(_) => String::new(),
     };
-    let mut default_ref = default_ref.map(str::to_owned);
-    if let (Some(request), Some(remote)) = (request, target_remote.as_deref()) {
-        let tracking = format!("refs/remotes/{remote}/{}", request.base);
-        let local = format!("refs/heads/{}", request.base);
-        let tracked = refs.contains(&tracking.as_str());
-        // Prefer the short local name only when it represents the target tip.
-        // A stale local branch must not override its remote-tracking ref.
-        if request.same_repository && refs.contains(&local.as_str())
-            && (!tracked || git(&["rev-parse", &local, &tracking]).is_ok_and(|tips| {
-                tips.split_once('\n').is_some_and(|(a, b)| a == b)
-            }))
-        {
-            default_ref = Some(local);
-        } else if tracked {
-            default_ref = Some(tracking);
+    let mut remotes = BTreeMap::new();
+    let source_remote = push_remote.or(remote).unwrap_or("origin");
+    for row in listing.lines() {
+        let Some((name, value)) = row.split_once('\t') else { continue };
+        if let Some(url) = value.strip_suffix(" (fetch)") {
+            if remotes.len() >= 8192 {
+                return Err("Too many remotes to list (limit 8192).".into());
+            }
+            remotes.insert(name, remote_slug(url));
         }
     }
+    let mut target_remote = target_repo.and_then(|repo| {
+        remotes.iter().find_map(|(&name, slug)| same_repo(slug.as_deref()?, repo).then_some(name))
+    });
+    let mut default_ref = default_ref.map(str::to_owned);
+    let request = request.and_then(|r| {
+        // The source branch or its push repository can change while the watcher is running.
+        let mut sources = listing.lines().filter_map(|row| {
+            let (name, value) = row.split_once('\t')?;
+            if name != source_remote { return None; }
+            value.strip_suffix(" (push)")
+        });
+        if branch?.strip_prefix("refs/heads/")? != r.head
+            || !same_repo(&remote_slug(sources.next()?)?, r.source) || sources.next().is_some()
+        {
+            return None;
+        }
+        let mut matches = remotes.iter().filter_map(|(&name, slug)| {
+            if !same_repo(slug.as_deref()?, r.repository) { return None; }
+            let tracking = format!("refs/remotes/{name}/{}", r.base);
+            let &(tip, _) = tips.get(tracking.as_str())?;
+            Some((name, tracking, tip))
+        });
+        let (name, tracking, tip) = matches.next()?;
+        if matches.next().is_some() { return None; }
+        let mut matched = vec![tracking];
+        let local = format!("refs/heads/{}", r.base);
+        // A local alias requires the same tip and destination, even for a fork.
+        let same = same_repo(r.source, r.repository);
+        if let Some(&(local_tip, upstream)) = tips.get(local.as_str())
+            && local_tip == tip
+            && (upstream == matched[0] || (upstream.is_empty() && same))
+        {
+            matched.push(local);
+        }
+        if target_repo.is_none() {
+            target_remote = Some(name);
+            default_ref = if same { matched.last() } else { matched.first() }.cloned();
+        }
+        Some(json!({
+            "forge": if r.gitlab { "gitlab" } else { "github" },
+            "number": r.number, "title": r.title, "url": r.url,
+            "source": r.source, "target": r.repository, "headBranch": r.head,
+            "baseBranch": r.base, "refs": matched,
+        }))
+    });
     Ok(
         json!({"root": root, "prefix": prefix, "repository":common, "branch":branch, "detached":detached,
-        "remote":remote, "refs":refs, "defaultRef":default_ref, "targetRemote":target_remote}),
+        "remote":remote, "remotes":remotes.keys().collect::<Vec<_>>(), "refs":refs,
+        "defaultRef":default_ref, "targetRemote":target_remote, "request":request}),
     )
 }
 
+fn same_repo(actual: &str, expected: &str) -> bool {
+    actual == expected || (expected.starts_with("github.com/") && actual.eq_ignore_ascii_case(expected))
+}
+
 fn remote_slug(url: &str) -> Option<String> {
-    let (authority, path) = if let Some((_, rest)) = url.split_once("://") {
-        rest.split_once('/')?
+    let (authority, path) = if let Some((scheme, rest)) = url.split_once("://") {
+        let (authority, path) = rest.split_once('/')?;
+        let host = authority.rsplit('@').next()?;
+        match scheme {
+            "ssh" | "git" => (host.split_once(':').map_or(host, |(host, _)| host), path),
+            "http" | "https" => (host, path),
+            _ => return None,
+        }
     } else {
         url.split_once(':')?
     };
-    let host = authority.rsplit('@').next()?;
-    let path = path.trim_end_matches('/');
+    let host = authority.rsplit('@').next()?.to_ascii_lowercase();
+    let path = path.trim_matches('/');
     Some(format!(
         "{host}/{}",
         path.strip_suffix(".git").unwrap_or(path)

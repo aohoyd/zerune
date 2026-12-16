@@ -1,6 +1,15 @@
 //! An interruption after submission requires a remote lookup before another write.
-use super::Store;
+use super::{Placement, Store};
 use serde::{Deserialize, Serialize};
+
+impl Placement {
+    pub fn thread_id(&self) -> Option<&str> {
+        match self {
+            Self::Reply { thread_id } => Some(thread_id),
+            _ => None,
+        }
+    }
+}
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]

@@ -13,25 +13,46 @@ function stepDrawer(state, event) {
             return state;
     }
 }
+function location(p, tr) {
+    if (p.kind !== "inline") return p.newPath || p.oldPath;
+    return (p.side === "old" ? p.oldPath : p.newPath) + ":" + p.startLine +
+        (p.endLine === p.startLine ? "" : "–" + p.endLine) + " · " + tr(p.side);
+}
+
+function discussionBody(c) {
+    if (!c.replies?.length) return c.body;
+    return [c.body, ...c.replies.map(reply => reply.author.label + "\n" + reply.body)].join("\n\n");
+}
+
+// Keep the original request coordinates on the note even if the live excerpt has moved.
+function attachDiscussion(ctx, sid, r, e, c) {
+    const composer = ctx.GetService("Composer"), i18n = ctx.GetService("I18n");
+    if (ctx.GetService("Sessions").Routed()?.id !== sid || !composer.Quotable()) return;
+    const snapshot = c.snapshot;
+    const rev = c.placement.side !== "old" ? snapshot?.head : snapshot?.oldSource ||
+        (snapshot?.head && r.url.startsWith("https://github.com/") ?
+            i18n.T("forge.prHead", { head: snapshot.head }) : null);
+    const place = location(c.placement, key => i18n.T("comments." + key));
+    const title = [c.author.label, r.url, place, rev].filter(Boolean).join(" · ");
+    const cards = e.discussionCards || (e.discussionCards = new Map());
+    const previous = cards.get(c.id);
+    const text = discussionBody(c);
+    if (!previous || !composer.UpdateAttachment(previous, {comment: text})) {
+        const id = composer.AttachNote({text, title, href: c.url || r.url});
+        if (!id) return;
+        if (cards.size >= 256) cards.delete(cards.keys().next().value);
+        cards.set(c.id, id);
+    }
+    composer.Focus();
+}
+
 function attach(ctx, refresh) {
     const comments = ctx.GetService("Comments"),
         sessions = ctx.GetService("Sessions"),
-        composer = ctx.GetService("Composer"),
         dialog = ctx.GetService("Dialog"),
         toast = ctx.GetService("Toast"),
         i18n = ctx.GetService("I18n");
     const tr = (key) => i18n.T(key === "attach" ? "rune.review.attachToChat" : "comments." + key);
-    function location(p) {
-        if (p.kind !== "inline") return null;
-        return (
-            (p.side === "old" ? p.oldPath : p.newPath) +
-            ":" +
-            p.startLine +
-            (p.endLine === p.startLine ? "" : "–" + p.endLine) +
-            " · " +
-            tr(p.side)
-        );
-    }
     function heading(c) {
         const parts = c.author.kind === "agent" ? [c.author.label, tr(c.author.severity)] : [c.author.label || tr("you")];
         if (c.visibility === "pinned" || c.visibility === "pinnedSent") parts.push(tr("pinned"));
@@ -50,22 +71,6 @@ function attach(ctx, refresh) {
             toast.Error(tr("add"), String(e));
         }
         refresh();
-    }
-    // Forge discussions have no local review ID. Keep the remote snapshot in
-    // the note instead of attaching working-tree code from a different revision.
-    function attachDiscussion(sid, r, e, c) {
-        if (sessions.Routed()?.id !== sid || !composer.Quotable()) return;
-        const rev = c.placement.side === "old" ? c.snapshot.base : c.snapshot.head;
-        const title = [c.author.label, r.url, location(c.placement), rev].filter(Boolean).join(" · ");
-        const cards = e.discussionCards || (e.discussionCards = new Map());
-        const previous = cards.get(c.id);
-        if (!previous || !composer.UpdateAttachment(previous, {comment: c.body})) {
-            const id = composer.AttachNote({text: c.body, title, href: r.url});
-            if (!id) return;
-            if (cards.size >= 256) cards.delete(cards.keys().next().value);
-            cards.set(c.id, id);
-        }
-        composer.Focus();
     }
     async function actions(sid, api, selected) {
         const c = comments.ReviewList(sid, selected.snapshot.review.url).find((c) => c.id === selected.id);
@@ -92,9 +97,16 @@ function attach(ctx, refresh) {
         refresh();
     }
     return (view, sid, r, e, api) => {
-        const local = !r.url ? [] : sid === "board" ? sessions.List({ directory: r.directory }).flatMap((session) => comments.ReviewList(session.id, r.url)) : comments.ReviewList(sid, r.url);
-        const ids = new Set(local.map((c) => c.id));
-        const records = local.concat((api.discussions?.(sid) || []).filter((c) => !ids.has(c.localId)));
+        // Live Git publication receipts have no private edit/send actions on the snapshot board.
+        const owned = id => comments.ReviewList(id, r.url).filter(c => !c.sourceId);
+        const local = !r.url ? [] : sid === "board" ? sessions.List({ directory: r.directory }).flatMap(session => owned(session.id)) : owned(sid);
+        const receipts = new Map();
+        for (const c of local) {
+            if (c.publication.kind === "posted") receipts.set(c.id, c.publication.url);
+        }
+        // A copied marker alone cannot hide another reviewer's comment.
+        const records = local.concat((api.discussions?.(sid) || []).filter(c =>
+            !c.url || receipts.get(c.localId) !== c.url));
         const byId = new Map(), inline = [], rows = [];
         const file = e.fileRefs?.[e.active];
         for (const c of records) {
@@ -116,7 +128,7 @@ function attach(ctx, refresh) {
             }
             if (e.drawer.kind === "expanded") {
                 const expanded = e.drawer.selected === c.id;
-                rows.push(commentRow("comment-" + c.id, heading(c) + " · " + (location(p) || c.body.split("\n")[0]),
+                rows.push(commentRow("comment-" + c.id, heading(c) + " · " + (location(p, tr) || c.body.split("\n")[0]),
                     () => {
                         e.drawer = stepDrawer(e.drawer, { kind: "toggleComment", id: c.id });
                         if (anchored && e.focus) {
@@ -132,7 +144,7 @@ function attach(ctx, refresh) {
                     if (sid !== "board") {
                         const remote = c.author.kind === "forge";
                         rows.push(ui.button({ text: tr(remote ? "attach" : "actions"), size: "small", variant: "ghost",
-                            onPress: () => remote ? attachDiscussion(sid, r, e, c) : actions(sid, api, c) }));
+                            onPress: () => remote ? attachDiscussion(ctx, sid, r, e, c) : actions(sid, api, c) }));
                     }
                 }
             }
@@ -185,4 +197,4 @@ function commentRow(key, label, onPress) {
         ui.text(label, { size: 12, weight: 500, lineHeight: 16, color: "text-muted", truncate: true }),
     ]);
 }
-module.exports = { attach, disclosure, commentRow, collapsed, stepDrawer };
+module.exports = { attach, disclosure, commentRow, collapsed, stepDrawer, location, discussionBody, attachDiscussion };

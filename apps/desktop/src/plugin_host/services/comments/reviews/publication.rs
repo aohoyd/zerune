@@ -2,14 +2,14 @@
 use super::{
     Change, LINE_COMMENTS, Request, Vmx, cx, json_to_val, method, review, server, with_app,
 };
-use opencode_plugin_runtime::js::{HostCtx, JsError, Val, arg_str, arg_opt_str, arg_val};
+use opencode_plugin_runtime::js::{HostCtx, JsError, Val, arg_decode, arg_str, arg_opt_str, arg_val};
 use review::publication::{Event, Publication};
 use sha1::{Digest, Sha1};
 use std::{cell::RefCell, collections::HashMap, fs::File, rc::Rc};
 
 // Keep the descriptor open through reconciliation and the provider response. An
 // OS lock covers other Rune processes and disappears when its VM or process exits.
-fn claim(id: &str) -> std::io::Result<Option<File>> {
+pub(super) fn claim(id: &str) -> std::io::Result<Option<File>> {
     let dir = crate::dirs::data()
         .ok_or_else(|| std::io::Error::other("Review storage is unavailable"))?
         .join("review-publications");
@@ -53,6 +53,13 @@ pub(super) fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) {
                     return Ok(Val::NULL);
                 };
                 let review::Snapshot::Hosted { review: target, .. } = &comment.snapshot else { return Ok(Val::NULL) };
+                if op == "submit" && (app.active_session_id() != Some(&target.session)
+                    || target.server != server(app)
+                    || (comment.source_id.is_some()
+                        && !super::forge::can_submit(app, &target.session, &arg_decode(ctx, args, 4, "ReviewForgeOrigin")?, comment)))
+                {
+                    return Ok(Val::NULL);
+                }
                 if op == "claim" {
                     if app.active_session_id() != Some(&target.session)
                         || target.server != server(app)

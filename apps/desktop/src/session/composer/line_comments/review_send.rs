@@ -12,6 +12,7 @@ pub(super) fn hosted_note(comment: &review::Comment) -> Option<NoteComment> {
     let subject = match &comment.placement {
         review::Placement::File { .. } | review::Placement::Line { .. } => return None,
         review::Placement::General => owner.url.clone(),
+        review::Placement::Reply { thread_id } => format!("{} · thread {thread_id}", owner.url),
         review::Placement::Inline {
             old_path,
             new_path,
