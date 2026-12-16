@@ -20,7 +20,7 @@ module.exports.register = (ctx) => {
                         },
                         side: { type: "string", enum: ["old", "new"] },
                         startLine: { type: "integer", minimum: 1 },
-                        excerpt: { type: "string", description: "Include the exact source lines only for local inline findings, especially when the panel is closed." },
+                        excerpt: { type: "string", description: "Optional exact source lines for local inline findings. If omitted, the host tries to read them and keeps the original range if it cannot." },
                         endLine: { type: "integer", minimum: 1, description: "Inclusive; defaults to startLine." },
                     },
                     required: ["kind"],

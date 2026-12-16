@@ -6,6 +6,39 @@ use crate::{App, Source};
 use opencode_kit::model::{NoteComment, PromptComment};
 use rune::Tx;
 
+// Use the reviewed revision for both a draft attachment and an immediate send.
+pub(super) fn hosted_note(comment: &review::Comment) -> Option<NoteComment> {
+    let review::Snapshot::Hosted { review: owner, base, head } = &comment.snapshot else { return None };
+    let subject = match &comment.placement {
+        review::Placement::File { .. } | review::Placement::Line { .. } => return None,
+        review::Placement::General => owner.url.clone(),
+        review::Placement::Inline {
+            old_path,
+            new_path,
+            side,
+            start_line,
+            end_line,
+        } => {
+            let (path, revision) = match side {
+                review::Side::Old => (old_path, base),
+                review::Side::New => (new_path, head),
+            };
+            format!(
+                "{} · {path}:{start_line}-{end_line} @ {revision}",
+                owner.url
+            )
+        }
+    };
+    Some(NoteComment {
+        review_comment_id: Some(comment.id.clone()),
+        origin: "review".into(),
+        label: subject.clone(),
+        subject,
+        comment: comment.body.clone(),
+        ..Default::default()
+    })
+}
+
 impl App {
     /// Sends one local comment in its owning session without attaching the current checkout's
     /// file contents (the request can be a different revision, a fork, or a deleted file).
@@ -13,7 +46,7 @@ impl App {
         let Some(comment) = self.kernel.slots.get(&LINE_COMMENTS).reviews.get(id) else {
             return false;
         };
-        let review::Snapshot::Hosted { review: owner, base, head } = &comment.snapshot else { return false };
+        let review::Snapshot::Hosted { review: owner, .. } = &comment.snapshot else { return false };
         if self.active_session_id() != Some(&owner.session)
             || crate::servers::runtime::active(self).scope().as_str() != owner.server
             || self.opening.is_some()
@@ -24,34 +57,7 @@ impl App {
         {
             return false;
         }
-        let subject = match &comment.placement {
-            review::Placement::File { .. } | review::Placement::Line { .. } => return false,
-            review::Placement::General => owner.url.clone(),
-            review::Placement::Inline {
-                old_path,
-                new_path,
-                side,
-                start_line,
-                end_line,
-            } => {
-                let (path, revision) = match side {
-                    review::Side::Old => (old_path, base),
-                    review::Side::New => (new_path, head),
-                };
-                format!(
-                    "{} · {path}:{start_line}-{end_line} @ {revision}",
-                    owner.url
-                )
-            }
-        };
-        let note = NoteComment {
-            review_comment_id: Some(id.to_owned()),
-            origin: "review".into(),
-            label: subject.clone(),
-            subject,
-            comment: comment.body.clone(),
-            ..Default::default()
-        };
+        let Some(note) = hosted_note(comment) else { return false };
         let quotes = self.kernel.slots.get_mut(&crate::quote::QUOTE);
         // A rejected outbox send may already have restored this attachment.
         let restored = quotes
@@ -91,7 +97,7 @@ pub(crate) fn accept_review_comments(
     comments: &[PromptComment],
 ) {
     for note in comments.iter().filter_map(PromptComment::note) {
-        if let Some(id) = &note.review_comment_id {
+        if note.origin == "review" && let Some(id) = &note.review_comment_id {
             super::saved::accepted(store, server, session, id, &note.comment);
         }
     }

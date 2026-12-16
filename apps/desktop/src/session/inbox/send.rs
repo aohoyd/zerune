@@ -75,6 +75,17 @@ impl App {
     /// Sends the composer's prompt with explicit [`SubmitMode`] (`Default`, `Alternate`, or
     /// `QueueFirst`).
     pub fn submit_mode(&mut self, mode: SubmitMode, tx: &mut Tx) {
+        self.submit_mode_from(mode, PromptOrigin::Editor, tx);
+    }
+
+    pub(crate) fn submit_mode_from(&mut self, mode: SubmitMode, origin: PromptOrigin<'_>, tx: &mut Tx) {
+        // Finish before capturing a draft or confirming a queue edit. Dictation
+        // resumes here with the original delivery mode and optional preview.
+        if matches!(origin, PromptOrigin::Editor | PromptOrigin::Deferred)
+            && crate::dictation::submit_mode(self, mode, tx) { return; }
+        if crate::location_missing::replaces_composer(self) {
+            return;
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if crate::session::agents::references::hold(self, mode) { return; }
         let alternate = mode == SubmitMode::Alternate;
@@ -354,19 +365,37 @@ impl App {
         // and may be large or deleted). Whole-file comments omit `?start=&end=` and skip missing
         // local files.
         let directory = self.composer_directory();
-        let commented = quotes.iter().filter_map(|c| c.file()).map(|f| {
+        let selection = command.is_none().then(|| crate::add_selection::take(self));
+        #[cfg(not(target_arch = "wasm32"))]
+        let local = matches!(&*self.source, Source::Live { server, .. } if server.is_local());
+        let commented = quotes.iter().filter_map(|c| c.file()).filter_map(|f| {
+            if let Some(source) = crate::line_comments::local::source(self, f) {
+                return Some(opencode_kit::prompt::FileInput::inline(&f.path, "text/plain", source.as_bytes().into()));
+            }
             // packages/desktop/apps/desktop/src/session/inbox/send.rs uses a file URI.
             // A linked Review comment spanning both sides has no single file range.
             if f.origin == Some(opencode_kit::model::CommentOrigin::Review) && f.id.is_some()
                 && f.lines.is_none() && let Some(preview) = &f.preview
             {
-                return opencode_kit::prompt::FileInput::inline(&f.path, "text/plain", preview.as_bytes().into());
+                return Some(opencode_kit::prompt::FileInput::inline(&f.path, "text/plain", preview.as_bytes().into()));
             }
-            let (a, b) = f.lines.unwrap_or((0, 0));
-            crate::mentions::context_input(&directory, &f.path, a, b)
+            if f.touches_deletions() {
+                return None;
+            }
+            let path = crate::line_comments::local::delivery_path(self, &directory, f);
+            match f.lines {
+                Some((a, b)) => Some(crate::mentions::context_input(&directory, &path, a, b)),
+                None => {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if local && !std::path::Path::new(&opencode_kit::path::absolute(&directory, &path)).is_file() {
+                        return None;
+                    }
+                    Some(crate::mentions::whole_file_input(&directory, &path))
+                }
+            }
         });
         let saved_context = if command.is_none() { self.composer_ext.attach.context.clone() } else { Vec::new() };
-        let context: Vec<_> = if command.is_none() { commented.chain(crate::add_selection::take(self)).collect() } else { Vec::new() };
+        let context: Vec<_> = selection.map_or_else(Vec::new, |files| commented.chain(files).collect());
         let mut text = match &command {
             Some((_, args)) => args.clone(),
             None => opencode_kit::quote::model_text(&attachments::path_lines(&wire.text, &refs), &quotes),

@@ -41,6 +41,10 @@ pub(super) fn collect(app: &App, (custom_diff_bytes, tree_tls_bytes): (usize, us
             .try_untracked(&crate::line_comments::LINE_COMMENTS)
             .map_or(0, |lc| lc.estimated_bytes()),
     );
+    push(
+        "app.annotations.file_locations",
+        slots.try_untracked(&crate::line_comments::projection::FILES).map_or(0, |c| c.bytes()),
+    );
     let quote_bytes = slots
         .try_untracked(&crate::quote::QUOTE)
         .map_or(0, |q| q.estimated_bytes())

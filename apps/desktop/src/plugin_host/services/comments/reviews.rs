@@ -43,6 +43,8 @@ pub enum Action {
     Unpin,
     Edit(String),
     Remove,
+    Attach,
+    AttachDraft(String),
     Send,
 }
 
@@ -106,25 +108,22 @@ pub fn apply(app: &mut App, change: Change, tx: &mut Tx) {
     match change {
         Change::Publish { id, event } => app.kernel.slots.get_mut(&LINE_COMMENTS).reviews.publish(&id, event),
         Change::Select { key, context } => binding::set(&key, context),
-        Change::Insert(c) => app
-            .kernel
-            .slots
-            .get_mut(&LINE_COMMENTS)
-            .reviews
-            .insert_record(c),
+        Change::Insert(c) => {
+            crate::line_comments::local::attach(app, &c);
+            local::capture::insert(app, c, local::capture::Caller::Plugin, None);
+        }
         Change::InsertAndConfirm(c, done) => {
+            crate::line_comments::local::attach(app, &c);
             let id = c.id.clone();
-            app.kernel.slots.get_mut(&LINE_COMMENTS).reviews.insert_record(c);
-            let key = id.clone();
-            confirm_saved(app, &key, Box::new(move |result| match result {
+            local::capture::insert(app, c, local::capture::Caller::Plugin, Some(Box::new(move |result| match result {
                 Ok(()) => done.complete(id),
                 Err(error) => done.reject(format!("Could not save review comment: {error}")),
-            }));
+            })));
         }
         Change::Action { id, action } => {
             let store = &mut app.kernel.slots.get_mut(&LINE_COMMENTS).reviews;
             match action {
-                Action::Resolve => { store.resolve(&id); }
+                Action::Resolve => review::close(app, &id, review::Close::Resolve),
                 Action::Pin => {
                     store.step(&id, review::Event::Pin);
                 }
@@ -132,11 +131,16 @@ pub fn apply(app: &mut App, change: Change, tx: &mut Tx) {
                     store.step(&id, review::Event::Unpin);
                 }
                 Action::Edit(body) => {
-                    store.edit(&id, body);
+                    if let Some(review::Snapshot::Local { local }) = store.get(&id).map(|c| &c.snapshot) {
+                        let sid = local.session.clone();
+                        crate::line_comments::local::edit(app, &sid, &id, &body, false);
+                    } else {
+                        store.edit(&id, body);
+                    }
                 }
-                Action::Remove => {
-                    store.remove(&id);
-                }
+                Action::Remove => review::close(app, &id, review::Close::Remove),
+                Action::AttachDraft(sid) => crate::line_comments::reattach_draft(app, &sid, &id, tx),
+                Action::Attach => crate::line_comments::local::attach_existing(app, &id, tx),
                 Action::Send => {
                     if !app.send_review_comment(&id, tx) {
                         crate::status_toast::fail(
@@ -378,7 +382,16 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
             let action = arg_str(ctx, args, 1)?;
             let text = arg_opt_str(ctx, args, 2)?;
             with_app("Comments:ReviewAction", |app| {
-                let Some(c) = app.kernel.slots.get(&LINE_COMMENTS).reviews.get(&id) else {
+                let store = app.kernel.slots.get(&LINE_COMMENTS);
+                let Some(c) = store.reviews.get(&id) else {
+                    if action == "attach"
+                        && let Some(sid) = app.active_session_id()
+                        && store.session(sid).is_some_and(|s| s.list.iter().any(|c| c.id == id))
+                    {
+                        let action = Action::AttachDraft(sid.into());
+                        cx::ask(&plugin, Request::ReviewChange(Box::new(Change::Action { id, action })));
+                        return Ok(Val::bool(true));
+                    }
                     return Ok(Val::bool(false));
                 };
                 if !app.active_session_id().is_some_and(|sid| {
@@ -395,6 +408,7 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
                     "pin" => Action::Pin,
                     "unpin" => Action::Unpin,
                     "remove" => Action::Remove,
+                    "attach" if c.resolution == review::Resolution::Open => Action::Attach,
                     "send" => Action::Send,
                     "edit" => match text.filter(|t| !t.trim().is_empty()) {
                         Some(t) => Action::Edit(t),

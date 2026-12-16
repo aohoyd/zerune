@@ -60,6 +60,7 @@ pub struct DiffViewer<S> {
     pub(super) key: String,
     pub(super) get: Get<S>,
     get_mut: GetMut<S>,
+    source: Option<Get<S>>,
     sticky_headers: bool,
     pub(super) whole: bool,
     overview: bool,
@@ -70,10 +71,12 @@ pub struct DiffViewer<S> {
 
 impl<S: 'static> DiffViewer<S> {
     pub fn new(key: impl Into<String>, get: impl Fn(&S) -> &DiffDocState + 'static, get_mut: impl Fn(&mut S) -> &mut DiffDocState + 'static) -> Self {
-        Self { key: key.into(), get: Rc::new(get), get_mut: Rc::new(get_mut), sticky_headers: true, whole: false, overview: false, on_fetch_text: None, file_counts: None, notes: None }
+        Self { key: key.into(), get: Rc::new(get), get_mut: Rc::new(get_mut), source: None, sticky_headers: true, whole: false, overview: false, on_fetch_text: None, file_counts: None, notes: None }
     }
 
     pub fn notes(mut self, notes: Rc<dyn LineNotes<S>>) -> Self { self.notes = Some(notes); self }
+    /// Full patches for header totals and drag exports when the view shows excerpts.
+    pub fn source(mut self, get: impl Fn(&S) -> &DiffDocState + 'static) -> Self { self.source = Some(Rc::new(get)); self }
     pub fn sticky_headers(mut self, enabled: bool) -> Self { self.sticky_headers = enabled; self }
     pub fn whole(mut self, whole: bool) -> Self { self.whole = whole; self }
     /// Enables the right-edge Review overview & hunk navigator rail (default `false`).
@@ -280,7 +283,7 @@ impl NoteGutters {
     }
 }
 
-fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, s: &S, pal: Pal, get: Get<S>, notes: Rc<dyn LineNotes<S>>, gutters: NoteGutters) -> DiffView<S> {
+fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, s: &S, pal: Pal, get: Get<S>, notes: Rc<dyn LineNotes<S>>, gutters: NoteGutters, drag: gesture::Handles<S>) -> DiffView<S> {
     let quiet = notes.plus_quiet(s);
     let (sg, sn, cg, cn, mg, mn) = (get.clone(), notes.clone(), get.clone(), notes.clone(), get.clone(), notes.clone());
     let visible = notes.clone();
@@ -297,7 +300,7 @@ fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, s: &S, pal: Pal, get: Get<S>, n
         .marked_line(move |s: &S, f, side, line| state_ops::files(&(mg)(s).state).get(f).is_some_and(|file| mn.commented(s, file.path(), side, line)))
         .decorate_row(move |s: &S, meta: DiffRowMeta, row_el: El| {
             let doc = (get)(s);
-            let gutter = gutters.get(meta.file).copied().unwrap_or(0.0);
+            let gutter = gutters.width(meta.file);
             let line = if quiet { row_el } else { drag.decorate(doc, meta, gutter, pal.interactive, row_el) };
             let line = decorate_notes_row::<S>(s, &pal, doc, notes.as_ref(), meta, gutter, line);
             notes.decorate_diff(s, &pal, doc, meta, line)
@@ -370,6 +373,7 @@ fn diff_label(label: DiffLabel<'_>) -> Option<String> {
         // `DiffLabel::CommentLine` is a unit variant in `rune-kit-core` (no file/line payload).
         DiffLabel::CommentLine => opencode_i18n::t!("ui.lineComment.add").to_owned(),
         DiffLabel::NoNewlineAtEndOfFile => opencode_i18n::t!("rune.diff.noNewline").to_owned(),
+        DiffLabel::UnmodifiedLines(n) => super::review_context::line_count(n),
         DiffLabel::ShowHiddenLines(n) => opencode_i18n::t!("rune.diff.showHidden", count = n),
         DiffLabel::ShowMoreLinesAbove(n) => opencode_i18n::t!("rune.diff.showAbove", count = n),
         DiffLabel::ShowMoreLinesBelow(n) => opencode_i18n::t!("rune.diff.showBelow", count = n),

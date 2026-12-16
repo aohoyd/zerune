@@ -24,9 +24,7 @@ use opencode_feature_restore::{
 #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
 pub use split::{clear_boot_preview, hydrate_boot_preview, stash_background_boot_previews, trim_restore};
 
-use std::cell::Cell;
-use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashSet};
+use std::{cell::Cell, cmp::Reverse, collections::{BTreeMap, HashSet}};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -317,7 +315,7 @@ impl RestoreHost for App {
     fn hash_route(&self, state: &mut dyn Hasher) {
         let mut state = state;
         match &*self.route {
-            Route::Home | Route::Automations => 0u8.hash(&mut state),
+            Route::Home | Route::Automations | Route::PullRequests { .. } => 0u8.hash(&mut state),
             Route::Session { server, id } => (1u8, server, id.as_str()).hash(&mut state),
             Route::Draft(id) => (2u8, id.as_str()).hash(&mut state),
         }
@@ -344,12 +342,7 @@ impl RestoreHost for App {
         let kept: Vec<_> = closed_doc.iter().filter(|c| states.get(c.tab.server.as_str(), &c.tab.session_id) != Some(crate::session_state::Resolution::NotFound)).cloned().collect();
         let mut closed = crate::tabs::Closed::from_doc(&kept);
         let expired = closed.take_drafts_json(closed_drafts, now_ms);
-        let scope = crate::servers::runtime::active(self).scope();
-        for draft in &expired {
-            #[cfg(not(target_arch = "wasm32"))]
-            crate::session::agents::forget_draft_pick(self, draft);
-            crate::plugin_host::services::comments::reviews::forget_draft(scope.as_str(), draft);
-        }
+        crate::tabs::actions::forget_expired(self, &expired);
         for e in self.gestures.closed.entries().cloned().collect::<Vec<_>>() {
             if e.tab.is_draft() { closed.push_draft(e, now_ms); } else { closed.push(e); }
         }
@@ -410,8 +403,7 @@ impl RestoreHost for App {
         }
         self.kernel.slots.get_mut(&crate::quote::QUOTE).take()
     }
-    fn push_quote(&mut self, comment: PromptComment) { self.kernel.slots.get_mut(&crate::quote::QUOTE).push(comment); }
-
+    fn push_quote(&mut self, comment: PromptComment) { crate::line_comments::local::restore(self, comment); }
     fn last_project(&self) -> Option<(&ServerKey, &str)> { self.kernel.slots.get(&crate::projects::HOME_STATE).last_project.as_ref().map(|(s, d)| (s, d.as_str())) }
     fn set_last_project(&mut self, project: Option<(ServerKey, String)>) { self.kernel.slots.get_mut(&crate::projects::HOME_STATE).last_project = project; }
     fn sidebar_open(&self) -> bool { *self.sidebar_open }

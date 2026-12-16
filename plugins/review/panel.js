@@ -386,7 +386,7 @@ function noGit(env) {
 
 // Shared with the forge view, following packages/session-ui/src/v2/components/session-review-v2.tsx.
 // The sidebar: its header (source, totals, Open in without changes), the filter and the tree.
-function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, threads, allowed) {
+function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, allowed) {
     const totals = doc.Totals();
     const status = doc.Status();
     const query = env.filter.Text();
@@ -468,6 +468,8 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, thr
                 }
                 return sidebarMessage("review-tree-empty", env.I18n.T("sidebar.noChanges"), true);
             }
+            if (allowed?.length === 0)
+                return sidebarMessage("review-tree-empty", env.I18n.T("comments.noFileComments"), true);
             const treeProps = {
                 tree: doc.Tree(),
                 allowed: allowed || env.request?.paths,
@@ -490,19 +492,19 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, thr
             return ui.col({ w: "full", grow: 1, minH: 0 }, [ui.fileTree(treeProps)]);
         }
     );
-    const children = [header, filter];
-    if (allowed || totals.files || !threads?.has) children.push(list);
-    if (!allowed && threads) children.push(...threads.sidebar(query));
+    const children = [header, filter, list];
     if (env.footer) children.push(env.footer);
     return ui.col({ w: "full", h: "full" }, children);
 }
 
-// The toolbar: with the sidebar shut its title, totals and the file's place; the file arrows;
-// then the reading, line folding and layout controls followed by Open in.
-function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, compact) {
-    const index = active != null ? order.indexOf(active) : -1;
-    const previous = order.length ? order[(Math.max(0, index) + order.length - 1) % order.length] : null;
-    const next = order.length ? order[((index < 0 && !continuous.enabled(env, sid) ? 0 : index) + 1) % order.length] : null;
+// The arrows and the position shown when the sidebar is closed track
+// individual comments while the comments filter is on, and files otherwise.
+function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, compact, count, comments) {
+    const length = comments?.length ?? order.length;
+    const index = comments ? comments.index : active != null ? order.indexOf(active) : -1;
+    const previous = comments ? comments.previous : order.length ? order[(Math.max(0, index) + order.length - 1) % order.length] : null;
+    const next = comments ? comments.next : order.length ? order[((index < 0 && !continuous.enabled(env, sid) ? 0 : index) + 1) % order.length] : null;
+    const focus = comments ? comments.focus : path => panel.focus(env, sid, path);
     const expandMode = continuous.expandMode(env,sid);
     const diffStyle = env.style.Get().diffStyle;
     const themeKey = `${env.Theme.Current().id}:${String(view.dark)}`;
@@ -515,7 +517,7 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, comp
     }
     return view.Memo(
         "review-toolbar-slot",
-        `${sid}:${active || ""}:${order.length}:${index}:${treeVer}:${String(opened)}:${side}:${String(compact)}:${expandMode}:${diffStyle}:${continuous.enabled(env,sid)}:${continuous.filtered(env,sid)}:${JSON.stringify([previous, next])}:${shutMeta}:${look}`,
+        `${sid}:${active || ""}:${length}:${index}:${treeVer}:${String(opened)}:${side}:${String(compact)}:${expandMode}:${diffStyle}:${continuous.enabled(env,sid)}:${continuous.filtered(env,sid)}:${count}:${JSON.stringify([previous, next])}:${shutMeta}:${look}`,
         () => {
             const start = [];
             let metaRow = null;
@@ -525,10 +527,10 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, comp
                 if (base) meta.push(base.button());
                 if (env.requestHeading) meta.push(env.requestHeading);
                 meta.push(counts(totals.added, totals.removed));
-                if (order.length > 0) {
+                if (length > 0) {
                     const displayIndex = index === -1 ? 1 : index + 1;
                     meta.push(
-                        ui.text(`${displayIndex}/${order.length}`, {
+                        ui.text(`${displayIndex}/${length}`, {
                             size: 11,
                             lineHeight: 13,
                             tracking: 0.05,
@@ -555,8 +557,8 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, comp
                     view,
                     "review-prev-file",
                     "review-arrow-left",
-                    `${env.I18n.T("ui.sessionReviewV2.previousFile")} \u2190`,
-                    previous == null ? null : () => panel.focus(env, sid, previous), themeKey
+                    `${env.I18n.T(comments ? "comments.previous" : "ui.sessionReviewV2.previousFile")} \u2190`,
+                    previous == null ? null : () => focus(previous), themeKey
                 )
             );
             start.push(
@@ -565,12 +567,12 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, comp
                     view,
                     "review-next-file",
                     "review-arrow-right",
-                    `${env.I18n.T("ui.sessionReviewV2.nextFile")} \u2192`,
-                    next == null ? null : () => panel.focus(env, sid, next), themeKey
+                    `${env.I18n.T(comments ? "comments.next" : "ui.sessionReviewV2.nextFile")} \u2192`,
+                    next == null ? null : () => focus(next), themeKey
                 )
             );
             const segments = env.headerActions ? [...env.headerActions] : [];
-            if (!env.request) segments.push(continuous.control(env, sid));
+            if (!env.request) segments.push(continuous.control(env, sid, count));
             segments.push(
                 ui.segmented({
                     key: "review-expand-seg",
@@ -692,9 +694,10 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, comp
 
 // A discussion can supply the entire document even when Git has no changed files.
 function continuousBody(env, view, sid, doc, threads, order) {
-    if (doc.Totals().files || threads?.groups.size || env.comments.List().length) {
+    if (order.length || continuous.filtered(env, sid)) {
         return continuous.document(env, sid, doc, threads, order);
     }
+    if (threads?.general.length) return continuous.discussion(env, threads);
     switch (doc.Status()) {
         case "loading": return loading(env);
         case "offline":
@@ -710,25 +713,21 @@ panel.wide = function (env, view, props) {
     const doc = panel.doc(env, sid);
     const status = doc.Status();
     const cur = panel.cachedTree(env, sid);
-    const { all, threads, allowed, order, active } = continuous.model(env, sid, doc, cur.order);
+    const { all, threads, allowed, order, active, single, count } = continuous.model(env, sid, doc, cur.order);
     const bar = env.Layout.PanelSidebar();
     const compact = props.width > 0 && props.width < 420;
-    const maxW = Math.min(480, Math.max(200, props.width * 0.6));
-    const sidebarW = bar.opened && !compact
-        ? Math.min(maxW, Math.max(200, Number.isFinite(bar.width) ? bar.width : 240))
-        : 0;
-    const mainWidth = props.width > 0 ? Math.max(0, props.width - sidebarW) : 0;
-    const main = [];
+    const comments = continuous.navigation(env, sid, doc, order, active, threads);
+    const main = [toolbar(env, view, sid, doc, order, active, bar.opened, cur.treeVersion, bar.side, compact, count, comments)];
     const hasRows = doc.Totals().files > 0;
-    if (hasRows || !bar.opened || env.request || threads) {
-        main.push(toolbar(env, view, sid, doc, order, active, bar.opened, cur.treeVersion, bar.side, compact));
-    }
     if (env.notice) main.push(ui.text(env.notice, { px: 16, wrap: true, color: "text-weak" }));
-    if (threads && !all) main.push(...continuous.discussion(env, threads, active));
-    if (all) {
+    if (single) {
+        // Keep the file restriction from packages/desktop/plugins/review/panel.js
+        // while using the same verified source windows and gutter as Continuous.
+        main.push(continuous.document(env, sid, doc, threads, order, active));
+    } else if (all) {
         main.push(continuousBody(env, view, sid, doc, threads, order));
-    } else if (threads?.has && !threads.canDiff && status !== "error" && status !== "offline") {
-        // The selected comment group supplies this file's content even when it has zero hunks.
+    } else if (!order.length && threads?.general.length) {
+        main.push(continuous.discussion(env, threads));
     } else if (status === "loading" && order.length === 0) {
         main.push(loading(env));
     } else if ((status === "error" || status === "offline") && order.length === 0) {
@@ -758,9 +757,9 @@ panel.wide = function (env, view, props) {
         main.push(ui.diffView(diffProps));
     }
     const maxW = Math.min(480, Math.max(200, props.width * 0.6));
-    if (!bar.opened && !env.request) main.push(env.localFooter(sid, doc, threads));
+    if (!bar.opened && !env.request) main.push(env.localFooter(sid, doc, threads, order));
     return ui.panelSidebar({ id: "review", maxWidth: maxW }, [
-        bar.opened ? sidebar(env, view, sid, doc, cur.marks, active, cur.treeVersion, bar.side, compact, threads, allowed) : ui.col({}, []),
+        bar.opened ? sidebar(env, view, sid, doc, cur.marks, active, cur.treeVersion, bar.side, compact, allowed) : ui.col({}, []),
         ui.col({ w: "full", h: "full" }, main),
     ]);
 };
@@ -774,15 +773,29 @@ panel.mobile = function (env, view, props) {
     const sid = props.sessionId;
     const doc = panel.doc(env, sid);
     const base = baseControl(env, sid, doc);
-    const { all, threads, order } = continuous.model(env, sid, doc, panel.cachedTree(env, sid).order);
+    const { all, threads, order, count, single, active } = continuous.model(env, sid, doc, panel.cachedTree(env, sid).order);
     const title = ui.row({ align: "center" }, [
         panel.title(env, view, sid, "narrow-review-scope"),
         ...(base ? [base.button()] : []),
-        continuous.control(env, sid),
+        continuous.control(env, sid, count),
     ]);
-    if (all) return ui.col({ w: "full", h: "full" }, [
-        title, continuousBody(env, view, sid, doc, threads, order), env.localFooter(sid, doc, threads),
+    if (all || (!order.length && threads?.general.length)) return ui.col({ w: "full", h: "full" }, [
+        title, continuousBody(env, view, sid, doc, threads, order), env.localFooter(sid, doc, threads, order),
     ]);
+    // The accordion in packages/desktop/plugins/review/panel.js only knows Git paths.
+    // Use the source document for a discussion so every file has the same gutter.
+    if (single) {
+        const index = order.indexOf(active);
+        const focus = delta => () => panel.focus(env, sid, order[(index + delta + order.length) % order.length]);
+        const header = order.length === 1 ? title : ui.row({w: "full", align: "center"}, [
+            title, ui.spacer(),
+            arrow(env, view, "review-prev-file", "review-arrow-left", env.I18n.T("ui.sessionReviewV2.previousFile"), focus(-1)),
+            arrow(env, view, "review-next-file", "review-arrow-right", env.I18n.T("ui.sessionReviewV2.nextFile"), focus(1)),
+        ]);
+        return ui.col({w: "full", h: "full"}, [
+            header, continuous.document(env, sid, doc, threads, order, active), env.localFooter(sid, doc, threads, order),
+        ]);
+    }
     const diff = ui.diffView(
         {
             diff: doc,
@@ -796,7 +809,7 @@ panel.mobile = function (env, view, props) {
         [title]
     );
     return ui.col({ w: "full", h: "full" }, [
-        diff, env.localFooter(sid, doc, threads), ...continuous.unplaced(threads),
+        diff, env.localFooter(sid, doc, threads, order),
     ]);
 };
 

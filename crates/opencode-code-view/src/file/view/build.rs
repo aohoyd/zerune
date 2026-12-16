@@ -50,7 +50,6 @@ pub(super) trait CodeRowOps {
     fn commented(&self, line: u32) -> bool;
     fn annotations(&self, line: u32) -> Vec<El>;
     fn wire_line_stop(&self, el: El, line: u32) -> El;
-    fn wire_report_height(&self, el: El, line: u32) -> El;
     fn wire_gutter_drag(&self, gutter: El, line: u32) -> El;
     fn wire_code_tap(&self, code: El, line: u32) -> El;
     fn wire_row_hover(&self, line_el: El, line: u32) -> El;
@@ -118,37 +117,6 @@ pub(super) fn on_line_key(st: &mut CodeDocState, n: u32, ev: &KeyEvent, tx: &mut
     }
     st.cursor = n;
     st.line_key(ev, tx)
-}
-
-#[inline(never)]
-pub(super) fn on_gutter_drag(st: &mut CodeDocState, n: u32, d: &Drag, tx: &Tx) -> [Option<Handoff>; 2] {
-    let before = st.selection();
-    let unselect = st.unselecting();
-    let ended = match d.phase {
-        Phase::Down => {
-            st.press_line(n, tx.mods().shift);
-            false
-        }
-        Phase::Move => {
-            st.drag_to_offset(n, d.y);
-            false
-        }
-        Phase::Up if d.cancelled() => {
-            st.cancel_line();
-            false
-        }
-        Phase::Up => {
-            st.release_line();
-            true
-        }
-    };
-    let after = st.selection().map(file_range);
-    if let (true, Some(line)) = (ended, unselect) {
-        return [Some(Handoff::Unselected(file_range(line))), None];
-    }
-    let changed = (before.map(file_range) != after).then_some(Handoff::Selected(after));
-    let done = ended.then_some(Handoff::Ended(after));
-    [changed, done]
 }
 
 #[inline(never)]
@@ -254,7 +222,7 @@ pub(super) fn build_code_view(
     let list = ops
         .wire_virtual_bands(list, bands, meta)
         .virtual_overscan(0.5, 0.25)
-        .virtual_rows_version((st.keys_rev, sticky_x, a11y_active, st.web_syntax_version()));
+        .virtual_rows_version((st.keys_rev, sticky_x, a11y_active, st.web_syntax_version(), notes_version));
     let list = ops.wire_visible_rows(list);
 
     let scroll = with_prefixed_key(root_key, "-scroll", |k| col().key(k))
@@ -380,7 +348,7 @@ fn row_inner(
     let row_memo_key = if needs_height { StackKey::row(lid) } else { StackKey::line(n) };
     let cursor = st.clamped_cursor() == n;
     let tab_stop = cursor && meta.cursor_in_view;
-    let hovered = st.hovered_line() == Some(n);
+    let hovered = st.hovered_line() == Some(n) || st.plus_origin() == Some(n);
     memo(
         row_memo_key.as_str(),
         (
@@ -516,6 +484,6 @@ fn line_row_inner(meta: &CodeViewMeta, st: &CodeDocState, args: LineRowArgs, ops
 }
 
 /// A file view's selected lines as a comment's (a file's lines have no side).
-fn file_range(sel: FileLineSelection) -> LineRange {
+pub(super) fn file_range(sel: FileLineSelection) -> LineRange {
     LineRange { start: sel.start, end: sel.end, side: None, end_side: None }
 }

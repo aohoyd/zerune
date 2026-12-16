@@ -772,21 +772,22 @@ Inline draft line comments unified with the host's code and diff comment store. 
 | `.ReviewLocalContext` | `(sessionId: string) => { repository: string, reference: string } \| null` | Reads the routed session review owner and the reference used to create local comments. |
 | `.ReviewLocalSelection` | `(sessionId: string, file: string) => { kind: string, path: string, side: string, startLine: number, endLine: number, excerpt?: string } \| null` | Reads the selected line range in the routed review preview as a local placement. |
 | `.ReviewLocalVersion` | `(sessionId: string) => number` | Invalidates local thread projections when the review store changes. Combine with the active diff version. |
+| `.ReviewLocalDrafts` | `(sessionId: string, id?: string) => { id: string, file: string, comment: string, side: CommentSide, startLine: number, stopLine: number, inDocument: boolean, displayRow?: number }[]` | Reads routed drafts at their Review anchors. Cross-side ranges use the ending line. inDocument indicates a mounted file. In the comments view, displayRow gives the zero-based code row within the projected file, even when collapsed. Unmatched anchors omit it. |
 | `.ReviewPromotions` | `(sessionId: string, messageId: string) => Record<string, string>` | Returns the persisted local thread ids by source offset in the originating assistant message. |
 | `.ReviewPromoteAsync` | `(sessionId: string, reference: string, messageId: string, offset: number, body: string, placement: ReviewPlacementInput) => Promise<string>` | Promotes an assistant message finding to one durable session review thread. Repeated promotions return the original id. Async (`Promise`). |
 | `.ReviewLocalList` | `(sessionId: string, id?: string, withContext?: boolean) => LocalReviewCommentRecord[]` | Reads open local findings or a single finding by ID, including resolved ones, with their current projection. Pass withContext=true to request comparison-side context for line placements. A loading context settles asynchronously. Read again when the diff document version changes. |
 | `.ReviewContext` | `(sessionId: string) => ReviewContextInfo \| null` | Reads the selected review for a session. |
 | `.ReviewSelect` | `(sessionId: string, review?: ReviewSnapshotSpec) => void` | Binds or clears the routed session review snapshot. |
 | `.ReviewList` | `(sessionId: string, url: string) => ReviewCommentRecord[]` | Reads local review comments for the canonical request. |
-| `.ReviewAdd` | `(sessionId: string, reference: string, body: string, placement: ReviewPlacementInput, severity?: string) => string` | Creates a local review comment and returns its ID. Use the local session reference or the selected hosted snapshot reference. User actions target the active session and omit severity. Agent tool calls target their own session and require severity `info`, `warning` or `critical`. |
-| `.ReviewAddAsync` | `(sessionId: string, reference: string \| undefined, body: string, placement: ReviewPlacementInput, severity?: string) => Promise<string>` | Creates a review comment with the ownership and severity rules of ReviewAdd. Agent tools may pass `undefined` as the second argument for their own local session when no hosted snapshot is selected. Resolves with its ID after storage confirms the saved row. Rejects if storage is unavailable or saving fails. Async (`Promise`). Since 1.16. |
+| `.ReviewAdd` | `(sessionId: string, reference: string, body: string, placement: ReviewPlacementInput, severity?: string) => string` | Creates a review comment and returns its ID. Local user comments automatically add a card to the composer. Agent findings leave the composer unchanged. Use the local session reference or the selected hosted snapshot reference. User actions target the active session and omit severity. Agent tool calls target their own session and require severity `info`, `warning` or `critical`. |
+| `.ReviewAddAsync` | `(sessionId: string, reference: string \| undefined, body: string, placement: ReviewPlacementInput, severity?: string) => Promise<string>` | Creates a review comment with the ownership and severity rules of `ReviewAdd`. Local user comments automatically add a card to the composer. Agent findings leave the composer unchanged. Agent tools may pass `undefined` as the second argument for their own local session when no hosted snapshot is selected. Resolves with its ID after storage confirms the saved row. Rejects if storage is unavailable or saving fails. Async (`Promise`). Since 1.16. |
 | `.ReviewPublication` | `(id: string, event: string, value?: string, inline?: boolean) => Record<string, any> \| null` | Only the `change-request` provider may call this method. Use `claim` on the active review session to acquire the comment and its publication lock. While holding the claim, advance the publication with `preview`, `submit`, `uncertain` or `posted`. Use `release` when the action finishes or is cancelled. |
-| `.ReviewAction` | `(id: string, action: string, body?: string) => boolean` | Requests pin, unpin, edit, remove, send or local resolution in the owning session. |
+| `.ReviewAction` | `(id: string, action: string, body?: string) => boolean` | Requests pin, unpin, edit, remove, attach, send or local resolution in the owning session. Use `attach` to add an existing comment or agent finding to the chat draft without sending it. |
 | `.List` | `(file?: string) => DraftComment[]` | Lists draft comments on the active session, optionally filtered to `file`. |
 | `.Add` | `(spec: DraftCommentSpec) => string \| null` | Adds a draft line comment on the active session and attaches its card to the composer, returning its id. |
 | `.Update` | `(id: string, comment: string) => boolean` | Updates the text of draft comment `id` on the active session. |
 | `.Remove` | `(id: string) => boolean` | Removes draft comment `id` from the active session and its composer card. |
-| `.Focused` | `() => string \| null` | Returns the id of the currently focused or active draft comment on the active session. |
+| `.Focused` | `() => string \| null` | Returns the focused or active comment ID in the active session. It can identify a draft or a durable local review comment. Use `ReviewLocalList` to look up a durable ID and `ReviewAction` to act on it. |
 | `.SetFocused` | `(id?: string) => void` | Focuses and reveals draft comment `id` (or clears focus when `null \| undefined`). |
 | `.Changed` | `Signal<[]>` | Fires when the active session's draft comments or focused comment changes. |
 
@@ -3323,9 +3324,9 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 
 ### DiffAnnotation
 
-Text displayed beneath a range in a custom diff document.
+Text displayed beneath a range in a custom diff document. Setting `focused` to true draws a ring around the card without scrolling or changing keyboard focus.
 
-`type DiffAnnotation = { id: string, path: string, side: CommentSide, startLine: number, endLine: number, heading: string, body: string, severity?: string }`
+`type DiffAnnotation = { id: string, path: string, side: CommentSide, startLine: number, endLine: number, heading: string, body: string, severity?: string, focused?: boolean }`
 
 ### UiDiffViewProps
 
@@ -3341,6 +3342,7 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 | `continuous` | `boolean \| undefined` | Use the multi-file session review viewport. |
 | `commentsOnly` | `boolean \| undefined` | Limit a continuous session diff to discussions and their anchored ranges. |
 | `reviewOrder` | `string[] \| undefined` | File order shared by the continuous viewport and its navigation controls. |
+| `focusedDraft` | `string \| undefined` | In session Review, draws a ring around the draft with this ID and shows it first among drafts on its line. |
 | `reviewRanges` | `{ path: string, side?: CommentSide, startLine?: number, endLine?: number, firstLine?: number, totalLines?: number, text?: string, draft?: boolean, pending?: boolean }[] \| undefined` | Session-owned review ranges and verified source windows for the continuous viewport. |
 | `attachHunkLabel` | `string \| undefined` | Accessible hunk-header action label for session review attachments. |
 | `onAnnotation` | `UiHandler \| undefined` | Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value. |
@@ -5735,7 +5737,7 @@ Selected review and its tool reference.
 
 ### ReviewPlacementInput
 
-General, repository-relative file or side-aware line range. Hosted snapshots require inline coordinates in one hunk. For a local line outside the diff, supply the original selected source lines in excerpt. Forward sourceVersion when provided by the selecting view.
+General, repository-relative file or side-aware line range. Hosted snapshots require inline coordinates in one hunk. For local inline comments, `excerpt` may contain the exact selected lines. If omitted, the host tries to read them and keeps the original range if the source is unavailable. Forward `sourceVersion` when provided by the selecting view.
 
 `type ReviewPlacementInput = { kind: "general" } | { kind: "file", path: string } | { kind: "inline", path: string, otherPath?: string, side: CommentSide, startLine: number, endLine?: number, excerpt?: string, sourceVersion?: string }`
 
@@ -5747,9 +5749,9 @@ Source excerpt verified against its comparison side, or its read state.
 
 ### LocalReviewCommentRecord
 
-Session-owned finding and its current confident inline placement, when available.
+Session-owned finding with the original placement. A renamed file can supply displayPath even when no line matches. With context in the comments view, displayRow gives the zero-based code row within the projected file, even when collapsed. Unmatched anchors omit it.
 
-`type LocalReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { local: { server: string, session: string, repository: string } }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, resolution: "open" | "resolved", placement: { kind: "general" } | { kind: "file", path: string } | { kind: "line", path: string, side: CommentSide, startLine: number, endLine: number, excerpt: string, sourceVersion?: string }, projected?: { path: string, side: CommentSide, startLine: number, endLine: number }, context?: LocalReviewContextWindow }`
+`type LocalReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { local: { server: string, session: string, repository: string } }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, resolution: "open" | "resolved", placement: { kind: "general" } | { kind: "file", path: string } | { kind: "line", path: string, side: CommentSide, startLine: number, endLine: number, excerpt: string, sourceVersion?: string }, displayPath?: string, displayRow?: number, projected?: { path: string, side: CommentSide, startLine: number, endLine: number }, context?: LocalReviewContextWindow }`
 
 ### ReviewCommentRecord
 

@@ -15,8 +15,11 @@ mod content;
 mod find;
 
 pub use crate::prepared::Prepared;
-use crate::prepared::{BAND_LINES, Prior, band_keys, fresh_line_ids};
-use crate::{CHUNK_LINES, ChunkMap, HighlightChunk, KeyMatch, LINE_H, SourceLines, lang_for_path};
+use crate::prepared::{BAND_LINES, LineIds, Prior, fresh_line_ids};
+use crate::{
+    CHUNK_LINES, ChunkMap, HighlightChunk, KeyMatch, LINE_H, SourceLines,
+    lang_for_path,
+};
 
 pub use content::{Content, ContentEffect, ContentEvent, FileLineSelection};
 pub use find::{DocFind, DocFindEvent};
@@ -396,7 +399,6 @@ impl CodeDocState {
             (self.slab, self.source, self.trailing) = (Slab::Absent, SourceLines::default(), false);
             (self.line_ids, self.replaced_bands) = (LineIds::Empty, 0..0);
             self.reset_syntax_state(0);
-            self.heights.clear();
             self.visible_bands.set(None);
             self.cursor_in_view.set(true);
             self.hovered_line = None;
@@ -455,6 +457,7 @@ impl CodeDocState {
     #[inline]
     pub(crate) fn path_rc(&self) -> Rc<str> { Rc::clone(&self.path.0) }
     /// The whole file.
+    pub fn shared_text(&self) -> std::sync::Arc<str> { self.source.text_arc() }
     #[inline]
     pub fn text(&self) -> &str { self.source.text() }
 

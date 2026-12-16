@@ -177,6 +177,7 @@ fn on_card_press(host: &mut dyn LineCommentsHost, spot: &Spot, event: Event, tx:
 
 fn on_menu_pick(host: &mut dyn LineCommentsHost, spot: &Spot, id: &str, range: Range, saved: &str, picked: Option<&str>, tx: &mut Tx) {
     match picked {
+        Some("attach") => super::reattach_draft(host, &spot.session, id, tx),
         Some("edit") => line_comment(host, spot, Event::EditOpened { id: id.to_owned(), range, text: saved.to_owned() }, tx),
         Some("delete") => line_comment(host, spot, Event::CommentDeleted { id: id.to_owned() }, tx),
         _ => {}
@@ -230,6 +231,12 @@ pub fn comment_bubble(p: &Pal, key: String, comment: &str, menu: El) -> El {
         .child(tools)
 }
 
+/// Reuse the Files and wide Review editor for a saved annotation owned by the host.
+pub fn saved_editor<H: LineCommentsHost + 'static>(s: &H, p: &Pal, spot: &Spot, id: &str) -> Option<El> {
+    let draft = s.line_comments().mode(spot).editing(id)?;
+    Some(editor_v2::<H>(s, p, spot, draft, opencode_i18n::t!("common.save"), Some(id)))
+}
+
 /// `LineComment`, display: the comment, and its `...` menu; a click anywhere on it opens its
 /// edit, and the pointer over it lights its lines (`comment.hovered`).
 #[cfg(not(target_arch = "wasm32"))]
@@ -272,7 +279,11 @@ fn menu_button(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineCommen
         .hover(p.hover)
         .press(p.pressed);
     // `menu-v2` at its 160 floor, its end under the trigger's.
-    let menu = comment_menu();
+    let menu = if host.quote_session() == Some(&spot.session) {
+        comment_menu().item(Item::new("attach", opencode_i18n::t!("rune.review.attachToChat")))
+    } else {
+        comment_menu()
+    };
     let on_pick: CommentMenuPick = Rc::new(move |host, picked, tx| {
         on_menu_pick(host, &spot, &id, range, &saved, picked, tx);
     });

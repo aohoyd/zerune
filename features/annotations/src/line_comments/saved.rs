@@ -741,6 +741,16 @@ fn poll_with(host: &mut dyn LineCommentsHost, core: ops::Core) -> bool {
             if let Phase::Loading { receipts, .. } = std::mem::replace(&mut lc.saved.phase, Phase::Read) {
                 review_receipts::replay(&mut lc.reviews, receipts);
             }
+            // A composer attachment lives in the draft document. A legacy row
+            // with the same ID must not reappear beneath a resolved review.
+            for (sid, session) in &mut lc.sessions {
+                let before = session.list.len();
+                session.list.retain(|row| !lc.reviews.get(&row.id).is_some_and(|c|
+                    matches!(&c.snapshot, super::review::Snapshot::Local { local } if local.session == *sid)));
+                if before != session.list.len() {
+                    lc.saved.touch(sid);
+                }
+            }
             landed = true;
         }
         Action::None => {}
@@ -795,5 +805,9 @@ fn poll_with(host: &mut dyn LineCommentsHost, core: ops::Core) -> bool {
             }
         }
     }
-    landed | review_receipts::sync(host)
+    let updated = landed | review_receipts::sync(host);
+    if updated {
+        host.reconcile_comment_cards();
+    }
+    updated
 }

@@ -253,7 +253,7 @@ impl SendFailedHost for App {
 
     fn add_composer_file(&mut self, file: Attachment) { self.composer_ext.attach.add(file); }
     fn add_composer_path(&mut self, path: PathAttachment) { self.composer_ext.attach.add_path(path); }
-    fn push_composer_quote(&mut self, quote: PromptComment) { self.kernel.slots.get_mut(&crate::quote::QUOTE).push(quote); }
+    fn push_composer_quote(&mut self, quote: PromptComment) { crate::line_comments::local::restore_failed(self, quote); }
     fn retain_echoes_without(&mut self, id: &str) { self.composer_ext.attach.echoes.retain(|e| e.1 != id); }
     fn remove_prompt_history(&mut self, entry: &Entry) { self.kernel.slots.get_mut(&crate::prompt_history::PROMPTS).remove(entry, false); }
 
@@ -272,6 +272,7 @@ impl SendFailedHost for App {
         if result == SendResult::Failed && let Some(sid) = rune::Tracked::untracked(&self.unsent).get(id).map(|s| s.session.clone()) {
             crate::stop::send_failed(self, &sid, id);
         }
+        crate::line_comments::local::receipt(self, id, result);
         let active_server = self.checkout.active_untracked().clone();
         let in_flight = self.kernel.slots.try_untracked(&crate::quote::QUOTE).and_then(|q| {
             let (_, prompt) = q.comment.send()?;

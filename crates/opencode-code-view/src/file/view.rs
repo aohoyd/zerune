@@ -3,12 +3,14 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use rune::{Color, Drag, El, KeyEvent, Tx, col, rich, text, text_static};
+use rune::{Color, Drag, El, KeyEvent, ScrollSpec, Tx, col, rich, text, text_static};
 use rune_kit::diff::Side;
+use rune_kit::ScrollBar;
 use opencode_ui::palette::Pal;
 
 mod build;
 mod gutter;
+mod gesture;
 
 use build::{CodeBuildOps, CodeRowOps, CodeTrace, CodeViewMeta};
 use gutter::StackKey;
@@ -89,6 +91,19 @@ impl<S: 'static> CodeViewer<S> {
     }
 
     pub(super) fn build_impl(self, s: &S, p: &Pal) -> El {
+        let file_notes = self.notes.as_ref()
+            .map(|n| n.file_annotations(s, p, (self.get)(s).path()))
+            .unwrap_or_default();
+        let view = self.source(s, p);
+        if file_notes.is_empty() { return view; }
+        let notes = col().key("file-annotations").w_full().max_h(190.0)
+            .scroll(ScrollSpec { stick_bottom: false })
+            .child(crate::notes::annotation_row(p, 0.0, file_notes))
+            .scroll_bar_styled(crate::scroll_bar(p));
+        col().w_full().grow(1.0).min_h(0.0).child(notes).child(view)
+    }
+
+    fn source(self, s: &S, p: &Pal) -> El {
         let st = (self.get)(s);
         let hooks = CodeBuildHooks {
             s,
@@ -147,6 +162,7 @@ impl<S: 'static> CodeBuildOps for CodeBuildHooks<'_, S> {
     fn wire_virtual_bands(&self, list: El, bands: usize, meta: CodeViewMeta) -> El {
         let key_get = self.get.clone();
         let build_inner = Rc::new(Inner {
+            viewer: self.key.into(),
             meta,
             trace_scroll_key: self.trace.is_some().then(|| [self.key, "-scroll"].concat()),
             get: self.get.clone(),
@@ -420,6 +436,7 @@ fn code_col_base(l: &CodeLook, st: &CodeDocState, n: u32) -> El {
 }
 
 struct Inner<S> {
+    viewer: Rc<str>,
     meta: CodeViewMeta,
     trace_scroll_key: Option<String>,
     get: Get<S>,
@@ -470,26 +487,8 @@ impl<S: 'static> CodeRowOps for CodeRowHooks<'_, S> {
         })
     }
 
-    fn wire_report_height(&self, el: El, n: u32) -> El {
-        let get_mut = self.inner.get_mut.clone();
-        // `CodeDocState::heights` is only read by line-number drag gestures (`drag_to_offset`),
-        // never during `view()`, so keep height updates `live_only`.
-        crate::report_height(el, move |s: &mut S, h| {
-            get_mut(s).heights.record(n, h);
-            false
-        })
-    }
-
     fn wire_gutter_drag(&self, gutter: El, n: u32) -> El {
-        let (get_mut, notes, drag_path) = (self.inner.get_mut.clone(), self.inner.notes.clone(), self.inner.meta.path.clone());
-        gutter.on_drag(move |s: &mut S, d: &mut Drag, tx: &mut Tx| {
-            tx.instant();
-            let events = build::on_gutter_drag(get_mut(s), n, d, tx);
-            let Some(notes) = &notes else { return };
-            for ev in events.into_iter().flatten() {
-                notes.handoff(s, &drag_path, ev, tx);
-            }
-        })
+        self.inner.bind_gesture(gutter, n, gesture::Origin::Number)
     }
 
     fn wire_code_tap(&self, code: El, n: u32) -> El {
@@ -514,12 +513,10 @@ impl<S: 'static> CodeRowOps for CodeRowHooks<'_, S> {
         })
     }
 
-    fn plus_button(&self, cell_w: f32, label: &str, n: u32) -> Option<El> {
+    fn plus_button(&self, cell_w: f32, _label: &str, n: u32) -> Option<El> {
         let notes = self.inner.notes.clone()?;
-        let path = self.inner.meta.path.clone();
-        Some(crate::notes::plus_button(&self.inner.meta.pal, cell_w, label, move |s: &mut S, tx: &mut Tx| {
-            notes.plus(s, &path, None, n, tx);
-        }))
+        let plus = crate::notes::draggable_plus(&self.inner.meta.pal, cell_w, notes, self.inner.meta.path.clone(), None, n);
+        Some(self.inner.bind_gesture(plus, n, gesture::Origin::Plus))
     }
 }
 

@@ -18,7 +18,7 @@ pub trait QuoteHost: opencode_kernel::AppEnv {
     /// Quote state (tracked write — callers only invoke when mutating).
     fn quotes_mut(&mut self) -> &mut Quotes;
 
-    /// The session ID whose composer can currently accept a quote (`None` for subagent sessions,
+    /// The session ID whose composer can currently accept a quote (`None` for read-only subagents,
     /// shell mode, non-session routes, or while Settings covers the window).
     fn quote_session(&self) -> Option<&str>;
 
@@ -42,7 +42,7 @@ pub trait QuoteHost: opencode_kernel::AppEnv {
     }
 
     /// Whether a browser, file, or review comment can be sent straight to the session right now
-    /// (`mounted-session.ts:298`, `UP-137`): disabled on subagent/child sessions, shell mode,
+    /// (`mounted-session.ts:298`, `UP-137`): disabled on read-only subagents, shell mode,
     /// Settings, in-flight uploads, or while opening a session.
     fn can_send_comment(&self) -> bool {
         self.quote_session().is_some() && self.can_send_quote()

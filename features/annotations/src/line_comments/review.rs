@@ -1,6 +1,10 @@
 //! Durable review comments for hosted snapshots and local session reviews.
 
 pub mod context;
+mod close;
+pub(super) use close::adopt;
+pub use close::{Close, close};
+pub mod location;
 
 use std::collections::BTreeMap;
 pub mod sync;

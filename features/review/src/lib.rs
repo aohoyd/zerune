@@ -13,7 +13,7 @@ mod file_text;
 pub use file_text::advance as advance_file_text;
 mod viewed;
 mod reading;
-pub use reading::{Reading, Excerpt, focus_path};
+pub use reading::{CommentFold, Gap, press_gap, Reading, Excerpt, focus_path};
 pub mod chrome;
 mod engine;
 mod focus;
@@ -26,7 +26,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use opencode_code_view::data::review::{FetchedVcs, ReviewFetchScope, ReviewFileMeta};
+use opencode_code_view::data::review::{ChangeList, FetchedVcs, ReviewFetchScope, ReviewFileMeta};
 use opencode_code_view::SharedFileDiffs;
 use opencode_code_view::prepared::{drop_off_ui, into_send_files};
 use opencode_code_view::{DiffDocState, ExpandMode};
@@ -300,6 +300,7 @@ pub struct ReviewPane {
     pub revision: u64,
     pub(crate) diff_fetch: Latest<branch::Reply>,
     pub(crate) contexts: context::Reader,
+    pub(crate) gesture: reading::gesture::State,
     pub(crate) vcs_fetch: Latest<(String, String, Option<FetchedVcs>)>,
     pub(crate) file_fetch: Latest<file_text::Reply>,
     pub(crate) file_fetch_session: Option<String>,
@@ -325,6 +326,7 @@ impl Default for ReviewPane {
             sessions: HashMap::new(), empty_diffs: DiffDocState::default(),
             // Desktop's `review.diffStyle` starts split; `FILESYSTEM_DEBOUNCE` runs in `Refresh`.
             diff_mode: DiffMode::Split, expand_mode: ExpandMode::Collapse, refresh: Refresh::Idle, revision: 1,
+            gesture: Default::default(),
             contexts: Default::default(), diff_fetch: Latest::default(), vcs_fetch: Latest::default(), file_fetch: Latest::default(),
             file_fetch_session: None, asked: None, waiting: HashSet::new(), vcs_asked: None,
             vcs_cache: HashMap::new(), cache: HashMap::new(), cache_seq: 0, session_seq: 0,
@@ -438,7 +440,7 @@ impl ReviewPane {
         self.asked = None;
         if self.diff_fetch.is_busy() {
             if let Some(fetched) = self.diff_fetch.take() {
-                if let Ok(prepared) = fetched.changes {
+                if let Ok(prepared) = fetched.fetched.changes {
                     drop_off_ui(prepared);
                 }
             } else {
@@ -516,6 +518,7 @@ pub trait ReviewHost: opencode_kernel::AppEnv {
 
     fn reveal_local_review(&mut self, _sid: &str, _path: &str, _clear: bool) -> bool { false }
     fn local_branch_review(&self, _sid: &str) -> bool { false }
+    fn loaded_working_text(&self, _sid: &str, _path: &str) -> Option<&str> { None }
     fn session_directory(&self, sid: &str) -> Option<&str>;
     fn session_project_root(&self, sid: &str) -> Option<String> { self.session_directory(sid).map(str::to_owned) }
     fn live_server(&self) -> Option<&Server>;

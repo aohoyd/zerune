@@ -1,13 +1,14 @@
 //! Side-specific, bounded context for the continuous review document. A slot wakes the
 //! review poll on completion; pending requests never supersede one another.
 use crate::{ChangeMode, ReviewHost};
+use opencode_code_view::notes::location::{Location, locate};
 use opencode_kit::client::Server;
 use rune::{Latest, Waker};
 use rune_kit::diff::Side;
 use std::{
     cell::RefCell,
     collections::{HashMap, VecDeque},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 
 const MAX_FILE: usize = 2 * 1024 * 1024;
@@ -24,6 +25,8 @@ pub struct Window {
     pub end: u32,
     pub total: u32,
     pub text: String,
+    /// Full-side fingerprint for a gutter selection after the source itself was evicted.
+    pub version: Arc<str>,
 }
 
 #[derive(Clone, Debug)]
@@ -80,13 +83,56 @@ impl Interval {
 struct Pending {
     document: Document,
     interval: Interval,
-    explicit: bool,
+    kind: ReadKind,
+}
+
+#[derive(Default)]
+enum State {
+    #[default]
+    Idle,
+    Reading(Box<Pending>),
+}
+
+enum Event {
+    Start(Box<Pending>),
+    Finished,
+    Cancel,
+}
+
+fn step(state: &mut State, event: Event) -> Option<Box<Pending>> {
+    match event {
+        Event::Start(job) => *state = State::Reading(job),
+        Event::Cancel => *state = State::Idle,
+        Event::Finished => {
+            if let State::Reading(job) = std::mem::take(state) {
+                return Some(job);
+            }
+        }
+    }
+    None
 }
 
 #[derive(Default)]
 struct Lane {
-    job: Option<Pending>,
+    state: State,
     work: Latest<Status>,
+}
+
+// The two background readers can be asked for many excerpts in one file.
+// Share the complete side and its fingerprint only within this document revision.
+struct Shared {
+    path: String,
+    side: Side,
+    text: OnceLock<Option<Arc<String>>>,
+    version: OnceLock<Arc<str>>,
+}
+
+impl Shared {
+    fn bytes(&self) -> usize {
+        self.path.capacity()
+            + self.text.get().and_then(Option::as_ref).map_or(0, |s| s.capacity())
+            + self.version.get().map_or(0, |v| v.len())
+    }
 }
 
 #[derive(Default)]
@@ -97,6 +143,7 @@ struct Reads {
     // Interactive reads must still complete after the retained discussion budget is full.
     recent: VecDeque<(Interval, Status)>,
     lanes: [Lane; WORKERS],
+    sources: VecDeque<Arc<Shared>>,
 }
 
 #[derive(Default)]
@@ -122,13 +169,17 @@ impl Reader {
                 .map(|(key, value)| {
                     key.bytes()
                         + match value {
-                            Status::Ready(w) => w.text.capacity(),
+                            Status::Ready(w) => w.text.capacity() + w.version.len(),
                             _ => 0,
                         }
                 })
                 .sum::<usize>()
             + reads.cache.capacity() * std::mem::size_of::<(Interval, Status)>()
-            + reads.lanes.iter().filter_map(|l| l.job.as_ref()).map(|j| j.interval.bytes()).sum::<usize>()
+            + reads.sources.iter().map(|s| s.bytes()).sum::<usize>()
+            + reads.lanes.iter().map(|lane| match &lane.state {
+                State::Idle => 0,
+                State::Reading(job) => job.interval.bytes() + std::mem::size_of::<Pending>(),
+            }).sum::<usize>()
     }
 
     pub(crate) fn cold(&self, ctx: crate::ReviewSweepContext, mode: crate::ReviewSweepMode) -> bool {
@@ -143,8 +194,9 @@ impl Reader {
         let mut reads = self.0.borrow_mut();
         for lane in &mut reads.lanes {
             lane.work.cancel();
-            lane.job = None;
+            step(&mut lane.state, Event::Cancel);
         }
+        reads.sources.clear();
         reads.recent.clear();
         reads.recent.shrink_to_fit();
         reads.cache.clear();
@@ -156,6 +208,7 @@ impl Reader {
 
 enum Source {
     Captured(Arc<String>),
+    WithFallback(Box<Source>, Arc<String>),
     LocalWorking(String),
     #[cfg(not(target_arch = "wasm32"))]
     Blob {
@@ -169,6 +222,7 @@ impl Source {
     fn text(self, path: &str) -> Option<Arc<String>> {
         match self {
             Self::Captured(text) => Some(text),
+            Self::WithFallback(primary, loaded) => primary.text(path).or(Some(loaded)),
             Self::LocalWorking(dir) => crate::file_text::local_text(&dir, path).map(Arc::new),
             #[cfg(not(target_arch = "wasm32"))]
             Self::Blob { directory, revision } => {
@@ -199,6 +253,19 @@ impl Source {
     }
 }
 
+/// Worker reads for an anchor created before any comparison document is loaded.
+pub fn remote_text(server: Server, directory: String, path: &str) -> Option<Arc<String>> {
+    Source::RemoteWorking(server, directory).text(path)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn revision_text(directory: String, revision: String, path: &str) -> Option<Arc<String>> {
+    if !matches!(revision.len(), 40 | 64) || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Source::Blob { directory, revision }.text(path)
+}
+
 fn source(host: &dyn ReviewHost, doc: &Document, req: &Interval) -> Option<Source> {
     let sr = host.review().sessions.get(&doc.session)?;
     let file = sr.diffs.files().iter().find(|f| match req.side {
@@ -208,30 +275,45 @@ fn source(host: &dyn ReviewHost, doc: &Document, req: &Interval) -> Option<Sourc
     if let Some(text) = file.and_then(|f| f.text(req.side)).filter(|t| t.len() <= MAX_FILE) {
         return Some(Source::Captured(Arc::new(text.to_owned())));
     }
-    if doc.mode == ChangeMode::Turn || host.live_server().is_none() {
-        let text = match req.side {
-            Side::New => sr.working_text(&req.path).map(|s| Arc::new(s.to_owned())),
-            Side::Old => None,
-        }?;
-        return (text.len() <= MAX_FILE).then_some(Source::Captured(text));
-    }
-    if host.local_branch_review(&doc.session) {
-        if req.side == Side::New {
-            return Some(Source::LocalWorking(doc.directory.clone()));
-        }
+    let server = host.live_server();
+    if req.side == Side::Old {
         #[cfg(not(target_arch = "wasm32"))]
-        {
-            let revision = match doc.mode {
-                ChangeMode::Git | ChangeMode::Branch => sr.git.comparison_revision.as_deref()?,
-                ChangeMode::Turn => return None,
-            };
-            return Some(Source::Blob { directory: doc.directory.clone(), revision: revision.to_owned() });
+        if doc.mode != ChangeMode::Turn && server.is_some() && host.local_branch_review(&doc.session) {
+            return Some(Source::Blob {
+                directory: doc.directory.clone(),
+                revision: sr.git.comparison_revision.clone()?,
+            });
+        }
+        return None;
+    }
+    if doc.mode == ChangeMode::Turn || server.is_none() {
+        if let Some(text) = sr.working_text(&req.path).filter(|s| s.len() <= MAX_FILE) {
+            return Some(Source::Captured(Arc::new(text.to_owned())));
+        }
+        if doc.mode == ChangeMode::Turn {
+            return None;
         }
     }
-    if req.side == Side::New {
-        return Some(Source::RemoteWorking(host.live_server()?.clone(), doc.directory.clone()));
+    let primary = server.and_then(|server| {
+        if host.local_branch_review(&doc.session) {
+            Some(Source::LocalWorking(doc.directory.clone()))
+        } else {
+            Some(Source::RemoteWorking(server.clone(), host.session_project_root(&doc.session)?))
+        }
+    });
+    // Files can have the only complete source for an unchanged path. Never
+    // substitute its working text for a deletion, rename or historical turn.
+    if file.is_none()
+        && !sr.diffs.files().iter().any(|f| f.old_path.as_deref() == Some(&req.path))
+        && let Some(text) = host.loaded_working_text(&doc.session, &req.path).filter(|s| s.len() <= MAX_FILE)
+    {
+        let loaded = Arc::new(text.to_owned());
+        return Some(match primary {
+            Some(source) => Source::WithFallback(Box::new(source), loaded),
+            None => Source::Captured(loaded),
+        });
     }
-    None
+    primary
 }
 
 fn content_version(text: &str) -> String {
@@ -254,6 +336,24 @@ pub fn anchor_version(host: &dyn ReviewHost, sid: &str, path: &str, side: Side) 
     {
         return Some(format!("git:{rev}"));
     }
+    // The projected file may consist entirely of context windows, without an
+    // attached file or even a canonical diff (reading/projection.rs).
+    let reads = host.review().contexts.0.borrow();
+    if let Some(doc) = &reads.document
+        && Document::current(host, sid).as_ref() == Some(doc)
+    {
+        if let Some(version) = reads.sources.iter()
+            .find(|s| s.path == path && s.side == side)
+            .and_then(|s| s.version.get())
+        {
+            return Some(version.to_string());
+        }
+        for (interval, status) in &reads.cache {
+            if interval.side == side && interval.path == path && let Status::Ready(w) = status {
+                return Some(w.version.to_string());
+            }
+        }
+    }
     let file = sr.diffs.files().iter().find(|f| match side {
         Side::New => f.new_path.as_deref() == Some(path),
         Side::Old => f.old_path.as_deref() == Some(path),
@@ -265,45 +365,17 @@ pub fn anchor_version(host: &dyn ReviewHost, sid: &str, path: &str, side: Side) 
     None
 }
 
-fn locate(text: &str, req: &Interval, original_revision: bool) -> Status {
-    let mut start = req.start;
-    if let Some(excerpt) = &req.excerpt {
-        if excerpt.trim().is_empty() {
-            return Status::Unavailable("No saved source excerpt");
+fn window(text: &str, req: &Interval, original_revision: bool, version: &Arc<str>) -> Status {
+    let (start, end) = if let Some(excerpt) = &req.excerpt {
+        let original = original_revision || req.source_version.as_deref() == Some(version.as_ref());
+        match locate(text, req.start, req.end, excerpt, original) {
+            Location::Matched { start, end } => (start, end),
+            Location::Unplaced(reason) => return Status::Unavailable(reason),
+            Location::Pending => return Status::Pending,
         }
-        let mut saved = excerpt.split('\n');
-        let Some(first) = saved.next() else {
-            return Status::Unavailable("No saved source excerpt");
-        };
-        let original = original_revision
-            || req
-                .source_version
-                .as_deref()
-                .is_some_and(|version| version.starts_with("sha256:") && content_version(text) == version);
-        let exact = original
-            && text
-                .lines()
-                .skip(req.start as usize - 1)
-                .take((req.end - req.start + 1) as usize)
-                .eq(excerpt.split('\n'));
-        if !exact {
-            let mut found = None;
-            let mut iter = text.lines().enumerate();
-            while let Some((i, line)) = iter.next() {
-                if line == first && iter.clone().map(|(_, l)| l).take(saved.clone().count()).eq(saved.clone()) {
-                    if found.is_some() {
-                        return Status::Unavailable("Source excerpt occurs more than once");
-                    }
-                    found = Some(i as u32 + 1);
-                }
-            }
-            let Some(at) = found else {
-                return Status::Unavailable("Source excerpt has changed");
-            };
-            start = at;
-        }
-    }
-    let end = start.saturating_add(req.end - req.start);
+    } else {
+        (req.start, req.end)
+    };
     let total = text.lines().count() as u32;
     if end > total {
         return Status::Unavailable("Range outside the comparison source");
@@ -320,7 +392,7 @@ fn locate(text: &str, req: &Interval, original_revision: bool) -> Status {
         }
         window.push_str(line);
     }
-    Status::Ready(Arc::new(Window { first, start, end, total, text: window }))
+    Status::Ready(Arc::new(Window { first, start, end, total, text: window, version: version.clone() }))
 }
 
 /// Read the comparison side at an inclusive interval. With content evidence the selected
@@ -428,7 +500,7 @@ fn read_interval(
         let status = reads.recent[index].1.clone();
         return status;
     }
-    if reads.lanes.iter().any(|lane| lane.job.as_ref().is_some_and(|j| j.interval == req)) {
+    if reads.lanes.iter().any(|lane| matches!(&lane.state, State::Reading(j) if j.interval == req)) {
         return Status::Pending;
     }
     if !explicit
@@ -437,21 +509,44 @@ fn read_interval(
         return Status::Unavailable("Comparison context budget reached");
     }
     let allowed = if explicit { WORKERS } else { WORKERS - 1 };
-    let Some(lane) = reads.lanes[..allowed].iter_mut().rev().find(|lane| lane.job.is_none()) else {
+    let Some(index) = reads.lanes[..allowed].iter().rposition(|lane| matches!(lane.state, State::Idle)) else {
         return Status::Pending;
     };
-    let Some(source) = source(host, &doc, &req) else {
-        return Status::NoSource("Source unavailable for this comparison side");
+    let (shared, source) = if let Some(i) = reads.sources.iter().position(|s| s.path == path && s.side == side) {
+        let shared = reads.sources.remove(i).unwrap();
+        (shared, None)
+    } else {
+        let Some(source) = source(host, &doc, &req) else {
+            return Status::NoSource("Source unavailable for this comparison side");
+        };
+        let shared = Arc::new(Shared {
+            path: path.into(), side, text: OnceLock::new(), version: OnceLock::new(),
+        });
+        (shared, Some(source))
     };
+    if reads.sources.len() == WORKERS - 1 {
+        reads.sources.pop_front();
+    }
+    reads.sources.push_back(shared.clone());
+    if source.is_none() && shared.text.get().is_none() {
+        return Status::Pending;
+    }
     let original_revision = side == Side::Old
         && doc.mode != ChangeMode::Turn
         && source_version.and_then(|v| v.strip_prefix("git:")).is_some_and(|version| {
             host.review().sessions.get(sid).and_then(|sr| sr.git.comparison_revision.as_deref()) == Some(version)
         });
-    lane.job = Some(Pending { document: doc, interval: req.clone(), explicit });
-    lane.work.request(req, move |req| match source.text(&req.path) {
-        Some(text) => locate(&text, &req, original_revision),
-        None => Status::NoSource("Comparison source could not be read"),
+    let lane = &mut reads.lanes[index];
+    step(&mut lane.state, Event::Start(Box::new(Pending { document: doc, interval: req.clone(), kind })));
+    lane.work.request(req, move |req| {
+        let text = shared.text.get_or_init(|| source?.text(&req.path));
+        match text {
+            Some(text) => {
+                let version = shared.version.get_or_init(|| content_version(text).into());
+                window(text, &req, original_revision, version)
+            }
+            None => Status::NoSource("Comparison source could not be read"),
+        }
     });
     Status::Pending
 }
@@ -464,7 +559,7 @@ pub fn loading(host: &dyn ReviewHost, sid: &str) -> bool {
         .borrow()
         .lanes
         .iter()
-        .any(|lane| lane.job.as_ref().is_some_and(|job| job.document.session == sid))
+        .any(|lane| matches!(&lane.state, State::Reading(job) if job.document.session == sid))
 }
 
 pub(crate) fn poll(host: &mut dyn ReviewHost) -> bool {
@@ -476,16 +571,16 @@ pub(crate) fn poll(host: &mut dyn ReviewHost) -> bool {
         let Some(result) = lane.work.take() else {
             continue;
         };
-        let Some(job) = lane.job.take() else { continue };
+        let Some(job) = step(&mut lane.state, Event::Finished) else { continue };
         if Document::current(host, &job.document.session).as_ref() != Some(&job.document) {
             continue;
         }
         let bytes = job.interval.bytes()
             + match &result {
-                Status::Ready(w) => w.text.capacity(),
+                Status::Ready(w) => w.text.capacity() + w.version.len(),
                 _ => 0,
             };
-        if job.explicit {
+        if job.kind == ReadKind::Explicit {
             // Eight results are bounded by the per-window and per-key limits. Consumers retain
             // the text they accept; old explicit reads can be fetched again after eviction.
             if reads.recent.len() == 8 {

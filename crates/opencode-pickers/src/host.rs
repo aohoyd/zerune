@@ -16,10 +16,6 @@ use rune_knobs::Knobs;
 use super::hover::ModelHover;
 use super::{ADD_PROJECT_KEY, Effort, Item, Kind, ModelAction, PickerItems, Pickers, Selection, hover, menu};
 
-use crate::composer::ComposerHost;
-use crate::palette::Pal;
-use crate::popover::{self as pop, cycle};
-
 pub(super) use models::cmp_provider_rank;
 
 mod ops {
@@ -38,6 +34,7 @@ mod ops {
     /// Kept inside a private submodule so `host` and its children reference `ops::HostOps` without
     /// bringing the trait into scope, avoiding `E0034` ambiguity with [`PickerHost`].
     pub(super) trait HostOps: 'static {
+        fn picker_model_chosen(&self, model: &ModelRef);
         fn pickers(&self) -> &Pickers;
         fn pickers_mut(&mut self) -> &mut Pickers;
         fn composer_edit_mut(&mut self) -> &mut TextEdit;
@@ -76,6 +73,7 @@ mod ops {
     const _: Option<&dyn HostOps> = None;
 
     impl<S: PickerHost> HostOps for S {
+        fn picker_model_chosen(&self, model: &ModelRef) { PickerHost::picker_model_chosen(self, model) }
         fn pickers(&self) -> &Pickers { <S as PickerHost>::pickers(self) }
         fn pickers_mut(&mut self) -> &mut Pickers { <S as PickerHost>::pickers_mut(self) }
         fn composer_edit_mut(&mut self) -> &mut TextEdit { <S as PickerHost>::composer_edit_mut(self) }
@@ -254,7 +252,7 @@ pub trait PickerHost: Sized + 'static {
 
     fn picker_extra_variants(&self, _key: &str) -> Option<Vec<String>> { None }
     fn picker_variants(&self, key: &str) -> Option<std::borrow::Cow<'_, [String]>> {
-        self.pickers().catalog.models.iter().find(|m| m.key.as_ref() == key)
+        self.pickers().catalog.models.find_first_key(key)
             .map(|m| std::borrow::Cow::Borrowed(m.variants.as_slice()))
             .or_else(|| self.picker_extra_variants(key).map(std::borrow::Cow::Owned))
     }
@@ -270,6 +268,9 @@ pub trait PickerHost: Sized + 'static {
     fn picker_model_override(&self) -> Option<ModelRef> { None }
     fn picker_choose_model(&mut self, _key: &str, _effort: Option<&str>) -> bool { false }
 
+    /// Called before reading or mutating model preferences (such as opening the model picker or
+    /// directly cycling effort/speed) so hosts with deferred preference hydration can load first.
+    fn picker_prepare_prefs(&mut self) {}
     /// Lets a live host refresh a partial list or notify plugins without delaying the dialog or its input.
     fn picker_model_opening(&mut self, _tx: &mut Tx) {}
     /// Lets a live host sync or retry the active workspace's agent catalog before listing agents.
@@ -692,6 +693,7 @@ pub trait PickerHost: Sized + 'static {
         self.picker_prepare_prefs();
         if kind == Kind::Agent {
             self.picker_agent_opening(tx);
+            return super::plan::cycle_agent(self, backwards);
         }
         let items = self.picker_items_for(kind);
         if items.is_empty() { return; }

@@ -1,6 +1,10 @@
 //! Fork session workflow. Keep the provider's canonical diff, totals and tree independent
 //! of the rows mounted by Rune Kit (packages/desktop/features/review/src/session/mod.rs).
 mod projection;
+mod folds;
+pub(crate) mod gesture;
+pub use gesture::{Gap, press_gap};
+pub use folds::CommentFold;
 
 use crate::{ReviewHost, SessionReview, viewed::Viewed};
 use opencode_code_view::{DiffDocState, ExpandMode};
@@ -29,16 +33,16 @@ pub(crate) enum State {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Filter {
     All,
-    Comments,
+    Comments(Box<[folds::Fold]>),
 }
 
 /// Show-all streams one file per completion. Switching the projection cancels the cursor.
 pub(crate) enum TextWork {
     Idle,
     ExpandFrom(usize),
+    Reveal { file: usize, index: usize, all: bool },
 }
 
 pub struct Excerpt {
@@ -50,7 +54,7 @@ pub struct Excerpt {
 /// A plugin render supplies a complete desired document, scoped to a session generation.
 pub enum Reading {
     Single,
-    Continuous { key: u64, filtered: bool, expanded: bool, order: Vec<String>, ranges: Vec<Excerpt> },
+    Continuous { key: u64, filtered: bool, expanded: bool, order: Vec<String>, ranges: Vec<Excerpt>, only: Option<String> },
 }
 
 struct Effects {
@@ -78,7 +82,7 @@ impl Workflow {
         matches!(self.reading, State::Continuous { .. })
     }
     pub fn filtered(&self) -> bool {
-        matches!(self.reading, State::Continuous { filter: Filter::Comments, .. })
+        matches!(self.reading, State::Continuous { filter: Filter::Comments(_), .. })
     }
     pub fn matches(&self, stamp: u64) -> bool {
         matches!(&self.reading, State::Continuous { key, .. } if *key == stamp)
@@ -114,12 +118,27 @@ impl Workflow {
             + self.comparison_revision.as_ref().map_or(0, String::capacity)
             + match &self.reading {
                 State::Single => 0,
-                State::Continuous { doc, .. } => std::mem::size_of::<DiffDocState>() + doc.estimated_bytes_dedup(seen),
+                State::Continuous { doc, filter, .. } => {
+                    let folds = match filter {
+                        Filter::All => 0,
+                        Filter::Comments(folds) => std::mem::size_of_val(&**folds) + folds.iter().map(folds::Fold::bytes).sum::<usize>(),
+                    };
+                    folds + std::mem::size_of::<DiffDocState>() + doc.estimated_bytes_dedup(seen)
+                }
             }
     }
 }
 
 impl SessionReview {
+    /// The filter and its keyboard selection follow the sidebar's file order
+    /// (packages/desktop/plugins/review/panel.js), including comment-only files.
+    pub fn filter_paths(&self) -> Vec<String> {
+        match &self.git.reading {
+            State::Single => self.meta.iter().map(|m| m.path.clone()).collect(),
+            State::Continuous { doc, .. } => doc.files().iter().map(|f| f.path().to_owned()).collect(),
+        }
+    }
+
     pub fn display(&self) -> &DiffDocState {
         self.git.reading.doc(&self.diffs)
     }
@@ -168,20 +187,30 @@ impl SessionReview {
                 self.diffs.show_only(file.or_else(|| (!self.diffs.files().is_empty()).then_some(0)));
                 State::Single
             }
-            Reading::Continuous { key, filtered, expanded, order, ranges } => {
+            Reading::Continuous { key, filtered, expanded, order, ranges, only } => {
                 // A width change only reflows the current document. Rebuilding the projection
                 // would throw away expanded gaps and any text still loading for them.
                 if self.git.matches(key) {
                     let mode = self.diffs.mode();
                     let wrap = self.diffs.wrap();
                     let doc = self.display_mut();
-                    if doc.mode() == mode && doc.wrap() == wrap { return None; }
+                    let file = only.as_deref().and_then(|path| doc.file_index(path));
+                    if doc.only() != file {
+                        doc.show_only(file);
+                        scroll = file.map(|i| (i, None));
+                        if let Some(path) = only {
+                            self.active_path = Some(path);
+                        }
+                    } else if doc.mode() == mode && doc.wrap() == wrap { return None; }
+                    let doc = self.display_mut();
                     doc.set_mode(mode);
                     doc.set_wrap(wrap);
                     self.stamp = self.stamp.wrapping_add(1);
-                    return Some(Effects { retired: State::Single, scroll: None });
+                    return Some(Effects { retired: State::Single, scroll });
                 }
-                let mut doc = projection::document(&self.diffs, order, ranges, filtered);
+                let (mut doc, filter) = projection::document(&self.diffs, order, ranges, filtered, expanded);
+                let only = only.as_deref().and_then(|path| doc.file_index(path));
+                if only.is_some() { doc.show_only(only); }
                 doc.set_mode(self.diffs.mode());
                 doc.set_wrap(self.diffs.wrap());
                 doc.set_expand_mode(if expanded { ExpandMode::Expand } else { ExpandMode::Collapse });
@@ -220,14 +249,13 @@ impl SessionReview {
                     }
                 }
                 let selected = doc.selection().filter(|_| !self.git.continuous());
-                let target = selected
-                    .map(|s| s.file)
+                let target = only.or_else(|| selected.map(|s| s.file))
                     .or_else(|| anchor.as_ref().and_then(|(p, _)| doc.file_index(p)))
                     .or_else(|| self.active_path.as_deref().and_then(|path| doc.file_index(path)))
                     .unwrap_or(0);
                 if let Some(file) = doc.files().get(target) {
                     self.active_path = Some(file.path().to_owned());
-                    let at = selected.map(|s| s.start).or_else(|| {
+                    let at = selected.filter(|s| s.file == target).map(|s| s.start).or_else(|| {
                         let (path, line) = anchor?;
                         (path == file.path()
                             && !doc.collapsed(target)
@@ -236,7 +264,6 @@ impl SessionReview {
                     });
                     scroll = Some((target, at));
                 }
-                let filter = if filtered { Filter::Comments } else { Filter::All };
                 let work = if expanded { TextWork::ExpandFrom(0) } else { TextWork::Idle };
                 State::Continuous { key, filter, doc: Box::new(doc), work }
             }
@@ -271,6 +298,9 @@ impl SessionReview {
         }
         self.tree.reveal(path, tx);
         let doc = self.display_mut();
+        if doc.only().is_some() && doc.only() != Some(file) {
+            doc.show_only(Some(file));
+        }
         if doc.collapsed(file) {
             doc.state.set_collapsed(file, false);
         }
@@ -294,7 +324,10 @@ pub fn focus_path(host: &mut dyn ReviewHost, sid: &str, path: &str, at: Option<L
         }
     }
     let Some(sr) = host.review_mut().sessions.get_mut(sid) else { return false };
-    if hidden {
+    // An oversized Single file comparison mounts only the requested path. A
+    // different changed file can still be selected in the canonical document.
+    if hidden || (sr.display().only().is_some() && sr.display().file_index(path).is_none()
+        && sr.diffs.file_index(path).is_some()) {
         sr.git.release();
     }
     if !sr.navigate(path, at, tx) {

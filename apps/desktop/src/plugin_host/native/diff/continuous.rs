@@ -27,6 +27,10 @@ struct Range {
 }
 
 impl Range {
+    fn bytes(&self) -> usize {
+        self.path.len() + self.text.as_ref().map_or(0, String::len)
+    }
+
     fn excerpt(self, app: &App, sid: &str) -> Excerpt {
         let side = match self.side {
             Some(crate::line_comments::review::Side::Old) => Side::Old,
@@ -53,27 +57,41 @@ pub(super) fn sync(app: &App, a: &NodeArgs, sid: &str) -> Result<(), String> {
     let event = if a.flag("continuous") {
         let filtered = a.flag("commentsOnly");
         let expanded = a.flag("expand");
-        let ranges: Vec<Range> = a
+        let only = a.string("file").map(str::to_owned);
+        let mut ranges: Vec<Range> = a
             .data("reviewRanges")
             .filter(|data| !matches!(data,Data::Map(fields) if fields.is_empty()))
             .map(|v| v.decode())
             .transpose()
             .map_err(|e| format!("Invalid review ranges: {e}"))?
             .unwrap_or_default();
-        let order: Vec<String> = a
+        let mut order: Vec<String> = a
             .data("reviewOrder")
             .filter(|data| !matches!(data,Data::Map(fields) if fields.is_empty()))
             .map(|v| v.decode())
             .transpose()
             .map_err(|e| format!("Invalid review order: {e}"))?
             .unwrap_or_default();
-        if order.len() > 8192
-            || ranges.len() > 4096
-            || order.iter().map(String::len).sum::<usize>() > 2 * 1024 * 1024
-            || ranges.iter().map(|r| r.path.len() + r.text.as_ref().map_or(0, String::len)).sum::<usize>()
-                > 8 * 1024 * 1024
+        const MAX_PATH_BYTES: usize = 2 * 1024 * 1024;
+        const MAX_RANGES: usize = 4096;
+        const MAX_RANGE_BYTES: usize = 8 * 1024 * 1024;
+        if order.len() > 8192 || ranges.len() > MAX_RANGES
+            || order.iter().map(String::len).sum::<usize>() > MAX_PATH_BYTES
+            || ranges.iter().map(Range::bytes).sum::<usize>() > MAX_RANGE_BYTES
         {
-            return Err("Review exceeds the continuous document budget".into());
+            let Some(file) = only.as_ref().filter(|f| f.len() <= MAX_PATH_BYTES && order.contains(f)) else {
+                return Err("Review exceeds the continuous document budget".into());
+            };
+            // Single file can still show the active file. Annotations without
+            // room for source windows remain readable under the file header.
+            order = vec![file.clone()];
+            let mut remaining = MAX_RANGE_BYTES;
+            ranges.retain(|r| {
+                if r.path != *file || r.bytes() > remaining { return false; }
+                remaining -= r.bytes();
+                true
+            });
+            ranges.truncate(MAX_RANGES);
         }
         let mut h = DefaultHasher::new();
         (sr.document_generation(), sr.diffs.files_ptr(), filtered, expanded, &order, &ranges)
@@ -83,10 +101,12 @@ pub(super) fn sync(app: &App, a: &NodeArgs, sid: &str) -> Result<(), String> {
             r.window.hash(&mut h);
         }
         let key = h.finish();
-        if sr.git.matches(key) && sr.display().mode() == sr.diffs.mode() && sr.display().wrap() == sr.diffs.wrap() {
+        let doc = sr.display();
+        if sr.git.matches(key) && doc.mode() == sr.diffs.mode() && doc.wrap() == sr.diffs.wrap()
+            && doc.only() == only.as_deref().and_then(|path| doc.file_index(path)) {
             return Ok(());
         }
-        Reading::Continuous { key, filtered, expanded, order, ranges }
+        Reading::Continuous { key, filtered, expanded, order, ranges, only }
     } else {
         if !sr.git.continuous() {
             return Ok(());

@@ -256,7 +256,7 @@
             },
             "excerpt": {
               "type": "string",
-              "description": "Include the exact source lines only for local inline findings, especially when the panel is closed."
+              "description": "Optional exact source lines for local inline findings. If omitted, the host tries to read them and keeps the original range if it cannot."
             }
           }
         }

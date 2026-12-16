@@ -6,13 +6,16 @@ use crate::{
     plugin_host::cx::{self, Dep},
 };
 use opencode_plugin_runtime::js::{HostCtx, Val, arg_str, json_to_val, method};
-use rune_kit::diff::{FileDiff, Side};
+use rune_kit::diff::{DiffMode, FileDiff, Side, SplitRow};
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
+use std::collections::HashMap;
+
+pub(crate) mod capture;
 
 pub(crate) const PREFIX: &str = "local-review:";
-const MAX_EXCERPT: usize = 16 * 1024;
-const MAX_LINES: u32 = 128;
+pub(crate) const MAX_EXCERPT: usize = 16 * 1024;
+pub(crate) const MAX_LINES: u32 = 128;
 
 pub(crate) fn owner(app: &App, sid: &str) -> Option<review::LocalOwner> {
     let info = app.session(sid)?;
@@ -83,6 +86,15 @@ fn file<'a>(app: &'a App, sid: &str, path: &str, side: Side) -> Option<&'a FileD
     files.next().is_none().then_some(result)
 }
 
+pub(crate) fn display_path<'a>(
+    app: &'a App, sid: &str, path: &'a str, original: review::Side,
+) -> &'a str {
+    file(app, sid, path, side(original))
+        .or_else(|| file(app, sid, path, Side::Old)
+            .filter(|f| f.status == rune_kit::diff::FileStatus::Renamed))
+        .map_or(path, FileDiff::path)
+}
+
 fn capture(file: &FileDiff, side: Side, start: u32, end: u32) -> Option<String> {
     for hunk in &file.hunks {
         let mut lines = hunk
@@ -110,7 +122,7 @@ fn capture(file: &FileDiff, side: Side, start: u32, end: u32) -> Option<String> 
     None
 }
 
-pub(super) fn make(
+pub(crate) fn make(
     app: &App,
     id: String,
     sid: &str,
@@ -150,11 +162,10 @@ pub(super) fn make(
                 return Err("Review line range must contain 1 to 128 consecutive lines");
             }
             let excerpt = match excerpt {
-                Some(text) if text.len() <= MAX_EXCERPT => text.replace("\r\n", "\n"),
-                Some(_) => return Err("Review excerpt exceeds 16 KiB"),
-                None => file(app, sid, &path, side(placement_side))
-                    .and_then(|f| capture(f, side(placement_side), start_line, end_line))
-                    .unwrap_or_default(),
+                Some(text) if text.len() > MAX_EXCERPT => return Err("Review excerpt exceeds 16 KiB"),
+                Some(text) if text.contains('\0') => return Err("Expected a text review excerpt"),
+                Some(text) => text.replace("\r\n", "\n"),
+                None => String::new(),
             };
             if !excerpt.is_empty()
                 && excerpt.split('\n').count() != (end_line - start_line + 1) as usize
@@ -164,7 +175,8 @@ pub(super) fn make(
             review::Placement::Line {
                 source_version: source_version.filter(|v| v.strip_prefix("sha256:").is_some_and(|hex|
                     hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())))
-                    .or_else(|| crate::review::context::anchor_version(app, sid, &path, side(placement_side))),
+                    .or_else(|| (!excerpt.is_empty()).then(||
+                        crate::review::context::anchor_version(app, sid, &path, side(placement_side))).flatten()),
                 path,
                 side: placement_side,
                 start_line,
@@ -187,125 +199,109 @@ pub(super) fn make(
     })
 }
 
-// The official preview takes annotations on a side of one file
-// (packages/gui-plugins/src/review/panel.tsx). Ambiguous excerpts stay in the file group.
-fn projection(app: &App, sid: &str, placement: &review::Placement) -> Option<Value> {
-    let review::Placement::Line {
-        path,
-        side: original,
-        start_line,
-        excerpt,
-        ..
-    } = placement
-    else {
-        return None;
-    };
-    if excerpt.trim().is_empty() {
-        return None;
-    }
-    let side = side(*original);
-    let file = file(app, sid, path, side)?;
-    let needle: Vec<_> = excerpt.split('\n').collect();
-    let mut found = None;
-    for hunk in &file.hunks {
-        for (index, line) in hunk.lines.iter().enumerate() {
-            let Some(start) = line.number(side) else {
-                continue;
-            };
-            if line.text != needle[0] {
-                continue;
-            }
-            let actual = hunk.lines[index..]
-                .iter()
-                .filter_map(|l| Some((l.number(side)?, l.text.as_str())));
-            if !actual.take(needle.len()).eq(needle
-                .iter()
-                .enumerate()
-                .map(|(i, s)| (start.saturating_add(i as u32), *s)))
-            {
-                continue;
-            }
-            if found.replace(start).is_some() {
-                return None;
-            }
-        }
-    }
-    let start = found?;
-    if start != *start_line {
-        // A patch may show a copy of the original lines while the original still lives in
-        // a folded gap. Only relocate when the complete side confirms a single occurrence.
-        let doc = app
-            .kernel
-            .slots
-            .get(&crate::review::REVIEW)
-            .sessions
-            .get(sid)?;
-        let text = file.text(side).or_else(|| {
-            (side == Side::New)
-                .then(|| doc.working_text(file.path()))
-                .flatten()
-        })?;
-        let mut lines = text.lines();
-        let mut matched = None;
-        let mut number = 0u32;
-        while let Some(first) = lines.next() {
-            number = number.saturating_add(1);
-            if first == needle[0]
-                && lines
-                    .clone()
-                    .take(needle.len() - 1)
-                    .eq(needle[1..].iter().copied())
-            {
-                if matched.replace(number).is_some() {
-                    return None;
-                }
-            }
-        }
-        if matched != Some(start) {
-            return None;
-        }
-    }
-    Some(
-        json!({"path": file.path(), "side": original, "startLine":start, "endLine":start.saturating_add(needle.len() as u32 - 1)}),
-    )
-}
-
-/// Preserve the original placement and hunk-only projection for existing consumers.
-fn comparison_context(app: &App, sid: &str, p: &review::Placement) -> (Value, Value) {
+// Keep the preview on the displayed file (packages/desktop/plugins/review/panel.js),
+// even when its historical side used the name saved in the comment.
+fn project(app: &App, sid: &str, placement: &review::Placement, value: &mut Value, context: bool) {
     use crate::review::context::{Status, read_anchor};
-    let review::Placement::Line {path, side: original, start_line, end_line, excerpt, source_version} = p else {
-        return (Value::Null, Value::Null);
-    };
-    if excerpt.trim().is_empty() {
-        return (json!({"status":"unavailable","reason":"No saved excerpt to verify this location"}), Value::Null);
+    if let review::Placement::File { path } = placement {
+        let display = display_path(app, sid, path, review::Side::New);
+        if display != path {
+            value["displayPath"] = json!(display);
+        }
+        return;
     }
+    let review::Placement::Line {
+        path, side: original, start_line, end_line, excerpt, source_version,
+    } = placement else { return };
     let side = side(*original);
-    let status = read_anchor(app, sid, path, side, *start_line, *end_line, Some(excerpt), 3, source_version.as_deref());
-    match status {
-        Status::Pending => (json!({"status":"loading"}), Value::Null),
-        Status::Unavailable(reason) => (json!({"status":"unavailable","reason":reason}), Value::Null),
+    let display = display_path(app, sid, path, *original);
+    let source = if side == Side::New { display } else { path };
+    if display != path {
+        value["displayPath"] = json!(display);
+    }
+    let status = if excerpt.is_empty() && source_version.is_none() {
+        Status::Unavailable("No saved excerpt to verify this location")
+    } else {
+        read_anchor(app, sid, source, side, *start_line, *end_line, Some(excerpt), 3, source_version.as_deref())
+    };
+    let range = |start: u32, end: u32| {
+        json!({"path":display, "side":original, "startLine":start, "endLine":end})
+    };
+    let window = match status {
+        Status::Pending => json!({"status":"loading"}),
+        Status::Unavailable(reason) => json!({"status":"unavailable","reason":reason}),
         Status::NoSource(reason) => {
-            if let Some(saved) = source_version
-                && crate::review::context::anchor_version(app, sid, path, side).as_ref() != Some(saved)
+            // Patch-only history verifies coordinates only on the same immutable revision.
+            if let Some(saved) = source_version.as_ref().filter(|v| v.starts_with("git:"))
+                && side == Side::Old
+                && crate::review::context::anchor_version(app, sid, path, side).as_ref() == Some(saved)
+                && file(app, sid, path, side).and_then(|f| capture(f, side, *start_line, *end_line)).as_ref() == Some(excerpt)
             {
-                return (json!({"status":"unavailable","reason":reason}), Value::Null);
+                value["projected"] = range(*start_line, *end_line);
             }
-            // Patch-only history can still provide the saved lines at the original coordinates.
-            let fallback = file(app, sid, path, side).and_then(|f| {
-                let idx = f.hunks.partition_point(|h| h.first(side) <= *start_line);
-                let h = f.hunks.get(idx.checked_sub(1)?)?;
-                let actual = h.lines.iter().filter_map(|line| Some((line.number(side)?, line.text.as_str())))
-                    .filter(|(n,_)| (*start_line..=*end_line).contains(n));
-                actual.eq((*start_line..=*end_line).zip(excerpt.split('\n'))).then(||
-                    json!({"path":f.path(),"side":original,"startLine":start_line,"endLine":end_line}))
-            });
-            (json!({"status":"unavailable","reason":reason}), fallback.unwrap_or(Value::Null))
+            json!({"status":"unavailable","reason":reason})
         }
         Status::Ready(w) => {
-            let display = file(app, sid, path, side).map_or(path.as_str(), FileDiff::path);
-            (json!({"status":"ready","path":display,"side":original,"startLine":w.start,
-                "endLine":w.end,"firstLine":w.first,"totalLines":w.total,"text":w.text}),
-             json!({"path":display,"side":original,"startLine":w.start,"endLine":w.end}))
+            if !context {
+                if file(app, sid, source, side).and_then(|f| capture(f, side, w.start, w.end)).as_ref() == Some(excerpt) {
+                    value["projected"] = range(w.start, w.end);
+                }
+                return;
+            }
+            value["projected"] = range(w.start, w.end);
+            json!({"status":"ready","path":display,"side":original,"startLine":w.start,
+                "endLine":w.end,"firstLine":w.first,"totalLines":w.total,"text":w.text})
+        }
+    };
+    if context {
+        value["context"] = window;
+    }
+}
+
+// Collapsing a file removes its viewport rows. Count the projected code rows
+// instead, scanning each requested file once and indexing only comment anchors.
+fn display_rows(app: &App, sid: &str, records: &mut [Value]) {
+    let Some(sr) = app.kernel.slots.get(&crate::review::REVIEW).sessions.get(sid)
+        .filter(|sr| sr.git.filtered()) else { return };
+    let doc = sr.display();
+    let mut files = HashMap::<usize, HashMap<(Side, u32), Vec<usize>>>::new();
+    for (i, record) in records.iter().enumerate() {
+        let (path, side, end) = if let Some(p) = record.get("projected") {
+            (&p["path"], &p["side"], &p["endLine"])
+        } else {
+            (&record["file"], &record["side"], &record["stopLine"])
+        };
+        let Some(file) = path.as_str().and_then(|p| doc.file_index(p)) else { continue };
+        let Some(end) = end.as_u64() else { continue };
+        let side = if side == "old" { Side::Old } else { Side::New };
+        files.entry(file).or_default().entry((side, end as u32)).or_default().push(i);
+    }
+    for (file, mut anchors) in files {
+        let mut row = 0;
+        let mut mark = |old: Option<u32>, new: Option<u32>| {
+            for (side, line) in [(Side::Old, old), (Side::New, new)] {
+                if let Some(ids) = line.and_then(|n| anchors.remove(&(side, n))) {
+                    for i in ids {
+                        records[i]["displayRow"] = json!(row);
+                    }
+                }
+            }
+            row += 1;
+        };
+        for hunk in &doc.files()[file].hunks {
+            if doc.mode() == DiffMode::Unified {
+                for line in &hunk.lines {
+                    mark(line.old, line.new);
+                }
+            } else {
+                for split in hunk.split_rows() {
+                    let (left, right) = match split {
+                        SplitRow::Line(i) => (i, i),
+                        SplitRow::Pair { del, add } => (del, add),
+                    };
+                    mark(hunk.lines[left].old, hunk.lines[right].new);
+                }
+            }
         }
     }
 }
@@ -349,6 +345,40 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
                 "startLine":start,"endLine":end,"excerpt":excerpt})))
         })
     });
+    // Keep diff dependencies out of Comments.List for consumers outside Review.
+    method(ctx, obj, "ReviewLocalDrafts", |ctx, args| {
+        let sid = arg_str(ctx, args, 0)?;
+        let id = opencode_plugin_runtime::js::arg_opt_str(ctx, args, 1)?;
+        with_app("Comments.ReviewLocalDrafts", |app| {
+            cx::read(Dep::Routed);
+            if app.active_session_id() != Some(&sid) {
+                return Ok(json_to_val(ctx, &json!([])));
+            }
+            cx::read(Dep::Comments(sid.clone()));
+            let Some(session) = app.kernel.slots.get(&LINE_COMMENTS).session(&sid) else {
+                return Ok(json_to_val(ctx, &json!([])));
+            };
+            cx::read(Dep::Diff(sid.clone()));
+            let review = app.kernel.slots.get(&crate::review::REVIEW).sessions.get(&sid);
+            let doc = review.map(|sr| sr.display());
+            let mut rows = session.list.iter()
+                .filter(|c| id.as_ref().is_none_or(|id| id == &c.id))
+                .map(|c| {
+                    let side = c.selection.anchor_side();
+                    let end = c.selection.anchor_line();
+                    let start = if c.selection.crosses_sides() { end } else { c.selection.ordered().0 };
+                    let file = doc.and_then(|doc| doc.file_index(&c.file));
+                    json!({
+                        "id": c.id, "file": c.file, "comment": c.comment,
+                        "side": if side == Side::Old { "old" } else { "new" },
+                        "startLine": start, "stopLine": end, "inDocument": file.is_some(),
+                    })
+                })
+                .collect::<Vec<_>>();
+            display_rows(app, &sid, &mut rows);
+            Ok(json_to_val(ctx, &Value::Array(rows)))
+        })
+    });
     method(ctx, obj, "ReviewLocalList", |ctx, args| {
         let sid = arg_str(ctx, args, 0)?;
         let id = opencode_plugin_runtime::js::arg_opt_str(ctx, args, 1)?;
@@ -360,7 +390,7 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
             else {
                 return Ok(json_to_val(ctx, &json!([])));
             };
-            let rows = app
+            let mut rows = app
                 .kernel
                 .slots
                 .get(&LINE_COMMENTS)
@@ -370,16 +400,13 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
                 .map(|comment| {
                     let mut value = json!(comment);
                     value["resolution"] = json!(comment.resolution);
-                    if context {
-                        let (window, projected) = comparison_context(app, &sid, &comment.placement);
-                        value["context"] = window;
-                        value["projected"] = projected;
-                    } else {
-                        value["projected"] = projection(app, &sid, &comment.placement).unwrap_or(Value::Null);
-                    }
+                    project(app, &sid, &comment.placement, &mut value, context);
                     value
                 })
                 .collect::<Vec<_>>();
+            if context {
+                display_rows(app, &sid, &mut rows);
+            }
             Ok(json_to_val(ctx, &Value::Array(rows)))
         })
     });

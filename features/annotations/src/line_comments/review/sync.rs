@@ -88,12 +88,11 @@ impl Store {
         std::mem::take(&mut self.pending)
     }
 
-    pub(in crate::line_comments) fn adopt(&mut self, rows: BTreeMap<String, Comment>) -> bool {
+    pub(super) fn adopt(&mut self, rows: BTreeMap<String, Comment>) -> Option<BTreeMap<String, Comment>> {
         if self.comments == rows {
-            return false;
+            return None;
         }
-        self.comments = rows;
         self.generation = self.generation.wrapping_add(1);
-        true
+        Some(std::mem::replace(&mut self.comments, rows))
     }
 }

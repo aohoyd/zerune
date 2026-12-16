@@ -110,10 +110,10 @@ fn deliver(app: &mut App, rows: Vec<Value>, visible_origin: Option<&str>, tx: &m
             continue;
         }
         let store = &app.kernel.slots.get(&LINE_COMMENTS).reviews;
-        let answer = if store.get(id).is_some() {
-            json!({"id":id})
+        let record = if store.get(id).is_some() {
+            Ok(None)
         } else {
-            let record = serde_json::from_value::<Input>(row["args"].clone())
+            serde_json::from_value::<Input>(row["args"].clone())
                 .map_err(|e| e.to_string())
                 .and_then(|input| {
                     let label = app
@@ -139,35 +139,38 @@ fn deliver(app: &mut App, rows: Vec<Value>, visible_origin: Option<&str>, tx: &m
                         input.placement,
                     )
                     .map_err(str::to_owned)
-                });
-            match record {
-                Ok(c) => {
-                    reviews::apply(app, reviews::Change::Insert(c), tx);
-                    json!({"id":id})
+                }).map(Some)
+        };
+        let comment = match record {
+            Ok(comment) => comment,
+            Err(error) => {
+                if let Err(e) = super::command(
+                    app,
+                    json!({"op":"answerReviewFinding","call":id,"answer":{"error":error}}),
+                ) {
+                    crate::status_toast::fail(app, "Could not acknowledge review comment", e);
                 }
-                Err(e) => json!({"error":e}),
+                continue;
             }
         };
-        if answer.get("id").is_some() {
-            // The sidecar discards the journal request as soon as it receives its answer.
-            // Drain the pending insert, then acknowledge from the writer after SQLite sees it.
-            let super::Link::Online(link) = &app.kernel.slots.get(&super::STATE).link else { continue };
-            let commands = link.commands.clone();
-            let call = id.to_owned();
-            reviews::confirm_saved(app, id, Box::new(move |result| {
-                let answer = match result {
-                    Ok(()) => answer,
-                    Err(error) => json!({"error": format!("Could not save review comment: {error}")}),
-                };
-                let _ = commands.send((json!({"op":"answerReviewFinding","call":call,"answer":answer}), None));
-            }));
-            continue;
-        }
-        if let Err(e) = super::command(
-            app,
-            json!({"op":"answerReviewFinding","call":id,"answer":answer}),
-        ) {
-            crate::status_toast::fail(app, "Could not acknowledge review comment", e);
+        // The sidecar discards the request on receipt. Only the writer can acknowledge it.
+        let super::Link::Online(link) = &app.kernel.slots.get(&super::STATE).link else { continue };
+        let commands = link.commands.clone();
+        let call = id.to_owned();
+        let done: opencode_storage::Done = Box::new(move |result| {
+            let answer = match result {
+                Ok(()) => json!({"id":call}),
+                Err(error) => json!({"error": format!("Could not save review comment: {error}")}),
+            };
+            // A disconnected bridge replays unacknowledged IDs on reconnect.
+            drop(commands.send((json!({"op":"answerReviewFinding","call":call,"answer":answer}), None)));
+        });
+        if let Some(comment) = comment {
+            use reviews::local::capture::{self, Caller};
+            capture::insert(app, comment, Caller::Journal(origin.as_ref()), Some(done));
+            tx.instant();
+        } else {
+            reviews::confirm_saved(app, id, done);
         }
     }
     received

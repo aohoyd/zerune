@@ -1,8 +1,8 @@
 //! Turn verified excerpts into context lines in Rune Kit hunks. Never alter the canonical
 //! patch used for Git counts, fingerprints or attachment revalidation.
-use super::Excerpt;
+use super::{Excerpt, Filter, folds::{Fold, Patch}};
 use opencode_code_view::DiffDocState;
-use rune_kit::diff::{FileDiff, Hunk, Side, parse};
+use rune_kit::diff::{FileDiff, Hunk, Side, SplitRow, parse};
 use std::collections::{BTreeMap, HashMap};
 
 pub(super) fn document(
@@ -10,7 +10,9 @@ pub(super) fn document(
     order: Vec<String>,
     ranges: Vec<Excerpt>,
     filtered: bool,
-) -> DiffDocState {
+    expanded: bool,
+) -> (DiffDocState, Filter) {
+    let mut folds = Vec::new();
     let mut doc = DiffDocState::default();
     let mut groups = HashMap::<_, Vec<Excerpt>>::new();
     for range in ranges {
@@ -33,7 +35,22 @@ pub(super) fn document(
                 None => continue,
             };
             if !notes.is_empty() {
-                project(&mut file, notes, filtered);
+                let mut extra = context(&file, &notes).into_iter().peekable();
+                if filtered && !expanded {
+                    let mut patches = Vec::new();
+                    let windows = [Side::Old, Side::New].map(|side| comment_windows(&notes, side));
+                    for (source, hunk) in std::mem::take(&mut file.hunks).into_iter().enumerate() {
+                        while let Some(h) = extra.next_if(|h| position(h) < position(&hunk)) {
+                            file.hunks.push(h);
+                        }
+                        excerpts(hunk, &windows, &mut file.hunks, source, &mut patches);
+                    }
+                    file.hunks.extend(extra);
+                    Fold::group(files.len(), &mut file.hunks, patches, &mut folds);
+                } else if extra.peek().is_some() {
+                    file.hunks.extend(extra);
+                    file.hunks.sort_by_key(position);
+                }
             }
             files.push(file);
         }
@@ -55,12 +72,17 @@ pub(super) fn document(
             }
         }
     }
-    doc
+    let filter = if filtered { Filter::Comments(folds.into_boxed_slice()) } else { Filter::All };
+    (doc, filter)
 }
 
-fn project(file: &mut FileDiff, notes: Vec<Excerpt>, filtered: bool) {
+fn position(h: &Hunk) -> (u32, u32) {
+    (h.first(Side::New), h.first(Side::Old))
+}
+
+fn context(file: &FileDiff, notes: &[Excerpt]) -> Vec<Hunk> {
     let mut extra = BTreeMap::new();
-    for note in &notes {
+    for note in notes {
         let (Some((side, _, _)), Some((first, text))) = (note.anchor, &note.window) else { continue };
         for (i, line) in text.split('\n').enumerate() {
             let Some(number) = first.checked_add(i as u32) else { break };
@@ -69,24 +91,10 @@ fn project(file: &mut FileDiff, notes: Vec<Excerpt>, filtered: bool) {
             }
         }
     }
-    if filtered {
-        // Preserve the omitted hunks' physical bounds. Rune Kit computes unchanged
-        // gaps from those bounds, so Show all cannot reintroduce a filtered change.
-        for h in &mut file.hunks {
-            if !notes
-                .iter()
-                .filter_map(|n| n.anchor)
-                .any(|(side, a, b)| h.lines.iter().any(|l| l.number(side).is_some_and(|x| (a..=b).contains(&x))))
-            {
-                h.lines = Vec::new();
-                h.section.clear();
-            }
-        }
-    }
     // Hunk and Line are non-exhaustive. Feed the verified context through Rune's
     // normal patch parser so split and unified rows share its numbering and pairing.
     if extra.is_empty() {
-        return;
+        return Vec::new();
     }
     use std::fmt::Write as _;
     let mut patch = String::from("--- a/context\n+++ b/context\n");
@@ -106,10 +114,7 @@ fn project(file: &mut FileDiff, notes: Vec<Excerpt>, filtered: bool) {
             let _ = writeln!(patch, " {text}");
         }
     }
-    for part in parse(&patch) {
-        file.hunks.extend(part.hunks);
-    }
-    file.hunks.sort_by_key(|h| (h.first(Side::New), h.first(Side::Old)));
+    parse(&patch).into_iter().flat_map(|part| part.hunks).collect()
 }
 
 fn unchanged(hunks: &[Hunk], side: Side, number: u32) -> Option<(u32, u32)> {
@@ -127,4 +132,116 @@ fn unchanged(hunks: &[Hunk], side: Side, number: u32) -> Option<(u32, u32)> {
     let n = i64::from(number);
     let (a, b) = if side == Side::Old { (n, n + offset) } else { (n - offset, n) };
     (a > 0 && b > 0).then_some((u32::try_from(a).ok()?, u32::try_from(b).ok()?))
+}
+
+// Use the same physical lines as context::window, including when a window crosses
+// a hunk boundary. Patch-only anchors have no source window to measure.
+fn comment_windows(notes: &[Excerpt], side: Side) -> Vec<(u32, u32)> {
+    let mut spans = Vec::new();
+    for note in notes {
+        let Some((at, start, end)) = note.anchor else {
+            continue;
+        };
+        if at != side {
+            continue;
+        }
+        let span = match &note.window {
+            Some((first, text)) => (
+                *first,
+                first.saturating_add(text.matches('\n').count() as u32),
+            ),
+            None => (start.saturating_sub(3), end.saturating_add(3)),
+        };
+        spans.push(span);
+    }
+    spans.sort_unstable();
+    // Prefix maxima let a single lookup cover nested and overlapping windows.
+    let mut last = 0;
+    for (_, end) in &mut spans {
+        last = last.max(*end);
+        *end = last;
+    }
+    spans
+}
+
+// Rune indexes lines by offset from the hunk start on each side. Split at every
+// visible boundary and keep empty spans for omitted changes so expansion cannot
+// mistake them for unchanged source. Keep replacement pairs together in split view.
+fn excerpts(
+    mut hunk: Hunk,
+    windows: &[Vec<(u32, u32)>; 2],
+    out: &mut Vec<Hunk>,
+    source: usize,
+    patches: &mut Vec<Patch>,
+) {
+    let contains = |side: Side, number: u32| {
+        let spans = &windows[side as usize];
+        let i = spans.partition_point(|&(start, _)| start <= number);
+        i > 0 && spans[i - 1].1 >= number
+    };
+    let lines = std::mem::take(&mut hunk.lines);
+    hunk.section.clear();
+    let empty = hunk.clone();
+    hunk.lines = lines;
+    let mut rows = hunk.split_rows().map(|row| {
+        let (left, right) = match row {
+            SplitRow::Line(i) => (i, i),
+            SplitRow::Pair { del, add } => (del, add),
+        };
+        let visible = hunk.lines[left].old.is_some_and(|n| contains(Side::Old, n))
+            || hunk.lines[right].new.is_some_and(|n| contains(Side::New, n));
+        (visible, row)
+    }).peekable();
+    let mut cursor = [hunk.first(Side::Old), hunk.first(Side::New)];
+    let mut start = 0;
+    while let Some(&(visible, _)) = rows.peek() {
+        let run = std::iter::from_fn(|| rows.next_if(|r| r.0 == visible).map(|r| r.1));
+        let mut count = 0;
+        let mut pairs = 0;
+        let run = run.inspect(|row| {
+            count += 1;
+            pairs += usize::from(matches!(row, SplitRow::Pair { .. }));
+        });
+        out.push(section(&hunk, &empty, &mut cursor, run, visible));
+        if !visible {
+            patches.push(Patch { source, start, count, pairs });
+        }
+        start += count;
+    }
+}
+
+pub(super) fn section(
+    hunk: &Hunk,
+    empty: &Hunk,
+    cursor: &mut [u32; 2],
+    rows: impl IntoIterator<Item = SplitRow>,
+    visible: bool,
+) -> Hunk {
+    let mut part = empty.clone();
+    part.old_count = 0;
+    part.new_count = 0;
+    let mut indices = Vec::new();
+    for row in rows {
+        let (i, pair) = match row {
+            SplitRow::Line(i) => (i, None),
+            SplitRow::Pair { del, add } => (del, Some(add)),
+        };
+        part.old_count += u32::from(hunk.lines[i].old.is_some());
+        part.new_count += u32::from(hunk.lines[pair.unwrap_or(i)].new.is_some());
+        if visible {
+            indices.push(i);
+            indices.extend(pair);
+        }
+    }
+    part.old_start = cursor[0].saturating_sub(u32::from(part.old_count == 0));
+    part.new_start = cursor[1].saturating_sub(u32::from(part.new_count == 0));
+    cursor[0] = cursor[0].saturating_add(part.old_count);
+    cursor[1] = cursor[1].saturating_add(part.new_count);
+    indices.sort_unstable();
+    part.lines = indices.iter().map(|&i| {
+        let mut line = hunk.lines[i].clone();
+        line.pair = line.pair.and_then(|p| indices.binary_search(&p).ok());
+        line
+    }).collect();
+    part
 }

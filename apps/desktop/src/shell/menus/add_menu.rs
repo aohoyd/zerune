@@ -223,11 +223,16 @@ impl AddMenu {
 }
 
 impl App {
-    /// The open page has a composer: a draft, or a session that isn't a subagent's.
+    /// Match the composer dock. Unlike read-only children in packages/app/src/session/composer/region.tsx,
+    /// editable subchats have a prompt and must accept focus and paste.
     pub fn has_composer(&self) -> bool {
         match &*self.route {
             Route::Draft(_) => true,
-            Route::Session { id, .. } => self.session(id).is_none_or(|i| i.parent.is_none()),
+            Route::Session { server, id } => {
+                (!self.live()
+                    || crate::servers::runtime::same_peer_key(server, crate::servers::runtime::active(self)))
+                    && (self.session(id).is_none_or(|i| i.parent.is_none()) || crate::subagents::SubagentsHost::editable_child(self, id))
+            }
             Route::Home | Route::Automations | Route::PullRequests { .. } => false,
         }
     }

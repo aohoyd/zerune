@@ -14,6 +14,8 @@ use rune_kit::line_selection::{LinePoint, LineSelection, Lines};
 use opencode_ui::palette::Pal;
 use opencode_ui::virtual_key::{format_u64, with_u64_key};
 
+pub mod location;
+
 /// Lines a selection or comment covers (Pierre's `SelectedLineRange`): from `start` to `end`,
 /// either way round; in a diff, the side each end is on (`end_side` only when it differs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -113,6 +115,8 @@ pub enum Handoff {
 
 /// The host of a view's line comments. `path` is the file the lines belong to.
 pub trait LineNotes<S> {
+    /// File-level notes with no corresponding line in the displayed source.
+    fn file_annotations(&self, _s: &S, _p: &Pal, _path: &str) -> Vec<El> { Vec::new() }
     /// Optional per-document decorations for embedders of the Rune Kit viewer.
     fn file_action(&self, _s: &S, _p: &Pal, _file: usize) -> Option<El> { None }
     fn visible_file(&self, _s: &mut S, _file: usize) {}

@@ -47,7 +47,7 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
         let review = app.kernel.slots.get(&crate::review::REVIEW);
         let sr = review.sessions.get(&sid);
         let shown = sr.and_then(|sr| sr.diffs.only().and_then(|f| sr.diffs.files().get(f)).map(|f| f.path().to_owned()));
-        let stale_file = file.is_some() && file != shown && sr.is_some_and(|sr| file.as_deref().and_then(|f| sr.diffs.file_index(f)).is_some());
+        let stale_file = !continuous && file.is_some() && file != shown && sr.is_some_and(|sr| file.as_deref().and_then(|f| sr.diffs.file_index(f)).is_some());
         if mode != review.diff_mode || (!continuous && expand != review.expand_mode) || stale_file {
             let id = sid.clone();
             let known_w = (!app.review_width_flight_active()
@@ -64,13 +64,14 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
                 }
                 s.set_review_diff_mode(mode);
                 if !continuous { s.set_review_expand_mode(expand); }
-                if let Some(path) = file {
+                if let Some(path) = file.filter(|_| !continuous) {
                     with_review_mut(s, &id, |sr| sr.show(&path));
                     crate::review::request_missing_file_texts(s, &id);
                 }
             }));
         }
         let (get, get_mut, counts_sid) = (sid.clone(), sid.clone(), sid.clone());
+        let source = sid.clone();
         let viewer = DiffViewer::new(
             format!("review-diff-{sid}"),
             move |s: &App| {
@@ -82,6 +83,10 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
                 s.kernel.slots.get_mut(&crate::review::REVIEW).diffs_for_mut(&get_mut, live_base)
             },
         )
+        .source(move |s: &App| {
+            let review = s.kernel.slots.get(&crate::review::REVIEW);
+            review.sessions.get(&source).map_or(&review.empty_diffs, |r| &r.diffs)
+        })
         .file_counts(move |s: &App, _, file| {
             session_review(s, &counts_sid)
                 .and_then(|sr| sr.tree.get(file.path()))

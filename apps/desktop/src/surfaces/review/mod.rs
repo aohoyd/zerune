@@ -19,6 +19,9 @@ pub(crate) static REVIEW: Slot<ReviewPane> = Slot::new();
 
 impl ReviewHost for App {
     fn local_branch_review(&self, sid: &str) -> bool { self.supports_checkout_review(sid) }
+    fn loaded_working_text(&self, sid: &str, path: &str) -> Option<&str> {
+        crate::plugin_host::services::comments::reviews::local::capture::working_text(self, sid, path)
+    }
     fn reveal_local_review(&mut self, sid: &str, path: &str, clear: bool) -> bool {
         self.route_local_review(sid, path, clear)
     }

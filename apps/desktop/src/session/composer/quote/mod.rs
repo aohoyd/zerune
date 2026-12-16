@@ -158,8 +158,11 @@ impl QuoteHost for App {
 
     fn quote_session(&self) -> Option<&str> {
         let Route::Session { id, .. } = &*self.route else { return None };
-        let child = self.session_untracked(id).is_some_and(|i| i.parent.is_some());
-        (!child && !self.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() && !self.settings_open()).then_some(id.as_str())
+        // Match the composer dock. Only read-only children use the subagent bar
+        // from packages/app/src/session/composer/region.tsx in place of a prompt.
+        let read_only = self.session_untracked(id).is_some_and(|i| i.parent.is_some())
+            && !crate::subagents::SubagentsHost::editable_child(self, id);
+        (!read_only && !self.kernel.slots.get(&crate::add_menu::ADD_MENU).shell() && !self.settings_open()).then_some(id.as_str())
     }
 
     fn markdown_quote_visible(&self, session: &str, path: &str) -> bool {

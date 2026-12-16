@@ -40,7 +40,7 @@ use serde_json::Value;
 pub use cards::expire_pending_focus;
 pub use cards::{
     add_comment_with_id, clear_line_comments, focused_comment_id, focused_comment_id_matching,
-    open_line_comment_card, remove_line_comment, remove_line_comment_card, set_focused_comment,
+    open_line_comment_card, reattach_draft, remove_line_comment, remove_line_comment_card, set_focused_comment,
     update_comment_by_id,
 };
 pub use editor::{
@@ -135,6 +135,32 @@ pub(super) fn cards_hooks() -> Option<CardsHooks> {
 /// Extends [`QuoteHost`] because line comments share the composer's pending comment cards
 /// ([`crate::quote::Quotes`]), composer focus, spellcheck setting, and `@` file path search.
 pub trait LineCommentsHost: QuoteHost + opencode_kernel::AppEnv {
+    /// Store a submitted gutter comment independently of the prompt. Other hosts
+    /// keep the original draft-only behavior.
+    fn save_line_comment(&mut self, _spot: &Spot, _id: &str, _range: Range, _body: &str) -> bool {
+        false
+    }
+
+    /// Update the shared row and its attached card. Only an explicit send may reattach it.
+    fn edit_line_comment(&mut self, _sid: &str, _id: &str, _body: &str, _send: bool) -> Option<u64> {
+        None
+    }
+
+    /// Resolve a durable attachment in the document this view is displaying.
+    fn review_range(&self, _spot: &Spot, _id: &str) -> Option<Range> { None }
+
+    /// A renamed file can have different paths on the card and in the current document.
+    fn review_card_path(&self, _sid: &str, _id: &str, _origin: Option<CommentOrigin>) -> Option<String> { None }
+
+    /// Refresh existing attachments after persistent records arrive.
+    fn reconcile_comment_cards(&mut self) {}
+
+    /// Keep a pending local card in the ordinary draft while another prompt is open.
+    fn stash_review_card(&mut self, _sid: &str, _key: u64) {}
+
+    /// Remove the deleted review's attachment from its owning draft.
+    fn detach_review_card(&mut self, _owner: &review::LocalOwner, _id: &str) {}
+
     /// Local agent submissions release their cards when the sidecar acknowledges receipt.
     fn awaits_comment_receipt(&self, _session: &str) -> bool { false }
 
@@ -386,7 +412,6 @@ pub struct LineComments {
     pub selection: selection::State,
     pub sessions: HashMap<String, SessionComments>,
     pub reviews: review::Store,
-    next: u64,
     focus_seq: Seq,
     focus_wake: Cell<Option<f64>>,
     field_seq: Seq,

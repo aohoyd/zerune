@@ -9,7 +9,8 @@ pub(super) struct Accepted {
 }
 
 fn mark_sent(store: &mut review::Store, server: &str, session: &str, id: &str, body: &str) {
-    if store.get(id).is_some_and(|c| c.snapshot.belongs_to(server, session) && c.body.trim() == body.trim()) {
+    if store.get(id).is_some_and(|c| matches!(c.snapshot, review::Snapshot::Hosted { .. })
+        && c.snapshot.belongs_to(server, session) && c.body.trim() == body.trim()) {
         store.step(id, review::Event::Send);
     }
 }
@@ -41,11 +42,10 @@ pub(super) fn sync(host: &mut dyn LineCommentsHost) -> bool {
         host.line_comments_mut().reviews.take_changes()
     };
     let Some(update) = host.sync_review_comments(revision, changes) else { return false };
-    let lc = host.line_comments_mut();
     let (revision, changed) = match update {
         review::sync::Update::Current(revision) => (revision, false),
-        review::sync::Update::Reload { revision, rows } => (revision, lc.reviews.adopt(rows)),
+        review::sync::Update::Reload { revision, rows } => (revision, review::adopt(host, rows)),
     };
-    lc.saved.review_revision = Some(revision);
+    host.line_comments_mut().saved.review_revision = Some(revision);
     changed
 }

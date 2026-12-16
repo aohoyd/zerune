@@ -594,7 +594,7 @@ fn hash_path_map<V>(
 
 /// The single file path the narrow Files view currently displays for `session`
 /// (`features/files/src/narrow.rs`), or `None` while browsing the tree or with no open file tab.
-fn narrow_active_path(app: &App, files: &crate::files::FilesPane, session: &str) -> Option<String> {
+pub(super) fn narrow_active_path(app: &App, files: &crate::files::FilesPane, session: &str) -> Option<String> {
     fn file_id(k: &str) -> Option<&str> {
         k.strip_prefix("file:").filter(|id| *id != crate::files::data::OPEN_TAB_ID)
     }
@@ -669,6 +669,7 @@ pub(crate) fn version_impl(app: &App, session: &str) -> u64 {
         (path, server, ver)
     });
     active_comments.hash(&mut h);
+    crate::line_comments::projection::stamp(app, session).hash(&mut h);
     h.finish()
 }
 

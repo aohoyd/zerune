@@ -16,10 +16,11 @@ function stepDrawer(state, event) {
 function attach(ctx, refresh) {
     const comments = ctx.GetService("Comments"),
         sessions = ctx.GetService("Sessions"),
+        composer = ctx.GetService("Composer"),
         dialog = ctx.GetService("Dialog"),
         toast = ctx.GetService("Toast"),
         i18n = ctx.GetService("I18n");
-    const tr = (key) => i18n.T("comments." + key);
+    const tr = (key) => i18n.T(key === "attach" ? "rune.review.attachToChat" : "comments." + key);
     function location(p) {
         if (p.kind !== "inline") return null;
         return (
@@ -50,13 +51,29 @@ function attach(ctx, refresh) {
         }
         refresh();
     }
+    // Forge discussions have no local review ID. Keep the remote snapshot in
+    // the note instead of attaching working-tree code from a different revision.
+    function attachDiscussion(sid, r, e, c) {
+        if (sessions.Routed()?.id !== sid || !composer.Quotable()) return;
+        const rev = c.placement.side === "old" ? c.snapshot.base : c.snapshot.head;
+        const title = [c.author.label, r.url, location(c.placement), rev].filter(Boolean).join(" · ");
+        const cards = e.discussionCards || (e.discussionCards = new Map());
+        const previous = cards.get(c.id);
+        if (!previous || !composer.UpdateAttachment(previous, {comment: c.body})) {
+            const id = composer.AttachNote({text: c.body, title, href: r.url});
+            if (!id) return;
+            if (cards.size >= 256) cards.delete(cards.keys().next().value);
+            cards.set(c.id, id);
+        }
+        composer.Focus();
+    }
     async function actions(sid, api, selected) {
         const c = comments.ReviewList(sid, selected.snapshot.review.url).find((c) => c.id === selected.id);
         if (!c) return;
         const pin = ["pinned", "pinnedSent"].includes(c.visibility) ? "unpin" : "pin";
-        const options = [pin, "send", "edit", "remove"].map((value) => ({ value, label: tr(value) }));
+        const options = ["attach", pin, "send", "edit", "remove"].map((value) => ({ value, label: tr(value) }));
         if (api.publishComment)
-            options.splice(2, 0, {
+            options.splice(3, 0, {
                 value: "publish",
                 label: tr(c.publication.kind === "posted" ? "viewPost" : "post"),
             });
@@ -112,9 +129,11 @@ function attach(ctx, refresh) {
                     }));
                 if (expanded) {
                     rows.push(ui.text(c.body, { size: 13, wrap: true, px: 8 }));
-                    if (sid !== "board" && c.author.kind !== "forge")
-                        rows.push(ui.button({ text: tr("actions"), size: "small", variant: "ghost",
-                            onPress: () => actions(sid, api, c) }));
+                    if (sid !== "board") {
+                        const remote = c.author.kind === "forge";
+                        rows.push(ui.button({ text: tr(remote ? "attach" : "actions"), size: "small", variant: "ghost",
+                            onPress: () => remote ? attachDiscussion(sid, r, e, c) : actions(sid, api, c) }));
+                    }
                 }
             }
         }

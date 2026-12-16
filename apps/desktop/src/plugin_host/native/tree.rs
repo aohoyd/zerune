@@ -717,11 +717,20 @@ fn change_tree_key(s: &mut App, sid: &str, ev: &rune::KeyEvent, tx: &mut Tx) -> 
 
 #[allow(clippy::too_many_arguments)]
 fn filtered(app: &App, p: &Pal, sid: &str, query: &str, _kinds: Rc<HashMap<String, String>>, selected: Option<String>, highlighted: Option<String>, pick: Option<Press>, allowed: Option<Vec<String>>) -> El {
-    let all: Vec<String> = allowed.unwrap_or_else(|| app.kernel.slots.get(&crate::review::REVIEW).sessions.get(sid).map(|r| r.meta.iter().map(|m| m.path.clone()).collect()).unwrap_or_default());
-    let found = filter_review_files(&all, query);
+    let (found, version) = if let Some(paths) = allowed {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let found = filter_review_files(&paths, query);
+        let mut h = DefaultHasher::new();
+        found.hash(&mut h);
+        (Rc::from(found), h.finish())
+    } else {
+        app.kernel.slots.get(&crate::review::REVIEW).sessions.get(sid)
+            .map(|r| r.filtered_paths_cached(query)).unwrap_or_default()
+    };
     if found.is_empty() {
         return col().key("review-filter-empty").w_full().grow(1.0).px(10.0).pt(8.0).child(text(opencode_i18n::t!("rune.files.noMatches")).font(UI_SMALL).color(p.muted));
-    };
+    }
+    let searching = !query.is_empty();
     let effective_highlight = highlighted
         .or_else(|| session_review(app, sid).and_then(|sr| sr.highlighted_filter_path.clone()))
         .filter(|h| found.iter().any(|p| p == h));

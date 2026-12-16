@@ -62,11 +62,17 @@ In **Settings → Appearance → Theme**, **Cendre**, **Cendre Medium**, and **C
 
 Open **Review → Git changes**. On a local checkout, the current branch shows staged, unstaged and nonignored untracked changes. Choose a different local or remote-tracking branch to include commits since the merge base. The picker remembers your choice for each repository and branch. Remote sessions use their server’s comparison.
 
-**Single file** previews the selected path. **Continuous** shows one scrollable diff with folding file headers, **Viewed** checkboxes and an overview rail. **Show comments** limits the tree and diff to discussions. Use the chevrons to expand nearby lines, click the count to expand both edges, or Shift-click for the whole gap. **Hide unmodified lines** folds that gap again.
+**Single file** previews the selected path. **Continuous** shows one scrollable diff with folding file headers, **Viewed** checkboxes and an overview rail. Use the chevrons to expand nearby lines, click the count to expand both edges, or Shift-click for the whole gap. **Hide unmodified lines** folds that gap again.
 
-Select lines or attach a hunk to include its text in a question. **Add to review** on an assistant message saves a finding in this session. Open **Comments** to revisit findings and file notes, including those outside the changed hunks.
+Select lines or attach a hunk to include its text in a question. **Add to review** on an assistant message saves a finding in this session.
 
 In **Files** or **Review**, drag the gutter `+` to comment on a range. A fresh press starts a new range. Press `Escape` during the drag to restore the previous selection.
+
+Your local comments appear in both views and attach to your next prompt in the composer. Sending the prompt or removing the card leaves the comment open. Choose **Attach to chat** on an existing comment or agent finding to add it to your draft without sending it. Agent findings never attach automatically.
+
+The comment button in the **Review** header shows the number of open comments when there are any. Click the button from either mode to show discussions in **Continuous**. General comments appear first, above comments grouped by file. The tree lists only files with comments, including unchanged files.
+
+In this view, each commented range appears with a few surrounding lines of code. Use the toolbar arrows to move to the previous or next comment, even within the same file.
 
 ### Review pull and merge requests
 

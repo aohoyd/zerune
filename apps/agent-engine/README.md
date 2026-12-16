@@ -14,13 +14,15 @@ The context indicator shows how much of this conversation’s context window is 
 
 While Codex or Claude Code is working, follow-up prompts appear above the composer and run in submission order. **Stop** interrupts the active turn and pauses the queue. Select **Send** on the first waiting prompt to resume. Pending prompts and their paused state survive a sidecar restart and reappear when the desktop reconnects.
 
-Attach a file, an image, a selection, or a file-review comment to a local chat. You can send a comment on its own. Rune includes its file and line context in the prompt.
+Attach a file, an image, a selection, or a review comment to a local chat. Add a comment from the gutter in **Files** or **Review**, even on an unchanged file. Both views share the same comment ID. Rune attaches your comment to the next prompt with its file and line context. You can send it on its own or remove the attachment. Either way, the comment stays open until you choose **Resolve** in either view.
+
+The number beside the Review comment icon counts open comments. Click the icon to see general comments first, followed by comments grouped by file. Only files appear in the tree.
 
 To refer to another chat, type `@` in the composer and select the session from the expanded results. When a local agent chat is on either end of the reference, Rune includes an excerpt of the selected conversation in the outgoing prompt. A queued prompt keeps the excerpt captured when you submitted it.
 
-Agents can use `add_review_comment` to record a finding on a line, on a whole file, or under **General comments**. For a local branch or working tree, omit `review` to use the originating session. No attachment or open Review panel is needed. For local inline findings, include the exact source lines in `placement.excerpt` so Rune can locate the finding when the diff loads. Omit `excerpt` for file and general findings. Local findings can cover unchanged files and lines outside the diff.
+Agents can use `add_review_comment` to record a line, whole-file or general finding without adding a composer attachment. For a local review with no hosted snapshot selected, omit `review` to use the originating session. Even with Review closed, Rune can capture lines from a repository-relative path, side and one-based inclusive range. Agents can also supply the exact lines in `placement.excerpt` for local inline findings. If Rune cannot locate the lines unambiguously, the comment appears under the file with its original location and any saved excerpt.
 
-When a hosted PR or MR snapshot is selected, pass its exact `review` reference. An explicit local reference still targets the matching local session. Rune checks supplied references and returns an ID after saving each finding. Publishing to the hosted request is a separate action.
+For a hosted PR or MR, pass the selected snapshot’s exact `review` reference. Hosted findings must be general or cover lines within a single diff hunk. An explicit local reference still targets the matching local session. Rune checks supplied references and returns an ID after saving each finding. Publishing to the hosted request is a separate action.
 
 Agents can use `open_diff` with a repository-relative path, an old or new side, and a one-based line range. Pass the review attachment’s `comparison` reference to verify its location. The result reports `exact`, `stale`, or `unavailable`.
 

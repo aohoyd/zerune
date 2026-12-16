@@ -21,7 +21,7 @@ The public MCP mode for working changes is `uncommitted`; the plugin translates 
 
 ## One call to add_review_comment
 
-For a local branch or working tree, omit `review`. Rune uses the session that invoked the tool, even with the Review panel closed. For inline findings, include the exact source lines in `excerpt` so Rune can match the finding when the diff loads. This example comments on an unchanged caller.
+For a local branch or working tree with no hosted snapshot selected, omit `review`. Rune uses the session that invoked the tool, even with Review closed. For an inline finding, supply a repository-relative path, the side (`old` or `new`) and a one-based `startLine`. The inclusive `endLine` defaults to `startLine`. This example comments on an unchanged caller.
 
 ```json
 {
@@ -31,14 +31,21 @@ For a local branch or working tree, omit `review`. Rune uses the session that in
     "kind": "inline",
     "path": "src/caller.rs",
     "side": "new",
-    "startLine": 42,
-    "excerpt": "    let _ = save();"
+    "startLine": 42
   }
 }
 ```
 
-For a hosted review, pass the selected snapshot's exact `review` reference. Rune rejects stale or mismatched snapshot references. For a local review, you can pass the attached comparison's `owner` as `review`. Rune checks the server, session and repository, so changing the comparison base leaves the local reference valid.
+For local inline findings, you can include the exact selected lines in `placement.excerpt` (up to 128 lines and 16 KiB). Otherwise Rune tries to capture the lines and source version from the loaded document or a background read of the requested side. If the source is unavailable, Rune still saves the original location. [Source capture](../apps/desktop/src/plugin_host/services/comments/reviews/local/capture.rs)
+
+For a hosted review, pass the selected snapshot's exact `review` reference. Rune rejects stale or mismatched snapshot references. To target a local review while a hosted snapshot is selected, pass the local comparison's `owner` as `review`. Rune checks the server, session and repository, so changing the comparison base leaves the local reference valid.
 
 The plugin calls `Comments.ReviewAddAsync` using the invocation's session ID. The host checks ownership and validates the placement. Local reviews accept general, whole-file, or line-range findings anywhere in the repository. Hosted reviews validate a pinned snapshot and accept general findings or an inline range inside a single hunk. The result is a persisted comment ID, returned as `{id}`. Local agent engines deliver the request through the sidecar to the same host validation. Posting a hosted comment to the forge is a separate user action. [MCP tool](../plugins/review/ext_findings.js) · [Host validation](../apps/desktop/src/plugin_host/services/comments/reviews.rs) · [Sidecar delivery](../apps/desktop/src/session/agents/review_findings.rs)
 
-On display, Rust attempts to match the stored excerpt on its original path and side against the current hunks. Relocating it to a different line requires a unique match in the complete side. The panel sends a successful projection to the native viewer as an inline annotation. Otherwise it shows the original location and excerpt under the file, creating a comment-only file row if necessary. General findings have their own entry. This makes the file visible without fabricating a Git change or inflating the diff totals. [Projection](../apps/desktop/src/plugin_host/services/comments/reviews/local.rs) · [Comment grouping](../plugins/review/local_comments.js)
+## Local comments in Files and Review
+
+Files and Review share one saved comment ID. You can use the gutter in either view, including on unchanged files and lines outside diff hunks. Rune converts paths relative to the session folder into repository paths. After a source change, a comment follows its excerpt only if the entire excerpt matches exactly once on the original side. Otherwise the file shows the original location and any saved excerpt. Deleted lines stay on the old side in Review. Files shows those comments under the file. [Location matching](../crates/opencode-code-view/src/notes/location.rs)
+
+Each new user comment adds one composer card with the same ID. Edits update the attached card. Sending or detaching it leaves the comment open. A failed send restores the card in the original session. Agent findings create no cards. **Resolve** in either view removes the comment from both open lists. [Composer delivery](../apps/desktop/src/session/composer/line_comments/local.rs)
+
+The number beside the Review comment icon counts each open ID once, including general, whole-file and unmatched comments. Click the icon in either reading mode to filter **Continuous** view to comments, even when the count is zero. General comments appear first. The tree lists only files. Unchanged files with comments appear there without affecting diff totals. Click again for the full continuous view or choose **Single file** to clear the filter. [Comment grouping](../plugins/review/local_comments.js) · [Reading modes](../plugins/review/continuous.js)

@@ -74,6 +74,54 @@ fn store_and_attach_comment(
     }))
 }
 
+fn attach_comment(
+    host: &mut dyn LineCommentsHost, spot: &Spot, id: String, selection: Range,
+    comment: String, draft: bool, tx: &mut Tx,
+) -> u64 {
+    let (sid, file) = (spot.session.as_str(), &spot.path);
+    let preview = host.line_preview(spot, selection);
+    let bucket = resolve_bucket(host, &spot.server);
+    let (time, now) = (host.now_ms(), tx.clock());
+    {
+        let lc = host.line_comments_mut();
+        if draft {
+            lc.by_server.entry(bucket.clone()).or_default().entry(sid.to_owned()).or_default().push(LineComment {
+                id: id.clone(), file: file.clone(), selection, comment: comment.clone(), time,
+            });
+            lc.saved.touch(&bucket, sid);
+        }
+        step_focus(lc, &bucket, sid, focus::Event::Set(Some(focus::Target { file: file.clone(), id: id.clone() }), now), tx);
+    }
+    let (_, side, end_side) = ordered_selection(selection);
+    // The single file range in packages/desktop/features/annotations/src/line_comments/cards.rs
+    // cannot represent a deletion and an addition. Keep both ends in the preview.
+    let lines = (!selection.crosses_sides()).then(|| selection.ordered());
+    let preview = preview.or_else(|| lines.is_none().then(|| selection.label()));
+    host.quotes_mut().push(FileComment {
+        path: file.clone(), lines, side, end_side, comment, preview, origin: Some(spot.surface.origin()), id: Some(id),
+    })
+}
+
+/// Draft-only comments can outlive the composer that originally held their card.
+pub fn reattach_draft(host: &mut dyn LineCommentsHost, sid: &str, id: &str, tx: &mut Tx) {
+    if host.quote_session() != Some(sid) {
+        return;
+    }
+    let server = host.active_server();
+    let bucket = resolve_bucket(host, &server);
+    let Some(c) = host.line_comments().session(&bucket, sid).and_then(|s| s.list.iter().find(|c| c.id == id)) else { return };
+    if !host.quotes().items.iter().any(|q| q.comment.file().and_then(|f| f.id.as_deref()) == Some(id)) {
+        let surface = if c.selection.side.is_some() { Surface::Review } else { Surface::Files };
+        let spot = Spot { server, session: sid.into(), surface, path: c.file.clone() };
+        let (selection, comment) = (c.selection, c.comment.clone());
+        let key = attach_comment(host, &spot, id.into(), selection, comment, false, tx);
+        host.stash_review_card(sid, key);
+    }
+    host.set_composer_focused(true);
+    tx.focus("prompt", tx.by_keys());
+    tx.instant();
+}
+
 fn trim_comment_buf(buf: &mut String) {
     if buf.capacity() > 4096 && buf.len() < 512 {
         buf.shrink_to(512);
@@ -108,31 +156,39 @@ fn update_card_comment(host: &mut dyn LineCommentsHost, id: &str, selection: Ran
 
 /// `comment.add` and `composer.attach`: the comment shows under its lines and waits in the
 /// composer as a card, and the view that wrote it reveals it (`focus.set`). When `send` is true
-/// (`Mod+Enter`, `UP-137`), sends it straight to the session and drops it once sent.
+/// (`Mod+Enter`, `UP-137`), sends it straight to the session.
 pub(super) fn add_line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, selection: Range, comment: String, send: bool, tx: &mut Tx) {
-    let preview = host.line_preview(spot, selection);
-    let time = host.now_ms();
-    let id = {
-        let lc = host.line_comments_mut();
-        lc.next += 1;
-        // Unique across launches, for the store that will keep comments across them.
-        format!("lc-{time}-{}", lc.next)
-    };
-    let key = store_and_attach_comment(
-        host, &spot.server, &spot.session, id.clone(), spot.path.clone(), selection, comment, preview, Some(spot.surface.origin()), tx,
-    );
-    let from = spot.field_key();
-    if send && let Some(key) = key && host.send_comment(key, Some(&from), tx).is_some() {
-        remove_line_comment(host, &spot.server, &spot.session, &id);
-        if host.line_comments_untracked().focus_wake.get().is_some() {
-            host.line_comments_untracked().sync_focus_wake(tx);
-        }
+    if !is_active_composer(host, &spot.server, &spot.session) { return; }
+    // The durable store is shared across windows and plugin callers.
+    let id = format!("lc-{}", opencode_kit::client::message_id());
+    let shared = host.save_line_comment(spot, &id, selection, &comment);
+    let key = attach_comment(host, spot, id.clone(), selection, comment, !shared, tx);
+    if send {
+        send_card(host, spot, &id, key, tx);
+    }
+    if shared {
+        host.stash_review_card(&spot.session, key);
+    }
+}
+
+fn send_card(host: &mut dyn LineCommentsHost, spot: &Spot, id: &str, key: u64, tx: &mut Tx) {
+    if host.send_comment(key, Some(&spot.field_key()), tx).is_some()
+        && !host.awaits_comment_receipt(&spot.session)
+    {
+        remove_line_comment(host, &spot.server, &spot.session, id);
     }
 }
 
 /// `comment.update` and `composer.update`; when `send` is true (`Mod+Enter`), sends the updated
-/// comment straight to the session and drops it once sent.
+/// comment straight to the session.
 pub(super) fn update_line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, id: &str, selection: Range, comment: String, send: bool, tx: &mut Tx) {
+    if host.line_comments().reviews.get(id).is_some() {
+        if let Some(key) = host.edit_line_comment(&spot.session, id, &comment, send) && send {
+            send_card(host, spot, id, key, tx);
+            host.stash_review_card(&spot.session, key);
+        }
+        return;
+    }
     let preview = host.line_preview(spot, selection);
     if let Some(bucket) = session_bucket(host, &spot.server, &spot.session) {
         let lc = host.line_comments_mut();
@@ -357,7 +413,7 @@ pub fn open_line_comment_card(host: &mut dyn LineCommentsHost, key: u64, tx: &mu
     step_focus(host.line_comments_mut(), &bucket, &sid, focus::Event::Opened(focus::Target { file: f.path, id }, now), tx);
 }
 
-/// The composer card's remove (`onContextRemove`): the comment goes too.
+/// Detach the composer card and discard only a draft-only comment.
 pub fn remove_line_comment_card(host: &mut dyn LineCommentsHost, key: u64) {
     let server = host.active_server();
     let Some(id) = host

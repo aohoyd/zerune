@@ -51,6 +51,8 @@
   "comments.warning": "Warning",
   "comments.critical": "Critical",
   "comments.old": "Old side",
+  "comments.previous": "Previous comment",
+  "comments.next": "Next comment",
   "comments.show": "Show comments",
   "comments.noFileComments": "No files with open comments",
   "comments.new": "New side",

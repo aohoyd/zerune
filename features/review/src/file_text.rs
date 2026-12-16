@@ -116,6 +116,7 @@ pub(crate) fn poll(host: &mut dyn ReviewHost, tx: &mut rune::Tx) -> bool {
                     }
                     None => sr.display_mut().text_failed(&path),
                 }
+                sr.finish_reveal(&path);
                 sr.stamp += 1;
                 true
             });

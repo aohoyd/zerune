@@ -7,7 +7,7 @@ use std::rc::Rc;
 use crate::App;
 use crate::code_view::notes::{Handoff, LineNotes, LineRange};
 use crate::view::UI_SMALL;
-use opencode_ui::palette::{Pal, over};
+use opencode_ui::palette::Pal;
 use rune::{El, Tx, col, text};
 use rune_kit::diff::Side;
 use rune_psychoscript::{Data, NodeArgs, Press};
@@ -23,6 +23,8 @@ struct Annotation {
     heading: String,
     body: String,
     severity: Option<String>,
+    #[serde(default)]
+    focused: bool,
 }
 
 pub(in crate::plugin_host::native) enum Origin {
@@ -33,6 +35,7 @@ pub(in crate::plugin_host::native) enum Origin {
 struct Notes {
     document: Origin,
     annotations: Vec<Annotation>,
+    focused_draft: Option<String>,
     stamp: u64,
     press: Press,
     hunk_label: Option<String>,
@@ -54,9 +57,12 @@ pub(in crate::plugin_host::native) fn from_props(
         .unwrap_or_default();
     let mut hash = DefaultHasher::new();
     annotations.hash(&mut hash);
+    let focused_draft = a.string("focusedDraft").map(str::to_owned);
+    focused_draft.hash(&mut hash);
     Ok(Some(Rc::new(Notes {
         document,
         annotations,
+        focused_draft,
         stamp: hash.finish(),
         hunk_label: a.string("attachHunkLabel").map(str::to_owned),
         press,
@@ -64,6 +70,14 @@ pub(in crate::plugin_host::native) fn from_props(
 }
 
 impl Annotation {
+    fn mark_focus(&self, card: El, p: &Pal) -> El {
+        if self.focused {
+            card.radius(8.0).box_shadow(Pal::ring_out(p.ring))
+        } else {
+            card
+        }
+    }
+
     fn matches(&self, path: &str, side: Side) -> bool {
         self.path == path
             && matches!(
@@ -82,6 +96,24 @@ pub(in crate::plugin_host::native) fn session(a: &NodeArgs, sid: &str) -> Result
 }
 
 impl Notes {
+    fn draft_rows(&self, app: &App, p: &Pal, path: &str, side: Side, line: u32) -> Vec<El> {
+        let Origin::Session(sid, drafts) = &self.document else { return Vec::new() };
+        let mut rows = drafts.annotations(app, p, path, side, line);
+        // The native renderer emits saved drafts in session order before the editor.
+        if !rows.is_empty()
+            && let Some(id) = &self.focused_draft
+            && let Some(session) = app.kernel.slots.get(&crate::line_comments::LINE_COMMENTS).session(sid)
+            && let Some(i) = session.on_file(path)
+                .filter(|c| c.selection.anchor_side() == side && c.selection.anchor_line() == line)
+                .position(|c| c.id == *id)
+            && i < rows.len()
+        {
+            let card = rows.remove(i);
+            rows.insert(0, card.radius(8.0).box_shadow(Pal::ring_out(p.ring)));
+        }
+        rows
+    }
+
     fn hunk_header(&self, path: &str, index: usize) -> Option<El> {
         let Origin::Session(sid, _) = &self.document else {
             return None;
@@ -137,14 +169,14 @@ impl LineNotes<App> for Notes {
     fn decorate_diff(&self, app: &App, pal: &Pal, doc: &crate::code_view::DiffDocState, meta: rune_kit::diff::DiffRowMeta, el: El) -> El {
         use rune_kit::diff::DiffRowKind;
         let Origin::Session(sid, _) = &self.document else { return el };
-        if meta.kind == DiffRowKind::FileHeader && !doc.collapsed(meta.file) {
+        let el = if meta.kind == DiffRowKind::FileHeader && !doc.collapsed(meta.file) {
             let path = doc.files()[meta.file].path();
             let rows = self.annotations(app, pal, path, Side::New, 0);
-            if !rows.is_empty() { return col().w_full().child(el).children(rows); }
-        }
+            if rows.is_empty() { el } else { col().w_full().child(el).children(rows) }
+        } else { el };
         let Some(sr) = app.kernel.slots.get(&crate::review::REVIEW).sessions.get(sid) else { return el };
         let el = if sr.git.continuous() {
-            super::super::diff::gaps::decorate(sid, pal, doc, meta, el)
+            super::super::diff::gaps::decorate(sid, pal, sr, meta, el)
         } else { el };
         if meta.kind == DiffRowKind::Line && self.hunk_label.is_some() {
             let path = doc.files()[meta.file].path();
@@ -176,12 +208,9 @@ impl LineNotes<App> for Notes {
                 .any(|a| a.matches(path, side) && (a.start_line..=a.end_line).contains(&line))
     }
     fn annotations(&self, app: &App, p: &Pal, path: &str, side: Side, line: u32) -> Vec<El> {
-        let mut rows = match &self.document {
-            Origin::Session(_, drafts) => drafts.annotations(app, p, path, side, line),
-            Origin::Custom(_) => Vec::new(),
-        };
+        let mut rows = self.draft_rows(app, p, path, side, line);
         let fallback = match &self.document {
-            Origin::Session(sid, drafts) if line == 0 => {
+            Origin::Session(sid, _) if line == 0 => {
                 let doc = app
                     .kernel
                     .slots
@@ -210,7 +239,7 @@ impl LineNotes<App> for Notes {
                                 .font(UI_SMALL)
                                 .color(p.muted),
                             );
-                            rows.extend(drafts.annotations(app, p, path, at.0, at.1));
+                            rows.extend(self.draft_rows(app, p, path, at.0, at.1));
                         }
                     }
                 }
@@ -236,28 +265,21 @@ impl LineNotes<App> for Notes {
                         .then_some((a, true))
                 })
                 .map(|(a, missing)| {
-                    let ink = match a.severity.as_deref() {
-                        Some("critical") => p.danger,
-                        Some("warning") => p.warning,
-                        Some("info") => p.info,
-                        _ => p.muted,
-                    };
-                    let card = col()
-                        .key(format!("review-note-{}", a.id))
-                        .w_full()
-                        .gap(4.0)
-                        .px(8.0)
-                        .py(8.0)
-                        .radius(6.0)
-                        .fill(over(p.layer1, ink, 0.08))
-                        .hover(p.hover)
-                        .child(
-                            text(a.heading.clone())
-                                .font(UI_SMALL)
-                                .color(ink)
-                                .wrap_anywhere(),
-                        );
-                    let card = if missing {
+                    if let Origin::Session(sid, _) = &self.document
+                        && let Some(row) = crate::line_comments::projection::review_card(
+                            app, p, sid, path, &a.id,
+                            (!missing && a.start_line > 0).then_some(LineRange {
+                                start: a.start_line, end: a.end_line, side: Some(side), end_side: None,
+                            }),
+                            &|link| self.press.attach(link, vec![
+                                ("value", Data::String(a.id.clone())),
+                                ("path", Data::String(a.path.clone())),
+                            ]),
+                        )
+                    {
+                        return a.mark_focus(row, p);
+                    }
+                    let context = missing.then(|| {
                         let saved = match &self.document {
                             Origin::Session(sid, _) if app.active_session_id() == Some(sid) => {
                                 crate::plugin_host::services::comments::reviews::local::owner(app, sid)
@@ -266,7 +288,7 @@ impl LineNotes<App> for Notes {
                             }
                             _ => None,
                         };
-                        let mut card = card.child(
+                        let mut context = col().w_full().gap(4.0).child(
                             text(opencode_i18n::t!(
                                 "rune.review.contextFallback",
                                 line = a.end_line
@@ -279,25 +301,26 @@ impl LineNotes<App> for Notes {
                         }) = saved.map(|c| &c.placement)
                             && !excerpt.is_empty()
                         {
-                            card = card.child(
+                            context = context.child(
                                 text(excerpt.clone())
                                     .font(UI_SMALL)
                                     .color(p.muted)
                                     .wrap_anywhere(),
                             );
                         }
-                        card
-                    } else {
-                        card
+                        context
+                    });
+                    let action = match &self.document {
+                        Origin::Session(sid, _) if app.active_session_id() == Some(sid) => {
+                            Some(crate::line_comments::projection::attach_button(p, &a.id))
+                        }
+                        _ => None,
                     };
-                    let card = card.child(
-                        text(a.body.clone())
-                            .font(UI_SMALL)
-                            .color(p.text)
-                            .wrap_anywhere(),
+                    let card = crate::line_comments::projection::finding_card(
+                        p, &a.id, a.heading.clone(), a.severity.as_deref(), context, a.body.clone(), action,
                     );
                     self.press
-                        .attach(card, vec![("value", Data::String(a.id.clone()))])
+                        .attach(a.mark_focus(card, p), vec![("value", Data::String(a.id.clone()))])
                 }),
         );
         rows

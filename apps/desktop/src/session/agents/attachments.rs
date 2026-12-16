@@ -142,7 +142,7 @@ pub(super) struct Payload {
     server: Option<Server>,
     mentions: Vec<PathAttachment>,
     chat_context: Option<String>,
-    comment_sources: Vec<Option<String>>,
+    comment_sources: Vec<Option<(String, Option<String>)>>,
     review: Option<String>,
 }
 
@@ -179,7 +179,11 @@ impl Payload {
         let comment_sources = draft
             .comments
             .iter()
-            .map(|comment| selected_source(s, comment.file()?))
+            .map(|comment| {
+                let f = comment.file()?;
+                let path = crate::line_comments::local::delivery_path(s, &directory, f);
+                Some((path, selected_source(s, f)))
+            })
             .collect();
         let review = crate::plugin_host::services::comments::reviews::prompt(s, &draft.entry.text);
         Some(Self {
@@ -232,11 +236,11 @@ impl Payload {
         );
         for (i, f) in self.draft.files.into_iter().enumerate() {
             let bytes = match f.media.as_deref() {
-                Some(hash) => self
+                Some(hash) => opencode_kit::async_task::block_on_fast(self
                     .server
                     .as_ref()
                     .ok_or("Attachment server unavailable")?
-                    .media(hash)
+                    .media(hash))
                     .map_err(|e| format!("Cannot load {}: {e}", f.name))?
                     .into(),
                 None => f.bytes,
@@ -279,8 +283,7 @@ impl Payload {
         }
         for (c, source) in self.draft.comments.iter().zip(self.comment_sources) {
             context.push(c.prompt_text());
-            if let Some(f) = c.file() {
-                let path = opencode_kit::path::absolute(&self.directory, &f.path);
+            if let (Some(f), Some((path, source))) = (c.file(), source) {
                 let excerpt = source
                     .or_else(|| {
                         let (a, b) = f.lines?;
@@ -311,6 +314,9 @@ impl Payload {
 
 /// Review comments can be on deleted lines: read the actual diff side shown to the user.
 fn selected_source(s: &App, comment: &FileComment) -> Option<String> {
+    if let Some(text) = crate::line_comments::local::source(s, comment) {
+        return Some(text.to_owned());
+    }
     let sid = s.active_session_id()?;
     let (a, b) = comment.lines?;
     let range = a.min(b).max(1)..=a.max(b);
@@ -337,8 +343,8 @@ fn selected_source(s: &App, comment: &FileComment) -> Option<String> {
                 .kernel
                 .slots
                 .get(&crate::line_comments::LINE_COMMENTS)
-                .session(sid)?
-                .list
+                .session(&s.comment_server_for_session(sid), sid)?
+                .list()
                 .iter()
                 .find(|c| Some(c.id.as_str()) == comment.id.as_deref())?
                 .selection

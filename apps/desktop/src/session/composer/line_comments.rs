@@ -20,6 +20,8 @@ pub mod host {
     #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
     pub use super::split::vtable::Notes;
 }
+pub(crate) mod local;
+pub(crate) mod projection;
 mod review_send;
 mod review_sync;
 pub(crate) use review_send::accept_review_comments;
@@ -196,6 +198,34 @@ pub(super) fn selection_resync_stamp_impl(s: &App) -> u64 {
 }
 
 impl LineCommentsHost for App {
+    fn review_range(&self, spot: &Spot, id: &str) -> Option<Range> {
+        projection::range(self, spot, id)
+    }
+
+    fn review_card_path(&self, sid: &str, id: &str, origin: Option<CommentOrigin>) -> Option<String> {
+        projection::card_path(self, sid, id, origin)
+    }
+
+    fn save_line_comment(&mut self, spot: &Spot, id: &str, range: Range, body: &str) -> bool {
+        local::save(self, spot, id, range, body)
+    }
+
+    fn edit_line_comment(&mut self, sid: &str, id: &str, body: &str, send: bool) -> Option<u64> {
+        local::edit(self, sid, id, body, send)
+    }
+
+    fn reconcile_comment_cards(&mut self) {
+        local::reconcile(self);
+    }
+
+    fn stash_review_card(&mut self, sid: &str, key: u64) {
+        local::stash(self, sid, key);
+    }
+
+    fn detach_review_card(&mut self, owner: &review::LocalOwner, id: &str) {
+        local::detach(self, owner, id);
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     fn awaits_comment_receipt(&self, session: &str) -> bool {
         crate::session::agents::owns(self, session)
@@ -322,7 +352,7 @@ impl LineCommentsHost for App {
         }
         match origin {
             Some(CommentOrigin::Review) => {
-                self.open_review_for_session(sid, None, None, Some(path), None, tx);
+                projection::open_review(self, sid, path, tx);
             }
             _ => {
                 self.open_workspace_file_source(sid, path, false, None, false, tx);
@@ -501,6 +531,7 @@ impl Feature<App> for AnnotationsFeature {
             .register_slot(&crate::quote::QUOTE)
             .register_slot(&LINE_COMMENTS)
             .register_slot(&split::ANNOTATIONS_SPLIT);
+        projection::register(builder);
         builder.register_overlay(
             opencode_kernel::OverlayRegistration::<App>::new("overlay.quote_editor")
                 .with_is_open(split::is_quote_editor_open)
