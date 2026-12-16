@@ -23,18 +23,9 @@
 
 [Run Zerune from source](#run-from-source) to try the local Codex and Claude harnesses and the pull request board.
 
-### Upstream OpenCode (Rune) downloads
+Zerune is an independent fork of [OpenCode Desktop](https://github.com/anomalyco/opencode/tree/dev/packages/desktop). The desktop workspace lives at the root of this repository. Zerune builds locally. GitHub Actions and automated releases are disabled.
 
-These packages come from Anomaly’s upstream `dev` channel.
-
-| Platform | Download (`dev`) |
-| --- | --- |
-| **macOS** | [Apple Silicon (`.dmg`)](https://opencode.ai/update/api/dev/desktop/opencode/opencode-desktop-mac-arm64.dmg) · [Intel (`.dmg`)](https://opencode.ai/update/api/dev/desktop/opencode/opencode-desktop-mac-x64.dmg) |
-| **Windows** | [x64 setup](https://opencode.ai/update/api/dev/desktop/opencode/opencode-desktop-win-x64.exe) · [arm64 setup](https://opencode.ai/update/api/dev/desktop/opencode/opencode-desktop-win-arm64.exe) |
-| **Linux x64** | [AppImage](https://opencode.ai/update/api/dev/desktop/opencode/opencode-desktop-linux-x86_64.AppImage) · [DEB](https://opencode.ai/update/api/dev/desktop/opencode/opencode-desktop-linux-amd64.deb) · [RPM](https://opencode.ai/update/api/dev/desktop/opencode/opencode-desktop-linux-x86_64.rpm) |
-| **Linux arm64** | [AppImage](https://opencode.ai/update/api/dev/desktop/opencode/opencode-desktop-linux-arm64.AppImage) · [DEB](https://opencode.ai/update/api/dev/desktop/opencode/opencode-desktop-linux-arm64.deb) · [RPM](https://opencode.ai/update/api/dev/desktop/opencode/opencode-desktop-linux-aarch64.rpm) |
-
-<sub>Set <code>chmod +x</code> on Linux AppImage files. macOS, Windows, and Linux AppImage <code>dev</code> builds (blue **OpenCode Dev** app) auto-update in the background. Want to test a pull request alongside <code>dev</code>? See <a href="docs/trying-opencode-rune.md">docs/trying-opencode-rune.md</a>. Release channels and signing: <a href="docs/releasing.md">docs/releasing.md</a>.</sub>
+The [upstream sync guide](.claude/skills/upstream-sync/SKILL.md) explains how to pull desktop changes while keeping the fork commits separate.
 
 ## What's inside
 
@@ -51,7 +42,7 @@ These packages come from Anomaly’s upstream `dev` channel.
 - **Zero Chromium at startup.** The built-in browser pane (`⌃⌘B` / `Ctrl+Alt+B`) fetches an isolated CEF sidecar (`apps/browser-engine`) lazily on demand. If you never open it, you never pay for it.
 - **Real native engines.** **Ghostty-VT** (`libghostty-vt`) terminal tabs, virtualized syntax-highlighted code and split diffs (`opencode-code-view`), native GPU ```` ```ui ```` generative UI and vector diagrams (`rune-parts`), lazy-downloaded Word/Excel/PowerPoint previews (`apps/office-engine` + `office-protocol`), local **Hex** voice dictation (`hex-client`), crash-safe SQLite with an mmap draft journal (`opencode-storage`), and 64 locales with RTL.
 - **0 ms UI iteration.** Built-in Psychoscript JS plugins (`plugins/*`) reload live in place with `--plugin-hot` without touching `rustc`.
-- **Headless eyes, zero tests.** By policy, this workspace (`packages/desktop`) has no automated tests or mocks (*"Application code is truth"*, see [AGENTS.md](AGENTS.md)). The binary renders any scene or 111-story playground view offscreen to PNG (`--snap`), dumps its live element tree (`--tree`), and replays scripted input (`--script`).
+- **Headless eyes, zero tests.** By policy, this workspace has no automated tests or mocks (*"Application code is truth"*, see [AGENTS.md](AGENTS.md)). The binary renders any scene or 111-story playground view offscreen to PNG (`--snap`), dumps its live element tree (`--tree`), and replays scripted input (`--script`).
 - **Weird things built right in.** Pull on the final `e` of the wordmark on a new-session tab — something lives inside it, and pulling it out pops the letters into an 800-pin 3D GPU board and Brick Breaker with synthesized sound (`features/egg`). Press `⌘⇧⌥R` (`Dev › Rewind`) to enable Rewind recording (off by default), then press it again to freeze the last minute of layout frames and scrub a glitch frame by frame.
 
 The desktop app also supports [local Codex and Claude Code sessions](apps/agent-engine/README.md).
@@ -100,7 +91,7 @@ With vertical tabs enabled and **New navigation** turned off, choose **Settings 
 
 ## Run from source
 
-Run all `cargo` and `scripts/*` commands below with `packages/desktop` as the working directory (`cd packages/desktop`), or run `bun run dev:desktop` from the monorepo root:
+Run the following commands from the repository root.
 
 ```sh
 cargo build --locked --manifest-path apps/agent-engine/Cargo.toml --target-dir apps/agent-engine/target
@@ -150,11 +141,11 @@ Organized by **progressive disclosure** across four tiers: start at Tier 1 and s
 
 <br>
 
-Add git dependencies from `anomalyco/opencode` pinned to a commit rev matching your `anomalyco/rune` pin (Cargo resolves workspace crates in `packages/desktop/crates/*` by package name):
+Pin both Git dependencies to the same Zerune commit and use its Rune revision.
 
 ```toml
-opencode-kit = { git = "https://github.com/anomalyco/opencode", rev = "<rev>" }
-session-view = { git = "https://github.com/anomalyco/opencode", rev = "<rev>" }
+opencode-kit = { git = "https://github.com/aohoyd/zerune", rev = "<rev>" }
+session-view = { git = "https://github.com/aohoyd/zerune", rev = "<rev>" }
 ```
 
 Hold a `session_view::ViewState` on your app state (calling `view.setup(waker, headless)` during setup), implement `session_view::TimelineHost` (using `session_view::delegate_view_state!` for the state accessors), drive `session_view::poll(s, now, tx)` each frame, and render `session_view::read_only(s, p, id, transcript)` or `session_view::timeline_area(s, p, id, transcript, pills, header)` alongside `session_view::overlays(s, p, cx)`. See [`crates/session-view/examples/read_only.rs`](crates/session-view/examples/read_only.rs) for a complete minimal host.
@@ -163,7 +154,7 @@ Hold a `session_view::ViewState` on your app state (calling `view.setup(waker, h
 
 ## Checks
 
-This workspace (`packages/desktop`) has no automated tests (see [AGENTS.md](AGENTS.md)). Verify changes by running the app and the cheap pre-push guardrails (architecture layers, file size, folder shape, dialog sizes, and generated tables; rules in [ARCHITECTURE.md](ARCHITECTURE.md)):
+This workspace has no automated tests (see [AGENTS.md](AGENTS.md)). Verify changes by running the app and the cheap pre-push guardrails (architecture layers, file size, folder shape, dialog sizes, and generated tables; rules in [ARCHITECTURE.md](ARCHITECTURE.md)):
 
 ```sh
 scripts/guardrails.sh          # macOS / Linux / Git Bash

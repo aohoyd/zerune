@@ -1,6 +1,6 @@
 ---
 name: upstream-sync
-description: Compare the OpenCode Rune fork with anomalyco/opencode-rune or sync it by rebasing the fork commits onto upstream while preserving fork behavior and linear history.
+description: Compare Zerune with packages/desktop in anomalyco/opencode or sync it by rebasing the fork commits onto upstream while preserving fork behavior and linear history.
 ---
 
 # Upstream sync
@@ -9,7 +9,15 @@ Read the root `AGENTS.md` for the fork inventory, crate boundaries, official beh
 
 ## Pin the inputs
 
-Record the current branch, tip, dirty and untracked paths, and `git worktree list`. Check `git remote -v` before selecting upstream. When fetching official dev directly, use `git fetch --no-tags https://github.com/anomalyco/opencode-rune.git dev` and immediately resolve `FETCH_HEAD` to a full SHA. Use the requested target for a port to another revision. Record the merge base with the fork tip and inspect the graph if it differs from the last recorded upstream base.
+Record the branch, tip, local changes, untracked paths, remotes and worktrees. Zerune's `origin` is `aohoyd/zerune`. The archived standalone Rune repository is historical only.
+
+Run `bash .claude/skills/upstream-sync/scripts/desktop.sh` from the root, optionally passing a full OpenCode commit SHA in place of the default `dev`. Record both IDs it prints. Use **Desktop** as `target` for all merge, diff and rebase commands. **OpenCode** identifies the original monorepo revision for source review. The script writes `refs/zerune/desktop/<OpenCode SHA>` locally and leaves the checkout unchanged.
+
+The script keeps a separate blobless Git cache under the common Git directory. It joins the original Rune history at `2f3114d4` to the OpenCode import `e541d7aa`, then follows first-parent changes to `packages/desktop`. Each projected commit has the exact subtree at its root and an `OpenCode-Commit` trailer. Keep this mapping stable across runs. Only desktop objects enter the fork. Never merge the monorepo directly.
+
+Resolve `old_base` with `git merge-base "$fork_tip" "$target"`. Compare it with the most recent projected commit on the fork's first-parent history. If the source rewound or the histories diverged, inspect the graph before replaying. If the desktop trees match, check ancestry before deciding that a sync is unnecessary.
+
+Keep GitHub workflows and automated releases disabled. Preserve local packaging. Check for new dependencies on paths outside the desktop subtree, particularly in build scripts and manifests.
 
 ## Review both sides
 

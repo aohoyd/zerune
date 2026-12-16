@@ -1,6 +1,6 @@
-# OpenCode (Rune) (`packages/desktop`)
+# Zerune (`aohoyd/zerune`)
 
-`anomalyco/opencode-rune` contains the OpenCode (Rune) apps (`apps/desktop`, `apps/web`, `apps/installer`) and shared Rust crates (`crates/*`). Any Rune app can embed these crates as Git dependencies.
+Zerune tracks `packages/desktop` from `anomalyco/opencode` at the repository root. It contains the apps (`apps/desktop`, `apps/web`, `apps/installer`) and shared Rust crates (`crates/*`). Any Rune app can embed these crates as Git dependencies.
 
 ## Code search with fff MCP
 
@@ -47,10 +47,11 @@ Register modal dialogs, Escape layers, commands and per-frame polls in `Feature:
 
 - `apps/web` (`opencode-web`) is a thin `wasm32`/WebGPU browser entry point. Depend directly on `opencode-desktop` and never duplicate `features/*` dependencies.
 - `apps/installer` (`opencode-rune-setup`) bootstraps per-user installs on Windows.
-- `apps/desktop-thin` and `apps/desktop-library` supply the packaged Windows build. `apps/installer/scripts/package.ps1` packages a thin `opencode-desktop.exe` that loads `opencode-desktop.dll` from the same directory. With `cargo run` or on other platforms, `apps/desktop` builds a single executable.
+- `apps/desktop-thin` and `apps/desktop-library` supply the packaged Windows build. `apps/installer/scripts/package.ps1` packages a thin `zerune.exe` that loads `opencode-desktop.dll` from the same directory. With `cargo run` or on other platforms, `apps/desktop` builds a single executable.
 
-The root `Cargo.toml` excludes both standalone sidecars from the Cargo workspace.
+The root `Cargo.toml` excludes the standalone sidecars from the Cargo workspace.
 
+- `apps/agent-engine` (`zerune-engine`) hosts local agents in its own Cargo workspace.
 - `apps/browser-engine` (`opencode-browser-engine`) bundles CEF in a separate process.
 - `apps/office-engine` (`opencode-office-engine`) is a BetterOffice + Vello binary that the app downloads on demand. It uses `crates/office-preview` and `crates/office-protocol`.
 
@@ -381,13 +382,14 @@ In platform and FFI code, follow these rules.
 
 ## Maintaining the fork
 
-For comparisons, syncs and ports from `anomalyco/opencode-rune`, use the [upstream-sync skill](.claude/skills/upstream-sync/SKILL.md).
+For comparisons, syncs and ports from `anomalyco/opencode` (`packages/desktop`), use the [upstream-sync skill](.claude/skills/upstream-sync/SKILL.md).
 Codex loads the same directory through `.agents/skills/upstream-sync`.
 For app behaviour, see "Official app". For Rune itself, see "Rune dependency".
 
 ### Commit history
 
-Keep `dev` as a linear series of fork commits on top of upstream `dev`.
+Keep `dev` as a linear series of fork commits on top of the desktop history extracted from upstream `dev`.
+Keep CI workflows out of Zerune. Keep local packaging and agent sidecar staging intact.
 Rebase onto the pinned upstream commit. Preserve the order and purpose of the fork commits.
 Fold each conflict resolution into the commit that owns the behaviour.
 The fork-only range must contain no merge commits.
