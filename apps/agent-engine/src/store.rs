@@ -2,6 +2,7 @@ pub(crate) mod excerpt;
 pub(crate) mod worktrees;
 mod findings;
 mod fork;
+mod codex;
 mod rewind;
 pub(crate) mod queue;
 mod lookup;
@@ -58,6 +59,9 @@ impl Store {
             CREATE TABLE IF NOT EXISTS events (
                 seq INTEGER PRIMARY KEY, session TEXT NOT NULL REFERENCES sessions(id),
                 message TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL DEFAULT (unixepoch('subsec')*1000));
+            CREATE TABLE IF NOT EXISTS codex_turns (
+                seq INTEGER PRIMARY KEY REFERENCES events(seq) ON DELETE CASCADE,
+                thread TEXT NOT NULL, turn TEXT NOT NULL, kind TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS staged_rewinds ON events(session,seq) WHERE json_extract(body,'$.type')='rewind';
             CREATE INDEX IF NOT EXISTS events_by_session ON events(session,seq);
             CREATE INDEX IF NOT EXISTS deleted_events ON events(session) WHERE body='{\"type\":\"deleted\"}';
@@ -392,19 +396,6 @@ impl Store {
             Ok(json!({"at":at,"seq":seq,"message":message,"event":serde_json::from_str::<Value>(&body)?}))
         })
         .collect()
-    }
-
-    /// Consumes the one-time receipt on its originating user message, even if a later
-    /// start or steer is already journaled. Historical journal bodies stay immutable.
-    pub fn take_image_inputs(database: &Path, session: &str, token: &str) -> Result<Option<Vec<String>>> {
-        let db = Connection::open_with_flags(database, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-        db.busy_timeout(Duration::from_secs(5))?;
-        let paths: Option<String> = db.query_row(
-            "UPDATE events SET image_receipt=NULL WHERE session=? AND image_receipt=?
-             RETURNING json_extract(body,'$.imageInputs')",
-            params![session, token], |row| row.get(0),
-        ).optional()?;
-        Ok(paths.map(|paths| serde_json::from_str(&paths)).transpose()?)
     }
 
     // The manager serializes commands. Read the newest matching lifecycle event

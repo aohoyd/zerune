@@ -2,8 +2,13 @@
 
 mod bridge;
 mod checkout_watch;
+#[path = "codex/history.rs"]
+mod codex_history;
+#[path = "codex/images.rs"]
 mod codex_images;
+#[path = "codex/model.rs"]
 mod codex_model;
+#[path = "codex/questions.rs"]
 mod codex_questions;
 mod diagnostics;
 mod driver;

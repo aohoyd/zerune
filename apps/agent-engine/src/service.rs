@@ -399,6 +399,9 @@ impl Manager {
                 );
                 ensure!(boundary == self.store.boundary(&session)?, "The rewind position changed. Open the chat and send again.");
                 let (id, cwd, mut resume) = self.store.session(&session)?;
+                let history = if id == "codex" {
+                    self.store.codex_open(&session, resume.as_deref(), boundary.as_deref())?
+                } else { None };
                 if boundary.is_some() { resume = None; }
                 let harness = driver::driver(&id)?;
                 ensure!(
@@ -423,7 +426,7 @@ impl Manager {
                     extras.check_command(&id, &prompt)?;
                     [prompt, extras.context].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n")
                 };
-                let prompt = if resume.is_none() { self.store.fork_prompt(&session, boundary.as_deref(), prompt)? } else { prompt };
+                let prompt = if resume.is_none() && id != "codex" { self.store.fork_prompt(&session, boundary.as_deref(), prompt)? } else { prompt };
                 let mut request = driver::request(prompt, cwd, model, resume)?;
                 request.harness = Some(harness.id());
                 request.attachments = extras.images;
@@ -515,6 +518,11 @@ impl Manager {
                     state: Turn::Running,
                 };
                 let title = crate::titles::AfterOutput::for_turn(&self.store, &self.path, &session, &message);
+                // One-time initialization belongs only to the launched transport.
+                // Keep it out of the live configuration used for steer/reuse.
+                if id == "codex" {
+                    request.env.insert(crate::codex_history::ENV.into(), serde_json::to_string(&history)?);
+                }
                 let run = Run { control, steering, session: session.clone(), message, harness, request, title };
                 if let Some(prev) = self.live.get_mut(&session) {
                     self.store.close_children(Some(&session))?;

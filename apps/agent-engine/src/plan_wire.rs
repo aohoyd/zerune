@@ -251,6 +251,7 @@ pub async fn run() -> Result<()> {
         .env_remove(GATE)
         .env_remove(crate::codex_questions::ENV)
         .env_remove(crate::codex_model::ENV)
+        .env_remove(crate::codex_history::ENV)
         .env_remove(crate::codex_images::DATABASE)
         .env_remove(crate::codex_images::SESSION)
         .stdin(Stdio::piped())
@@ -276,13 +277,13 @@ pub async fn run() -> Result<()> {
         tokio::select! {
             line = from_host.recv(), if to_provider.is_some() => {
                 let Some(line) = line.transpose()? else { to_provider.take(); continue };
-                let line = if (!gates.0.is_empty() || line.contains("turn/start") || images.is_some() && line.contains("turn/steer"))
+                let line = if (!gates.0.is_empty() || line.contains("turn/start") || images.is_some() && (line.contains("turn/steer") || line.contains("thread/start")))
                     && let Ok(mut frame) = serde_json::from_str::<Value>(&line)
                 {
                     if frame["method"] == "turn/start" {
                         questions.step(&frame);
                     }
-                    if crate::codex_images::expand(&mut frame, images.as_mut())? || gates.review_response(&mut frame, &mode) {
+                    if images.as_mut().map(|s| s.expand(&mut frame)).transpose()?.unwrap_or(false) || gates.review_response(&mut frame, &mode) {
                         frame.to_string()
                     } else { line }
                 } else { line };
@@ -293,12 +294,20 @@ pub async fn run() -> Result<()> {
             }
             line = from_provider.next_line() => {
                 let Some(line) = line? else { break };
-                model.observe(&line);
-                if let Some(source) = images.as_mut().filter(|s| s.awaiting_steer())
-                    && let Ok(frame) = serde_json::from_str(&line)
+                let line = if let Some(source) = images.as_mut().filter(|s| s.waiting())
+                    && let Ok(mut frame) = serde_json::from_str::<Value>(&line)
+                    && frame.get("method").is_none()
                 {
-                    source.replied(&frame);
-                }
+                    if let Some(request) = source.replied(&mut frame)? {
+                        let writer = to_provider.as_mut().context("Codex input closed")?;
+                        writer.write_all(request.to_string().as_bytes()).await?;
+                        writer.write_all(b"\n").await?;
+                        writer.flush().await?;
+                        continue;
+                    }
+                    frame.to_string()
+                } else { line };
+                model.observe(&line);
                 let line = if line.contains("item/completed") || line.contains("ExitPlanMode") || line.contains("requestUserInput") {
                     rewrite(line, |frame| {
                         if let Some(delta) = questions.step(frame) {
