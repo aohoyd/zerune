@@ -330,10 +330,16 @@ fn wrap_notes_row(pal: &Pal, doc: &DiffDocState, file: usize, gutters: &NoteGutt
 }
 
 fn decorate_notes_row<S: 'static>(s: &S, pal: &Pal, doc: &DiffDocState, notes: &dyn LineNotes<S>, meta: DiffRowMeta, gutters: &NoteGutters, row_el: El) -> El {
-    if meta.kind != DiffRowKind::Line { return row_el; }
     let Some(file) = state_ops::files(&doc.state).get(meta.file) else { return row_el };
     let path = file.path();
-    if notes.pose_quiet(s, path) { return row_el; }
+    if meta.kind == DiffRowKind::FileHeader && !doc.collapsed(meta.file) {
+        let items = notes.file_annotations(s, pal, path);
+        if !items.is_empty() {
+            let inset = if file.hunks.is_empty() { 0. } else { gutters.width(&doc.state, meta.file) };
+            return col().w_full().child(row_el).child(crate::notes::annotation_row(pal, inset, items));
+        }
+    }
+    if meta.kind != DiffRowKind::Line || notes.pose_quiet(s, path) { return row_el; }
     let old_line = meta.old_line.filter(|&n| notes.has_annotations(s, pal, path, Side::Old, n));
     let new_line = meta.new_line.filter(|&n| notes.has_annotations(s, pal, path, Side::New, n));
     if old_line.is_none() && new_line.is_none() { return row_el; }

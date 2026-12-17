@@ -26,8 +26,10 @@ function attach(ctx, env, panel, refresh) {
         const session = Sessions.Routed();
         const ui = require("@opencode/ui");
         if (session?.id !== sid) return ui.col({}, []);
+        const localCount = threads?.localCount || 0;
+        if (!localCount && threads?.byId.size) return ui.col({}, []);
         const expanded = disclosure.kind === "expanded";
-        const rows = [ui.divider({ color: "border-base" }), drawer.disclosure(threads?.byId.size || 0, expanded, () => {
+        const rows = [ui.divider({ color: "border-base" }), drawer.disclosure(localCount, expanded, () => {
             disclosure = drawer.stepDrawer(disclosure, {kind: "toggle"});
             refresh();
         })];
@@ -36,7 +38,6 @@ function attach(ctx, env, panel, refresh) {
                 const focus = () => env.threads.focusThread(sid, c.id, doc);
                 const p = c.placement;
                 const location = c.file ? c.file + ":" + c.startLine :
-                    c.forge ? threads.heading(c) + " · " + (drawer.location(p, key => I18n.T("comments." + key)) || I18n.T("comments.group")) :
                     p.path ? p.path + (p.kind === "line" ? ":" + p.startLine : "") : I18n.T("comments.group");
                 const label = I18n.T("rune.review.attachToChat");
                 return ui.row({w: "full", align: "center", gap: 4}, [
@@ -45,9 +46,9 @@ function attach(ctx, env, panel, refresh) {
                         variant: "ghost-muted", label, help: label, onPress: () => threads.attachToChat(c.id)}),
                 ]);
             }
-            const items = threads?.general.map(item) || [];
+            const items = [];
             for (const path of order) {
-                for (const c of threads?.groups.get(path) || []) items.push(item(c));
+                for (const c of threads?.groups.get(path) || []) if (!c.forge) items.push(item(c));
             }
             rows.push(ui.col({ maxH: 180, scrollY: true }, items.length ? items : [
                 ui.text(I18n.T("comments.empty"), { size: 12, color: "text-muted", px: 8 }),

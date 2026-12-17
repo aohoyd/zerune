@@ -7,6 +7,7 @@
 const ui = require("@opencode/ui");
 const kinds = require("./kinds");
 
+const cards = require("./discussion_cards");
 const continuous = require("./continuous");
 const panel = {};
 
@@ -151,7 +152,7 @@ panel.focus = function (env, sid, path) {
         if (panel.cachedTree(env,sid).order.includes(path)) env.threads.reset();
         else env.threads.focusPath(sid,path);
     }
-    env.source.Set(sid, { file: path });
+    if (!cards.virtual(path)) env.source.Set(sid, { file: path });
     panel.doc(env, sid).Focus(path);
 };
 
@@ -386,7 +387,7 @@ function noGit(env) {
 
 // Shared with the forge view, following packages/session-ui/src/v2/components/session-review-v2.tsx.
 // The sidebar: its header (source, totals, Open in without changes), the filter and the tree.
-function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, allowed, base) {
+function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, allowed, base, threads) {
     const totals = doc.Totals();
     const status = doc.Status();
     const query = env.filter.Text();
@@ -441,7 +442,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
     const listVer = query === "" ? treeVer : doc.Version();
     const list = view.Memo(
         "review-tree-slot",
-        `${sid}:${status}:${totals.files}:${JSON.stringify(allowed || null)}:${query}:${active || ""}:${listVer}:${String(compact)}:${look}`,
+        `${sid}:${status}:${totals.files}:${JSON.stringify([allowed, threads?.counts, threads?.general.length])}:${query}:${active || ""}:${listVer}:${String(compact)}:${look}`,
         () => {
             // `session-review-v2-sidebar-viewport` (`padding: 4px 8px 12px`) + `px-2 py-2 text-12-regular text-text-weak`
             // (`panel.tsx:448-462`; `.text-12-regular` resolves via `utilities.css:21-28` + `theme.css:8,16` to `--font-size-small: 13px`, `--line-height-large: 150%` = `19.5px`).
@@ -456,7 +457,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
             }
             // Keep the loaded file tree during background refreshes and transient disconnects/errors,
             // matching the main pane and official `review/machine.ts:150-153, 171-172, 220-225, 238-240`.
-            if (totals.files === 0 && !allowed) {
+            if (totals.files === 0 && !allowed && !threads?.general.length) {
                 if (status === "loading") {
                     return sidebarMessage("review-tree-loading", env.I18n.T("ui.sessionReview.image.loading"), false);
                 }
@@ -468,7 +469,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
                 }
                 return sidebarMessage("review-tree-empty", env.I18n.T("sidebar.noChanges"), true);
             }
-            if (allowed?.length === 0)
+            if (allowed?.length === 0 && !threads?.general.length)
                 return sidebarMessage("review-tree-empty", env.I18n.T("comments.noFileComments"), true);
             const treeProps = {
                 tree: doc.Tree(),
@@ -489,7 +490,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
             if (active != null) {
                 treeProps.selectedPath = active;
             }
-            return ui.col({ w: "full", grow: 1, minH: 0 }, [ui.fileTree(treeProps)]);
+            return cards.sidebar(env, treeProps, threads);
         }
     );
     const children = [header, filter, list];
@@ -621,7 +622,7 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, comp
                 })
             );
             // Match the trailing Open in action and toggle clearance in packages/desktop/plugins/file/panel.js.
-            if (active && !env.request) segments.push(ui.openInButton({ key: "review-open-in", path: active }));
+            if (active && !cards.virtual(active) && !env.request) segments.push(ui.openInButton({ key: "review-open-in", path: active }));
             const shutEnd = !opened && side === "end";
             if (stacked) {
                 const startRow = ui.row({ key: "review-toolbar-start", align: "center", shrink: false }, start);
@@ -696,7 +697,6 @@ function continuousBody(env, view, sid, doc, threads, order) {
     if (order.length || continuous.filtered(env, sid)) {
         return continuous.document(env, sid, doc, threads, order);
     }
-    if (threads?.general.length) return continuous.discussion(env, threads);
     switch (doc.Status()) {
         case "loading": return loading(env);
         case "offline":
@@ -726,8 +726,6 @@ panel.wide = function (env, view, props) {
         main.push(continuous.document(env, sid, doc, threads, order, active));
     } else if (all) {
         main.push(continuousBody(env, view, sid, doc, threads, order));
-    } else if (!order.length && threads?.general.length) {
-        main.push(continuous.discussion(env, threads));
     } else if (status === "loading" && order.length === 0) {
         main.push(loading(env));
     } else if ((status === "error" || status === "offline") && order.length === 0) {
@@ -760,7 +758,7 @@ panel.wide = function (env, view, props) {
     if (base?.status) main.push(base.status);
     if (!bar.opened && !env.request) main.push(env.localFooter(sid, doc, threads, order));
     return ui.panelSidebar({ id: "review", maxWidth: maxW }, [
-        bar.opened ? sidebar(env, view, sid, doc, cur.marks, active, cur.treeVersion, bar.side, compact, allowed, base) : ui.col({}, []),
+        bar.opened ? sidebar(env, view, sid, doc, cur.marks, active, cur.treeVersion, bar.side, compact, allowed, base, threads) : ui.col({}, []),
         ui.col({ w: "full", h: "full" }, main),
     ]);
 };
@@ -783,7 +781,7 @@ panel.mobile = function (env, view, props) {
         continuous.control(env, sid, count),
     ]);
     const title = base?.status ? ui.col({ minW: 0, shrink: true }, [controls, base.status]) : controls;
-    if (all || (!order.length && threads?.general.length)) return ui.col({ w: "full", h: "full" }, [
+    if (all) return ui.col({ w: "full", h: "full" }, [
         title, continuousBody(env, view, sid, doc, threads, order), env.localFooter(sid, doc, threads, order),
     ]);
     // The accordion in packages/desktop/plugins/review/panel.js only knows Git paths.

@@ -1,0 +1,3626 @@
+<!doctype html>
+<html lang="en" data-visualize-standalone>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com https://persistent.oaistatic.com/plugins/visualize/; style-src 'unsafe-inline' blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com https://persistent.oaistatic.com/plugins/visualize/charts/; img-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; font-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; media-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; worker-src blob:; connect-src blob: data:; frame-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Zerune Pull Requests</title>
+<style>:root{color-scheme:light dark;background:light-dark(rgb(255 255 255), rgb(24 24 24))}html,body{margin:0}body{box-sizing:border-box;padding:1rem;background:inherit}iframe{display:block;width:100%;height:calc(100vh - 2rem);margin:0 auto;border:0}</style>
+
+</head>
+<body>
+<iframe id="codex-visualization" sandbox="allow-scripts" referrerpolicy="no-referrer" title="Zerune Pull Requests" data-srcdoc="&lt;!doctype html&gt;
+&lt;html lang=&quot;en&quot; data-visualize-standalone&gt;
+&lt;head&gt;
+&lt;meta charset=&quot;utf-8&quot;&gt;
+&lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1&quot;&gt;
+&lt;meta name=&quot;referrer&quot; content=&quot;no-referrer&quot;&gt;
+&lt;meta http-equiv=&quot;Content-Security-Policy&quot; content=&quot;default-src &#x27;none&#x27;; script-src &#x27;unsafe-inline&#x27; &#x27;unsafe-eval&#x27; &#x27;wasm-unsafe-eval&#x27; blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com https://persistent.oaistatic.com/plugins/visualize/; style-src &#x27;unsafe-inline&#x27; blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com https://persistent.oaistatic.com/plugins/visualize/charts/; img-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; font-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; media-src blob: data: https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://esm.sh https://fonts.bunny.net https://fonts.googleapis.com https://fonts.gstatic.com https://unpkg.com; worker-src blob:; connect-src blob: data:; frame-src &#x27;none&#x27;; object-src &#x27;none&#x27;; base-uri &#x27;none&#x27;; form-action &#x27;none&#x27;&quot;&gt;
+&lt;title&gt;Zerune Pull Requests&lt;/title&gt;
+&lt;style&gt;:root {
+  color-scheme: light dark;
+  background-color: var(
+    --background,
+    var(--color-background-primary, light-dark(rgb(255 255 255), rgb(24 24 24)))
+  ) !important;
+
+  /* Agent-facing contract; keep in sync with SKILL.md. */
+  --background: var(
+    --color-background-primary,
+    light-dark(rgb(255 255 255), rgb(24 24 24))
+  );
+  --foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --card: color-mix(in oklab, var(--foreground) 5%, var(--background));
+  --card-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --popover: var(
+    --color-background-secondary,
+    light-dark(rgb(255 255 255), rgb(45 45 45))
+  );
+  --popover-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --primary: var(
+    --color-text-info,
+    light-dark(rgb(51 156 255), rgb(131 195 255))
+  );
+  --primary-foreground: var(
+    --color-text-inverse,
+    light-dark(rgb(255 255 255), rgb(13 13 13))
+  );
+  --secondary: var(
+    --color-background-secondary,
+    light-dark(rgb(255 255 255 / 96%), rgb(54 54 54 / 96%))
+  );
+  --secondary-foreground: var(
+    --color-text-primary,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --muted: color-mix(in srgb, var(--foreground) 10%, transparent);
+  --muted-foreground: var(
+    --color-text-secondary,
+    light-dark(rgb(0 0 0 / 60%), rgb(255 255 255 / 49.8%))
+  );
+  --accent: var(
+    --color-background-info,
+    light-dark(rgb(229 242 255), rgb(13 39 63))
+  );
+  --accent-foreground: var(
+    --color-text-info,
+    light-dark(rgb(51 156 255), rgb(131 195 255))
+  );
+  --destructive: var(
+    --color-text-warning,
+    light-dark(rgb(226 85 7), rgb(255 133 73))
+  );
+  --border: var(
+    --color-border-secondary,
+    light-dark(rgb(26 28 31 / 8%), rgb(255 255 255 / 8.2%))
+  );
+  --input: var(
+    --color-border-primary,
+    light-dark(
+      rgb(26 28 31 / 11.8%),
+      color-mix(in oklab, rgb(0 0 0) 10%, transparent)
+    )
+  );
+  --ring: var(
+    --color-ring-primary,
+    light-dark(rgb(51 156 255), rgb(131 195 255 / 76%))
+  );
+  --font-size-base: var(--font-text-md-size, 16px);
+  --blue: light-dark(rgb(51 156 255), rgb(51 156 255));
+  --orange: light-dark(rgb(226 85 7), rgb(251 106 34));
+  --green: light-dark(rgb(0 162 64), rgb(64 201 119));
+  --red: light-dark(rgb(224 46 42), rgb(255 103 100));
+  --purple: light-dark(rgb(146 79 247), rgb(173 123 249));
+  --yellow: light-dark(rgb(255 195 0), rgb(255 210 64));
+  --viz-series-1: light-dark(rgb(51 156 255), rgb(131 195 255));
+  --viz-series-2: light-dark(rgb(243 136 59), rgb(245 154 86));
+  --viz-series-3: light-dark(rgb(93 201 119), rgb(116 213 139));
+  --viz-series-4: light-dark(rgb(235 119 177), rgb(240 143 192));
+  --viz-series-5: light-dark(rgb(155 121 236), rgb(170 145 239));
+  --viz-series-6: light-dark(rgb(58 185 177), rgb(90 203 194));
+
+  /* Internal implementation variables; not part of the agent contract. */
+  /* Keep explicit Plot ranges and sibling HTML keys on the page palette. */
+  --viz-page-series-1: var(--viz-series-1);
+  --viz-page-series-2: var(--viz-series-2);
+  --viz-page-series-3: var(--viz-series-3);
+  --viz-page-series-4: var(--viz-series-4);
+  --viz-page-series-5: var(--viz-series-5);
+  --viz-page-series-6: var(--viz-series-6);
+  --font-sans:
+    -apple-system-body, ui-sans-serif, -apple-system, system-ui, &quot;Segoe UI&quot;,
+    Helvetica, &quot;Apple Color Emoji&quot;, Arial, sans-serif, &quot;Segoe UI Emoji&quot;,
+    &quot;Segoe UI Symbol&quot;;
+  --font-mono:
+    ui-monospace, SFMono-Regular, &quot;SF Mono&quot;, Menlo, Consolas, &quot;Liberation Mono&quot;,
+    monospace;
+  --font-size-normal: max(11px, var(--font-size-base));
+  --font-size-tooltip: calc(var(--font-size-base) - 1px);
+  --font-size-small: max(11px, calc(var(--font-size-base) - 2px));
+  --font-size-h1: calc(var(--font-size-normal) * 1.7142857143);
+  --font-size-h2: calc(var(--font-size-normal) * 1.4285714286);
+  --font-size-h3: calc(var(--font-size-normal) * 1.2857142857);
+  --font-weight-normal: 400;
+  --font-weight-medium: 500;
+  --icon-size: 16px;
+  --line-height-normal: calc(var(--font-size-normal) * 1.5);
+  --line-height-tooltip: calc(var(--font-size-tooltip) * 1.4285714286);
+  --line-height-small: calc(var(--font-size-small) + 4px);
+  --corner-shape: round;
+  --radius: var(--border-radius-lg, 8px);
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-2xl: calc(var(--radius) * 2);
+  --radius-full: 9999px;
+  --shadow-sm: 0 1px 2px -1px rgb(0 0 0 / 8%);
+  --checkmark-image: url(&quot;data:image/svg+xml,%3Csvg xmlns=&#x27;http://www.w3.org/2000/svg&#x27; viewBox=&#x27;0 0 17 17&#x27;%3E%3Cpath d=&#x27;M12.8961 3.64101C13.1297 3.41418 13.4984 3.37523 13.7779 3.56581C14.0571 3.75635 14.1554 4.11331 14.0299 4.41347L13.9615 4.53847L7.71151 13.7045C7.59411 13.8767 7.4063 13.9877 7.19881 14.0072C6.99136 14.0267 6.78564 13.9533 6.63826 13.806L2.88826 10.056L2.79842 9.9457C2.6192 9.67407 2.64927 9.30496 2.88826 9.06581C3.12738 8.82669 3.49647 8.79676 3.76815 8.97597L3.8785 9.06581L7.03084 12.2182L12.8053 3.74941L12.8961 3.64101Z&#x27;/%3E%3C/svg%3E&quot;);
+
+  /* Legacy aliases; not part of the current agent contract. */
+  --viz-bg: transparent;
+  --viz-panel: var(--card);
+  --viz-border: var(--border);
+  --viz-text: var(--foreground);
+  --viz-muted: var(--muted-foreground);
+  --viz-accent: var(--primary);
+  --viz-accent-text: var(--primary-foreground);
+  --viz-accent-bg: var(--accent);
+  --viz-font-size: var(--font-size-base);
+  --viz-warning: var(--destructive);
+}
+
+:root[data-theme=&quot;light&quot;] {
+  color-scheme: light;
+}
+
+:root[data-theme=&quot;dark&quot;] {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+/* Keep the floating Page header&#x27;s clearance inside the scrolling document. */
+html[data-visualize-page-header] {
+  padding-block-start: var(--page-header-clearance);
+  scroll-padding-block-start: var(--page-header-clearance);
+}
+
+html[data-visualize-page-inline-inset] &gt; body {
+  padding-inline: var(--page-content-inline-inset);
+}
+
+html &gt; body {
+  /* Preserve MCP aliases for older inline renderers without creating :root cycles. */
+  --color-background-primary: var(
+    --background,
+    light-dark(rgb(255 255 255), rgb(24 24 24))
+  );
+  --color-text-primary: var(
+    --foreground,
+    light-dark(rgb(26 28 31), rgb(255 255 255))
+  );
+  --color-border-secondary: var(
+    --border,
+    light-dark(rgb(26 28 31 / 8%), rgb(255 255 255 / 8.2%))
+  );
+
+  margin: 0;
+  padding: var(--visualize-paint-gutter, 0px);
+  color: var(--foreground);
+  background: transparent !important;
+  font-family: var(--font-sans) !important;
+  -webkit-font-smoothing: antialiased;
+  font-size: var(--font-size-base);
+  line-height: calc(var(--font-size-base) * 1.625);
+  font-weight: var(--font-weight-normal);
+}
+
+.cursor-interaction {
+  cursor: var(--cursor-interaction, pointer);
+}
+
+a {
+  color: color-mix(in srgb, var(--viz-accent) 80%, var(--viz-text) 20%);
+  cursor: var(--cursor-interaction, pointer);
+  text-decoration: none;
+  text-underline-offset: 2px;
+  font-weight: inherit;
+}
+
+a:is(:hover, :focus-visible) {
+  text-decoration-line: underline;
+  text-decoration-style: dashed;
+  text-decoration-thickness: 0.5px;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+p {
+  margin-block: 0;
+}
+p,
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+li,
+.table {
+  font-family: var(--font-sans);
+}
+
+h1 {
+  font-size: calc(var(--font-size-base) * 1.5);
+  line-height: 1.3333333333;
+}
+
+h2 {
+  font-size: calc(var(--font-size-base) * 1.25);
+  line-height: 1.4;
+}
+h3 {
+  font-size: calc(var(--font-size-base) * 1.125);
+  line-height: 1.5555555556;
+}
+h4 {
+  font-size: var(--font-size-base);
+  line-height: 1.5;
+}
+h5,
+h6 {
+  font-size: var(--font-size-base);
+  line-height: calc(var(--font-size-base) * 1.625);
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6,
+b,
+strong,
+th {
+  font-weight: 600;
+}
+
+code:not(pre code) {
+  display: inline;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  corner-shape: var(--corner-shape);
+  background: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+  overflow-wrap: anywhere;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+  word-break: break-word;
+}
+pre,
+pre code {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 20px;
+}
+
+.table-responsive {
+  width: 100%;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.table {
+  width: 100%;
+  color: var(--foreground);
+  font: inherit;
+  text-align: start;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: calc(var(--font-size-base) * 0.875);
+  line-height: calc(var(--font-size-base) * 1.625);
+  font-family: var(--font-sans);
+}
+
+.table :is(th, td) {
+  padding-block: 10px;
+  padding-inline: 0 24px;
+  overflow-wrap: anywhere;
+  border-bottom: 1px solid var(--border);
+  text-align: start;
+  vertical-align: top;
+  border-bottom-color: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.table :is(th, td):not(:last-child) {
+  padding-inline-end: calc(var(--font-size-base) * 1.5);
+}
+
+.table-responsive &gt; .table :is(th, td) {
+  overflow-wrap: break-word;
+}
+
+.table :is(th, td):last-child {
+  padding-inline-end: 0;
+}
+
+.table :is(caption, thead th) {
+  font-weight: 600;
+}
+
+.table thead :is(th, td) {
+  border-bottom-color: var(--border-strong, var(--input));
+  padding-block: calc(var(--font-size-base) / 2);
+  line-height: var(--font-size-base);
+}
+
+.table tbody tr:last-child :is(th, td) {
+  border-bottom: 0;
+}
+.table tbody :is(th, td) {
+  padding-block: calc(var(--font-size-base) * 0.625);
+}
+
+.table.table-sm :is(th, td) {
+  padding-block: 8px;
+}
+
+.table.table-sm :is(th, td):not(:last-child) {
+  padding-inline-end: 16px;
+}
+
+.table :is(.text-end, [align=&quot;right&quot;]) {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.table :is(.text-center, [align=&quot;center&quot;]) {
+  text-align: center;
+}
+
+.table .text-nowrap {
+  white-space: nowrap;
+}
+
+#widget {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  padding: 0;
+  background: transparent !important;
+}
+
+.card {
+  min-width: 0;
+  padding: 12px;
+  overflow: hidden;
+  overflow-wrap: break-word;
+  border-radius: var(--radius-2xl);
+  corner-shape: var(--corner-shape);
+  color: var(--card-foreground);
+  background: var(--card);
+}
+
+.widget {
+  min-width: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-lg);
+  corner-shape: var(--corner-shape);
+  box-shadow: 0 0 0 0.5px var(--border-strong, var(--border));
+  color: var(--foreground);
+  background: var(--background);
+}
+
+#widget &gt; :not(.card, .widget, .progress) {
+  width: 100% !important;
+  max-width: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+[data-codex-dashboard-review-surface]:popover-open {
+  all: initial;
+  position: fixed;
+  inset: 0;
+  cursor: var(--codex-dashboard-review-cursor, crosshair);
+}
+
+/* Also hide previews opened by focus, or still closing as review starts. */
+[data-codex-dashboard-commenting]
+  :is([role=&quot;tooltip&quot;], [data-visualize-tooltip-root]) {
+  display: none !important;
+}
+
+@supports not (top: anchor(top)) {
+  [data-codex-dashboard-annotation-hover] {
+    outline: 2px dashed var(--blue) !important;
+    outline-offset: -2px;
+  }
+}
+
+[data-codex-dashboard-review-overlay]:popover-open,
+[data-codex-dashboard-note-marker] {
+  all: initial;
+}
+
+[data-dashboard-inspection=&quot;available&quot;]:not(:focus-visible) {
+  outline: none;
+}
+
+[data-dashboard-inspection=&quot;current&quot;],
+[data-codex-dashboard-review-overlay]:popover-open {
+  outline: 2px solid var(--blue);
+  outline-offset: min(
+    3px,
+    calc(var(--dashboard-gap, 16px) / 4),
+    calc(var(--visualize-paint-gutter, 5px) - 2px)
+  );
+}
+
+[data-codex-dashboard-review-overlay]:popover-open {
+  position: fixed;
+  position-anchor: auto;
+  left: anchor(left);
+  top: anchor(top);
+  width: anchor-size(width);
+  height: anchor-size(height);
+  position-visibility: anchors-visible;
+  pointer-events: none;
+  /* Annotation targets range from individual table cells to whole blocks. */
+  border-radius: min(var(--radius-2xl), 20%);
+  outline-style: dashed;
+}
+
+[data-codex-dashboard-note-marker] {
+  position: absolute;
+  cursor: var(--codex-dashboard-review-cursor, crosshair);
+  left: 100%;
+  top: 0;
+  transform: translate(-50%, -50%);
+  width: 26px;
+  height: 26px;
+  border-radius: 50% 50% 50% 3px;
+  background: var(--color-background-info-solid, var(--blue));
+  box-shadow:
+    0 0 0 1px white,
+    0 4px 8px -2px rgb(0 0 0 / 16%);
+}
+
+[data-codex-dashboard-note-marker]:enabled {
+  pointer-events: auto;
+}
+
+[data-codex-dashboard-note-marker]:enabled:is(:hover, :focus-visible) {
+  scale: 1.08;
+  transform-origin: bottom left;
+}
+
+[data-dashboard-direct-editing]
+  &gt; :is(experimental-dash-block, dash-block)::part(header) {
+  touch-action: auto;
+  user-select: auto;
+}
+
+/* Outside the dot, contrast against the canvas and mask passing gridlines. */
+.viz-point-label {
+  fill: currentColor;
+  stroke: var(--color-background-primary, var(--background));
+  stroke-width: 3px;
+  stroke-linejoin: round;
+  paint-order: stroke;
+}
+
+/* Plot can use the dot&#x27;s outline color as the hover fill, hiding the dot. */
+.viz-scatter-trend &gt; g &gt; [data-plot-highlight=&quot;guide&quot;] + circle[data-plot-highlight=&quot;point&quot;]:last-child,
+.viz-scatter-trend:not(:focus-visible) &gt; g &gt; circle[data-plot-highlight=&quot;point&quot;]:only-child {
+  display: none;
+}
+
+.viz-scatter-trend:focus-visible &gt; g &gt; circle[data-plot-highlight=&quot;point&quot;]:only-child {
+  fill: none;
+  stroke: currentColor;
+}
+
+.tooltip {
+  position: fixed;
+  z-index: 50;
+  top: 0;
+  left: 0;
+  width: max-content;
+  max-width: min(
+    20rem,
+    var(--tooltip-available-width, calc(100vw - 10px)),
+    calc(100vw - 10px)
+  );
+  max-height: min(
+    var(--tooltip-available-height, calc(100vh - 10px)),
+    calc(100vh - 10px)
+  );
+  overflow-wrap: break-word;
+  white-space: normal;
+  pointer-events: none;
+  user-select: none;
+  --tooltip-ink: var(--foreground);
+}
+
+/* Plot scopes --foreground to the chart. Use the host color for its tooltip. */
+.tooltip.viz-readout {
+  --tooltip-ink: var(--color-text-primary);
+}
+
+/* Outrank pinned Plot styles for appearance only. Plot owns placement and overflow. */
+.tooltip,
+body .tooltip.viz-readout {
+  border: 1px solid var(--border);
+  corner-shape: var(--corner-shape);
+  font-family: var(--font-sans);
+  padding: 5px 12px;
+  border-color: color-mix(
+    in oklab,
+    light-dark(var(--primary-foreground), var(--tooltip-ink)) 5%,
+    transparent
+  );
+  border-radius: var(--radius-2xl);
+  color: light-dark(var(--primary-foreground), var(--tooltip-ink));
+  background: light-dark(var(--tooltip-ink), var(--popover));
+  box-shadow: none;
+  letter-spacing: -0.15px;
+  font-size: calc(var(--font-size-base) * 14 / 16);
+  font-size: round(nearest, calc(var(--font-size-base) * 14 / 16), 1px);
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+body .tooltip.viz-readout &gt; strong:only-child {
+  font-weight: inherit;
+}
+
+/* Keep values legible on the inverted surface without dimming series swatches. */
+:root .tooltip.viz-readout &gt; span:has(&gt; b),
+:root .tooltip.viz-readout &gt; span:has(&gt; b) &gt; b,
+:root .tooltip.viz-readout .viz-tooltip-detail {
+  color: inherit;
+}
+
+body .tooltip.viz-readout[data-reading=&quot;single&quot;] &gt; span &gt; .viz-tooltip-label + b,
+body .tooltip.viz-readout :is(.viz-tooltip-label, .viz-tooltip-detail) {
+  opacity: 0.75;
+  font-weight: var(--font-weight-normal);
+}
+
+body .tooltip.viz-readout &gt; span &gt; i {
+  top: 0.5lh;
+  translate: 0 -50%;
+}
+
+.viz-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(max(180px, 24%), 1fr));
+  gap: 10px;
+}
+
+.viz-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.viz-stat-value {
+  font-size: var(--font-size-h2);
+  font-weight: var(--font-weight-medium);
+  line-height: 1.25;
+}
+
+.viz-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+hr {
+  width: 100%;
+  height: 1px;
+  margin-block: 6px;
+  border: 0;
+  background: var(--border);
+}
+
+.nav {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+}
+
+.progress {
+  display: flex;
+  height: 8px;
+  margin-block: calc((var(--line-height-normal, 1.5em) - 8px) / 2);
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+}
+
+.progress-bar:only-child {
+  border-radius: var(--radius-full);
+}
+
+.progress-bar {
+  height: 100%;
+  flex-shrink: 0;
+  border: 0;
+  background: var(--viz-series-1);
+}
+
+.viz-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  color: color-mix(in srgb, var(--foreground) 40%, var(--muted-foreground));
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  font-family: var(--font-sans);
+  font-size: calc(var(--font-size-base) * 14 / 16);
+  font-size: round(nearest, calc(var(--font-size-base) * 14 / 16), 1px);
+  font-weight: var(--font-weight-normal);
+  line-height: 1;
+}
+
+small,
+.text-small {
+  font-size: var(--font-size-small);
+  line-height: var(--line-height-small);
+}
+
+.text-muted {
+  color: var(--muted-foreground);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.viz-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.viz-controls &gt; .form-label {
+  display: grid;
+  min-width: min(100%, 260px);
+  flex: 1 1 280px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 2px 12px;
+  margin-bottom: 0;
+}
+
+.viz-controls &gt; .form-label &gt; :is(.form-control, .form-range, .form-select) {
+  grid-column: 1 / -1;
+}
+
+.btn,
+.nav-link,
+.form-check-input,
+.form-control,
+.form-range,
+.form-select {
+  font: inherit;
+}
+
+/* Match inline alignment without overriding a containing flex or grid layout. */
+.btn,
+.nav-link,
+.form-control,
+.form-select,
+.form-range,
+.form-check {
+  vertical-align: middle;
+}
+
+.btn,
+.nav-link {
+  --btn-size: calc(12px + 2 * var(--control-spacing, 12px));
+  appearance: button;
+  display: inline-flex;
+  inline-size: fit-content;
+  max-inline-size: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 8px;
+  -webkit-app-region: no-drag;
+  border: 1px solid var(--input);
+  corner-shape: var(--corner-shape);
+  cursor: var(--cursor-interaction, pointer);
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  user-select: none;
+  -webkit-font-smoothing: inherit;
+  font-family: var(--font-sans);
+  height: fit-content;
+  min-height: var(--btn-size);
+  padding-inline: var(--control-spacing, 12px);
+  border-color: transparent;
+  border-radius: var(--radius-full);
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  font-size: calc(var(--font-size-base) * 14 / 16);
+  font-size: round(nearest, calc(var(--font-size-base) * 14 / 16), 1px);
+  font-weight: var(--font-weight-normal);
+  line-height: 18px;
+}
+
+.btn {
+  border-color: var(--border);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+}
+
+/* Codex Button size=&quot;compact&quot;; appearance stays with the button variant. */
+.btn-sm {
+  --btn-size: 24px;
+  padding-inline: 8px;
+  font-size: calc(var(--font-size-base) * 12 / 16);
+  font-size: round(nearest, calc(var(--font-size-base) * 12 / 16), 1px);
+  line-height: 16px;
+}
+
+.btn:is(.btn-block, .viz-tile) {
+  inline-size: 100%;
+}
+
+.btn.viz-tile {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+a.btn {
+  cursor: var(--cursor-interaction, pointer);
+  text-decoration: none;
+}
+
+.btn:not(:disabled):hover {
+  background: light-dark(
+    color-mix(in srgb, var(--foreground) 5.5%, transparent),
+    color-mix(in srgb, var(--foreground) 8%, transparent)
+  );
+}
+
+.nav-link:not(:disabled):not([aria-disabled=&quot;true&quot;]):hover {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+}
+
+.btn-primary {
+  border-color: var(--border);
+  color: var(--primary-foreground);
+  background: var(--foreground);
+  background-clip: border-box;
+}
+
+.btn-primary .text-muted {
+  color: color-mix(in srgb, var(--primary-foreground) 50%, transparent);
+}
+
+.btn-primary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--foreground) 80%, transparent);
+  background-clip: border-box;
+}
+
+.btn-ghost {
+  border-color: transparent;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+
+.btn-ghost:not(:disabled):hover {
+  color: var(--muted-foreground);
+  background: light-dark(
+    color-mix(in srgb, var(--foreground) 5.5%, transparent),
+    color-mix(in srgb, var(--foreground) 8%, transparent)
+  );
+}
+
+.nav-pills .nav-link {
+  min-width: 0;
+  border-color: transparent;
+  color: var(--muted-foreground);
+  background: transparent;
+}
+
+.nav-justified .nav-link {
+  flex: 1 1 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.nav-pills .nav-link.active {
+  color: var(--foreground);
+  background: var(--muted);
+}
+
+/* Shared preview chrome; product styles stay inside each variant. */
+.viz-dotted-background {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--foreground) 14%, transparent) 0.8px,
+    transparent 0.8px
+  );
+  background-position: center;
+  background-size: 16px 16px;
+}
+
+.viz-carousel {
+  position: relative;
+  min-width: 0;
+}
+
+.viz-carousel:has(&gt; .viz-carousel-controls) {
+  min-height: calc(60px + var(--viz-carousel-picker-height, 0px));
+  padding-bottom: 60px;
+}
+
+.viz-carousel &gt; [data-variant][hidden] {
+  display: none !important;
+}
+
+.viz-carousel &gt; [data-variant] {
+  isolation: isolate;
+}
+
+.viz-carousel-controls {
+  --viz-carousel-hover: light-dark(
+    color-mix(in srgb, var(--foreground) 5.4%, transparent),
+    color-mix(in srgb, var(--foreground) 7.8%, transparent)
+  );
+  position: absolute;
+  z-index: 2;
+  bottom: 8px;
+  left: 50%;
+  display: flex;
+  width: max-content;
+  /* Leave room for the host&#x27;s design-controls launcher at the trailing edge. */
+  max-width: calc(100% - 96px);
+  align-items: center;
+  gap: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  color: var(--foreground);
+  background: var(--background);
+  font-family: var(--font-sans);
+  /* Match the settings dropdown chrome independently of the content font size. */
+  font-size: 13px;
+  font-weight: var(--font-weight-normal);
+  line-height: 18px;
+  transform: translateX(-50%);
+  user-select: none;
+}
+
+/* Keep authored mockup button styles out of the shared carousel chrome. */
+.viz-carousel-controls button,
+.viz-carousel-picker &gt; summary {
+  display: flex !important;
+  height: auto !important;
+  min-height: 30px;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 4px;
+  padding: 0 6px !important;
+  -webkit-app-region: no-drag;
+  border: 0 !important;
+  border-radius: 14px !important;
+  color: inherit !important;
+  background: transparent !important;
+  font: inherit !important;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.viz-carousel-controls &gt; button,
+.viz-carousel-picker &gt; summary {
+  position: relative;
+  isolation: isolate;
+}
+
+.viz-carousel-controls &gt; button {
+  --icon-size: 16px;
+  width: 30px !important;
+  padding: 0 !important;
+}
+
+.viz-carousel-picker &gt; summary {
+  padding-inline: 12px !important;
+}
+
+.viz-carousel-controls .viz-carousel-caret {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  margin: 0;
+  color: inherit;
+  transform: rotate(180deg);
+}
+
+.viz-carousel-controls &gt; button &gt; svg,
+.viz-carousel-controls .viz-carousel-caret,
+.viz-carousel-count {
+  opacity: 0.5;
+}
+
+.viz-carousel-controls &gt; button::before,
+.viz-carousel-picker &gt; summary::before {
+  position: absolute;
+  z-index: -1;
+  inset: 3px;
+  border-radius: 12px;
+  content: &quot;&quot;;
+  pointer-events: none;
+}
+
+.viz-carousel-controls &gt; button:hover::before,
+.viz-carousel-picker &gt; summary:hover::before {
+  background: var(--viz-carousel-hover);
+}
+
+.viz-carousel-controls &gt; button,
+.viz-carousel-controls [data-lucide],
+.viz-carousel-controls .lucide {
+  flex-shrink: 0;
+}
+
+.viz-carousel-picker {
+  min-width: 0;
+}
+
+.viz-carousel-picker &gt; summary {
+  min-width: 0;
+  list-style: none;
+}
+
+.viz-carousel-picker &gt; summary::-webkit-details-marker {
+  display: none;
+}
+
+.viz-carousel-count {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.viz-carousel-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.viz-carousel-options {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 4px);
+  left: 0;
+  display: flex;
+  max-height: 240px;
+  flex-direction: column;
+  gap: 2px;
+  overflow: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--background);
+  box-shadow: 0 4px 12px light-dark(rgb(0 0 0 / 6%), rgb(0 0 0 / 25%));
+}
+
+.viz-carousel-options &gt; button {
+  border-radius: max(0px, calc(var(--radius-lg) - 5px)) !important;
+  width: 100% !important;
+  min-height: 28px;
+  justify-content: flex-start !important;
+  padding: 4px 8px !important;
+  font-size: var(--font-size-small) !important;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.viz-carousel-options &gt; [aria-current=&quot;true&quot;],
+.viz-carousel-options &gt; button:hover {
+  background: var(--viz-carousel-hover) !important;
+}
+
+.btn:disabled,
+.nav-link:disabled,
+.nav-link[aria-disabled=&quot;true&quot;] {
+  cursor: not-allowed;
+  opacity: 0.4;
+}
+
+[data-lucide] {
+  stroke-width: 1.6;
+}
+
+.form-label {
+  display: block;
+  margin-bottom: 6px;
+  color: var(--foreground);
+}
+
+.form-control {
+  display: block;
+  width: 100%;
+  padding: 0 8px;
+  outline: none;
+  border: 1px solid var(--input);
+  corner-shape: var(--corner-shape);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  height: calc(12px + 2 * var(--control-spacing, 12px));
+  min-height: calc(12px + 2 * var(--control-spacing, 12px));
+  padding-inline: calc(4px + var(--control-spacing, 12px) / 2);
+  border-color: var(--input);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--popover) 96%, transparent);
+  font-size: calc(var(--font-size-base) * 14 / 16);
+  font-size: round(nearest, calc(var(--font-size-base) * 14 / 16), 1px);
+  font-weight: var(--font-weight-normal);
+  line-height: 1.4285714286;
+}
+.form-control:is(
+  [type=&quot;file&quot;],
+  [type=&quot;date&quot;],
+  [type=&quot;datetime-local&quot;],
+  [type=&quot;month&quot;],
+  [type=&quot;week&quot;],
+  [type=&quot;color&quot;]
+) {
+  height: calc(12px + 2 * var(--control-spacing, 12px));
+  min-height: calc(12px + 2 * var(--control-spacing, 12px));
+  line-height: 18px;
+}
+.form-control:is(
+  [type=&quot;date&quot;],
+  [type=&quot;datetime-local&quot;],
+  [type=&quot;month&quot;],
+  [type=&quot;week&quot;]
+) {
+  padding-inline: var(--control-spacing, 12px);
+}
+
+.form-control::placeholder {
+  color: var(--muted-foreground);
+}
+
+.form-control[type=&quot;file&quot;] {
+  overflow: hidden;
+  cursor: var(--cursor-interaction, pointer);
+  padding: 0;
+}
+
+.form-control[type=&quot;file&quot;]::file-selector-button {
+  padding: 0 8px;
+  border: 0;
+  border-right: 1px solid var(--input);
+  color: var(--secondary-foreground);
+  background: var(--secondary);
+  cursor: inherit;
+  font: inherit;
+  min-height: calc(10px + 2 * var(--control-spacing, 12px));
+  padding-inline: var(--control-spacing, 12px);
+  margin-inline-end: var(--control-spacing, 12px);
+}
+
+.form-control[type=&quot;file&quot;]:not(:disabled):hover::file-selector-button {
+  background: color-mix(in srgb, var(--foreground) 6%, var(--secondary));
+}
+
+.form-control-color[type=&quot;color&quot;] {
+  width: 40px;
+  height: calc(12px + 2 * var(--control-spacing, 12px));
+  padding: 3px;
+  cursor: var(--cursor-interaction, pointer);
+}
+
+.form-control-color[type=&quot;color&quot;]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.form-control-color[type=&quot;color&quot;]::-webkit-color-swatch {
+  border: 0;
+  border-radius: calc(var(--radius-lg) - 4px);
+  corner-shape: var(--corner-shape);
+}
+
+textarea.form-control {
+  height: auto;
+  resize: vertical;
+  min-height: 96px;
+  padding: 8px 10px;
+}
+
+.form-control:focus-visible {
+  border-color: var(--ring);
+  box-shadow: none;
+}
+.form-control:disabled {
+  color: var(--muted-foreground);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  opacity: 1;
+}
+.form-control[aria-invalid=&quot;true&quot;] {
+  border-color: var(--red);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--red) 20%, transparent);
+}
+
+.form-control:disabled,
+.form-select:disabled {
+  cursor: not-allowed;
+}
+
+.form-select {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: fit-content;
+  min-height: calc(12px + 2 * var(--control-spacing, 12px));
+  margin: 0;
+  /* The secondary icon role is 14px at compact density and 16px at web density. */
+  --icon-size: calc(10px + var(--control-spacing, 12px) / 2);
+  /* Settings dropdowns retain a 12px inset and a 4px text-to-chevron gap. */
+  padding: 0 calc(16px + var(--icon-size)) 0 12px;
+  outline: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  corner-shape: var(--corner-shape);
+  color: var(--foreground);
+  background-color: var(--secondary);
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 0.6px),
+      var(--muted-foreground) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    ),
+    linear-gradient(
+      135deg,
+      transparent calc(50% - 0.6px),
+      var(--muted-foreground) calc(50% - 0.6px) calc(50% + 0.6px),
+      transparent calc(50% + 0.6px)
+    );
+  background-position:
+    calc(100% - 12px - var(--icon-size) / 2) 50%,
+    calc(100% - 12px - var(--icon-size) * 0.18) 50%;
+  background-repeat: no-repeat;
+  background-size: calc(var(--icon-size) * 0.32) calc(var(--icon-size) * 0.32);
+  cursor: var(--cursor-interaction, default);
+  font-size: calc(var(--font-size-base) * 14 / 16);
+  font-size: round(nearest, calc(var(--font-size-base) * 14 / 16), 1px);
+  font-weight: var(--font-weight-normal);
+  line-height: 18px;
+}
+
+.form-select :is(option, optgroup) {
+  color: var(--popover-foreground);
+  background-color: var(--popover);
+}
+
+.form-select :is(option, optgroup):disabled {
+  color: var(--muted-foreground);
+}
+
+.form-select:not(:disabled):hover {
+  background-color: light-dark(
+    color-mix(in srgb, var(--foreground) 5.5%, transparent),
+    color-mix(in srgb, var(--foreground) 8%, transparent)
+  );
+}
+
+.form-select:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+}
+.form-select:disabled {
+  opacity: 0.4;
+}
+
+.form-check {
+  display: flex;
+  min-height: calc(12px + 2 * var(--control-spacing, 12px));
+  align-items: center;
+  gap: 6px;
+}
+
+.form-check-input {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  margin: 0;
+  border: 1px solid var(--input);
+  color: var(--primary-foreground);
+  background-color: transparent;
+  cursor: var(--cursor-interaction, default);
+  transition:
+    background-color 150ms,
+    border-color 150ms,
+    box-shadow 150ms;
+}
+
+.form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;] {
+  corner-shape: round;
+  box-shadow: var(--shadow-sm);
+  position: relative;
+  width: calc(10px + var(--control-spacing, 12px) / 2);
+  height: calc(10px + var(--control-spacing, 12px) / 2);
+  border-color: var(--border-strong, var(--input));
+  border-radius: calc(var(--radius-sm) / 2);
+  background-color: transparent;
+  color: var(--foreground);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input:not(:disabled):not(:checked):hover {
+  background-color: var(--card);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input[type=&quot;checkbox&quot;]:is(:checked, :indeterminate) {
+  border-color: var(--border-strong, var(--input));
+  background-color: color-mix(in srgb, var(--popover) 96%, transparent);
+}
+
+.form-check:not(.form-switch)
+  .form-check-input[type=&quot;checkbox&quot;]:checked::before {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--primary-foreground);
+  content: &quot;&quot;;
+  mask: var(--checkmark-image) center / 12px 12px no-repeat;
+  background-color: var(--foreground);
+}
+.form-check:not(.form-switch)
+  .form-check-input[type=&quot;checkbox&quot;]:indeterminate::before {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 65%;
+  height: 6.65%;
+  margin: auto;
+  border-radius: var(--radius-full);
+  background: var(--foreground);
+  mask: none;
+  content: &quot;&quot;;
+}
+
+.form-check-input[type=&quot;radio&quot;] {
+  border-radius: var(--radius-full);
+  width: 16px;
+  height: 16px;
+  border: 0;
+  box-shadow: inset 0 0 0 1px var(--input);
+}
+
+.form-check-input[type=&quot;radio&quot;]:checked {
+  border: 0;
+  background: radial-gradient(
+    circle,
+    var(--primary-foreground) 0 3px,
+    var(--foreground) 3px
+  );
+  box-shadow: none;
+}
+
+.form-check:not(.form-switch) .form-check-input:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;]:focus-visible {
+  border-color: var(--ring);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled {
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.form-check:not(.form-switch) .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+}
+.form-check:not(.form-switch) .form-check-input[type=&quot;radio&quot;]:disabled,
+.form-check:not(.form-switch)
+  .form-check-input[type=&quot;radio&quot;]:disabled
+  + .form-check-label {
+  opacity: 0.5;
+}
+
+.form-switch .form-check-input:disabled,
+.form-switch .form-check-input:disabled + .form-check-label {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.form-check-label {
+  color: var(--foreground);
+  cursor: var(--cursor-interaction, default);
+}
+
+.form-switch .form-check-input {
+  position: relative;
+  width: 32px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--muted);
+  box-shadow: none;
+  transition: background-color 200ms cubic-bezier(0, 0, 0.2, 1);
+}
+
+.form-switch .form-check-input::before {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 16px;
+  height: 16px;
+  box-sizing: border-box;
+  border: 1px solid light-dark(var(--primary-foreground), var(--foreground));
+  border-radius: var(--radius-full);
+  box-shadow: var(--shadow-sm);
+  content: &quot;&quot;;
+  transform: translate(2px, -50%);
+  transition: transform 200ms cubic-bezier(0, 0, 0.2, 1);
+  border-color: #fff;
+  background: #fff;
+}
+
+.form-switch .form-check-input:checked {
+  background: var(--blue);
+}
+
+.form-switch .form-check-input:checked::before {
+  transform: translate(14px, -50%);
+}
+
+.form-switch .form-check-input:focus-visible {
+  box-shadow: 0 0 0 2px var(--ring);
+  outline: none;
+}
+
+.form-range {
+  appearance: none;
+  display: block;
+  width: 100%;
+  flex: 1;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  accent-color: var(--primary);
+  height: calc(12px + 2 * var(--control-spacing, 12px));
+  min-height: calc(12px + 2 * var(--control-spacing, 12px));
+  outline: none;
+  border-radius: var(--radius-full);
+  color: var(--foreground);
+  background: transparent;
+}
+
+.form-range::-webkit-slider-runnable-track {
+  background: var(--form-range-track, var(--border));
+  height: 2px;
+  border-radius: var(--radius-full);
+}
+
+.form-range::-webkit-slider-thumb {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  margin-top: -9px;
+  border-color: transparent;
+  background: currentColor;
+  box-shadow: var(--shadow-sm);
+}
+
+/* Outline the native track and thumb, preserving the larger input hit area. */
+.form-range:focus-visible::-webkit-slider-runnable-track {
+  outline: 2px auto Highlight;
+  outline-color: -webkit-focus-ring-color;
+}
+
+.form-range::-moz-range-track {
+  background: var(--form-range-track, var(--border));
+  height: 2px;
+  border-radius: var(--radius-full);
+}
+
+.form-range::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  border-color: transparent;
+  background: currentColor;
+  box-shadow: var(--shadow-sm);
+}
+
+.form-range:focus-visible::-moz-range-thumb {
+  outline: 2px solid Highlight;
+  outline-offset: 2px;
+}
+
+.form-range:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
+.btn:not(.btn-primary, .viz-tile):is(
+  [aria-pressed=&quot;true&quot;],
+  [aria-selected=&quot;true&quot;],
+  .is-selected
+) {
+  border-color: transparent;
+  color: var(--primary-foreground);
+  background: var(--blue);
+}
+
+.btn.viz-tile:is([aria-pressed=&quot;true&quot;], [aria-selected=&quot;true&quot;], .is-selected) {
+  border-color: var(--primary);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.btn:focus-visible,
+.nav-link:focus-visible {
+  outline-offset: 2px;
+  outline: none;
+  box-shadow: 0 0 0 2px var(--ring);
+}
+
+.viz-carousel-controls :is(button, summary):focus-visible {
+  outline: 2px solid var(--ring) !important;
+  outline-offset: 2px !important;
+}
+
+/* Web recipes are the default, including on renderers without inline style queries. */
+@supports (border-radius: if(style(--corner-shape: round): 1px; else: 2px)) {
+  /* Match the host&#x27;s proportional text-sm scale at every text preference. */
+  .tooltip,
+  body .tooltip.viz-readout,
+  .viz-badge,
+  .btn,
+  .nav-link,
+  .form-control,
+  .form-select {
+    font-size: if(
+      style(--corner-shape: round): round(
+          nearest,
+          calc(var(--font-size-base) * 14 / 16),
+          1px
+        );
+        else: round(nearest, calc(var(--font-size-base) * 13 / 14), 1px)
+    );
+  }
+
+  .btn-sm {
+    font-size: if(
+      style(--corner-shape: round): round(
+          nearest,
+          calc(var(--font-size-base) * 12 / 16),
+          1px
+        );
+        else: round(nearest, calc(var(--font-size-base) * 12 / 14), 1px)
+    );
+  }
+
+  .btn,
+  .nav-link,
+  .form-select {
+    border-radius: if(
+      style(--corner-shape: round): var(--radius-full); else: var(--radius-lg)
+    );
+  }
+
+  .form-check:not(.form-switch) .form-check-input[type=&quot;checkbox&quot;] {
+    border-radius: if(
+      style(--corner-shape: round): calc(var(--radius-sm) / 2);
+        else: calc(var(--radius-lg) * 0.4)
+    );
+  }
+
+  .tooltip,
+  body .tooltip.viz-readout {
+    font-weight: if(
+      style(--corner-shape: round): 600; else: var(--font-weight-normal)
+    );
+  }
+}
+
+@media (pointer: coarse) {
+  .viz-carousel:has(&gt; .viz-carousel-controls) {
+    min-height: calc(76px + var(--viz-carousel-picker-height, 0px));
+    padding-bottom: 76px;
+  }
+
+  .btn,
+  .nav-link,
+  .viz-carousel-controls button,
+  .viz-carousel-picker &gt; summary,
+  .form-control,
+  .form-select {
+    --btn-size: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  /* Keep small-screen WebKit from zooming when a text field receives focus. */
+  .form-control,
+  .form-select {
+    font-size: max(16px, calc(var(--font-size-base) * 14 / 16));
+    font-size: max(
+      16px,
+      round(nearest, calc(var(--font-size-base) * 14 / 16), 1px)
+    );
+  }
+  .form-control:is(
+    [type=&quot;file&quot;],
+    [type=&quot;date&quot;],
+    [type=&quot;datetime-local&quot;],
+    [type=&quot;month&quot;],
+    [type=&quot;week&quot;],
+    [type=&quot;time&quot;],
+    [type=&quot;color&quot;]
+  ) {
+    height: 44px;
+    min-height: 44px;
+    font-size: max(16px, calc(var(--font-size-base) * 14 / 16));
+    font-size: max(
+      16px,
+      round(nearest, calc(var(--font-size-base) * 14 / 16), 1px)
+    );
+  }
+
+  .form-control[type=&quot;file&quot;]::file-selector-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .form-control-color[type=&quot;color&quot;] {
+    width: 44px;
+    height: 44px;
+  }
+
+  .form-control:is(
+    [type=&quot;date&quot;],
+    [type=&quot;datetime-local&quot;],
+    [type=&quot;month&quot;],
+    [type=&quot;time&quot;],
+    [type=&quot;week&quot;]
+  ) {
+    min-width: 0;
+    max-width: 100%;
+    padding-block: 8px;
+  }
+
+  .form-check {
+    min-height: 44px;
+    padding-inline: 15px;
+  }
+
+  .form-check-input {
+    position: relative;
+  }
+
+  .form-check-input::after {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 44px;
+    height: 44px;
+    content: &quot;&quot;;
+    transform: translate(-50%, -50%);
+  }
+
+  .form-check-label {
+    display: inline-flex;
+    min-width: 44px;
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .form-range {
+    height: 44px;
+    touch-action: pan-y;
+  }
+}
+
+svg {
+  display: block;
+  max-width: 100%;
+}
+
+svg:where([viewBox], :not([height$=&quot;%&quot;])) {
+  height: auto;
+}
+
+#widget &gt; svg {
+  width: 100%;
+}
+
+/* Model-authored chart rules can otherwise stretch icons after these styles load. */
+svg.lucide {
+  display: block;
+  width: var(--icon-size) !important;
+  height: var(--icon-size) !important;
+  flex: none;
+  margin: 0 !important;
+  stroke-width: 1.6;
+}
+
+.text-warning,
+.text-destructive {
+  color: var(--destructive);
+}
+
+html:where([data-visualize-live]) &gt; body {
+  line-height: var(--font-line-height-base);
+}
+
+:where(html[data-visualize-live]) table,
+:where(html[data-visualize-live]) .table {
+  font: inherit;
+}
+
+:where(html[data-visualize-live]) small,
+:where(html[data-visualize-live]) .text-small {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+:where(html[data-visualize-live]) .table thead :is(th, td) {
+  line-height: inherit;
+}
+
+html&gt;body{padding:0}&lt;/style&gt;
+&lt;/head&gt;
+&lt;body&gt;
+&lt;script type=&quot;application/json&quot; id=&quot;codex-visualization-widget-state&quot;&gt;__CODEX_VISUALIZATION_WIDGET_STATE__&lt;/script&gt;
+&lt;script&gt;(() =&gt; {
+  const root = document.documentElement;
+  const mediaQuery = globalThis.matchMedia(&quot;(prefers-color-scheme: dark)&quot;);
+  const apply = Reflect.apply;
+  const isArray = Array.isArray;
+  const hasOwn = Object.hasOwn;
+  const parentWindow = globalThis.parent;
+  const stringify = JSON.stringify;
+  const parse = JSON.parse;
+  const encode = TextEncoder.prototype.encode.bind(new TextEncoder());
+  const initialStateElement = document.getElementById(
+    &quot;codex-visualization-widget-state&quot;,
+  );
+  const initialGlobals = parse(initialStateElement?.textContent ?? &quot;{}&quot;);
+  initialStateElement?.remove();
+  /** @type {Record&lt;string, unknown&gt; | null} */
+  let state = initialGlobals.widgetState ?? null;
+  const statePersistence = initialGlobals.statePersistence ?? &quot;none&quot;;
+  let nextStateRequestId = 0;
+  /** @type {Map&lt;number, { resolve: () =&gt; void; reject: (error: Error) =&gt; void; timeout: ReturnType&lt;typeof globalThis.setTimeout&gt;; serializedState: string }&gt;} */
+  const pendingStateWrites = new Map();
+  const persistenceError = () =&gt;
+    Object.assign(
+      new Error(&quot;The host could not persist the widget state update&quot;),
+      {
+        code: -32000,
+        data: { code: &quot;widget_state_persistence_failed&quot;, retryable: false },
+      },
+    );
+  /**
+   * @param {object} prototype
+   * @param {string} property
+   */
+  const getPrototypeGetter = (prototype, property) =&gt; {
+    // oxlint-disable-next-line typescript/unbound-method -- invoked through captured Reflect.apply
+    const getter = Object.getOwnPropertyDescriptor(prototype, property)?.get;
+    if (getter == null) {
+      throw new Error(`Missing ${property} getter`);
+    }
+    return getter;
+  };
+  const getMessageData = getPrototypeGetter(MessageEvent.prototype, &quot;data&quot;);
+  const getMessagePorts = getPrototypeGetter(MessageEvent.prototype, &quot;ports&quot;);
+  const getMessageSource = getPrototypeGetter(MessageEvent.prototype, &quot;source&quot;);
+  // oxlint-disable-next-line typescript/unbound-method -- captured before the untrusted fragment runs
+  const addHostMessageListener = MessagePort.prototype.addEventListener;
+  // oxlint-disable-next-line typescript/unbound-method -- captured before the untrusted fragment runs
+  const postHostMessage = MessagePort.prototype.postMessage;
+  // oxlint-disable-next-line typescript/unbound-method -- captured before the untrusted fragment runs
+  const startHostPort = MessagePort.prototype.start;
+  // oxlint-disable-next-line typescript/unbound-method -- captured before the untrusted fragment runs
+  const stopMessagePropagation = Event.prototype.stopImmediatePropagation;
+  /** @type {MessagePort | null} */
+  let hostPort = null;
+  const postToHost = (type, payload) =&gt; {
+    if (hostPort != null) {
+      apply(postHostMessage, hostPort, [{ type, ...payload }]);
+    }
+  };
+  // The preview shell owns image writes. Match the Page host&#x27;s one trusted
+  // menu click, then pass only that PNG over a single-use reply port. Capture
+  // the browser methods before the authored fragment can replace them.
+  if (initialGlobals.copyCapability) {
+    // oxlint-disable-next-line typescript/unbound-method -- called with captured Reflect.apply
+    const path = Event.prototype.composedPath;
+    // oxlint-disable-next-line typescript/unbound-method -- called with captured Reflect.apply
+    const matches = Element.prototype.matches;
+    const label = getPrototypeGetter(Node.prototype, &quot;textContent&quot;);
+    const phase = getPrototypeGetter(Event.prototype, &quot;eventPhase&quot;);
+    const now = performance.now.bind(performance);
+    const send = parentWindow.postMessage.bind(parentWindow);
+    const Channel = MessageChannel;
+    let click;
+    globalThis.addEventListener(
+      &quot;click&quot;,
+      (event) =&gt; {
+        if (!event.isTrusted) return;
+        click = undefined;
+        const nodes = apply(path, event, []);
+        for (let i = 0; i &lt; nodes.length; i++) {
+          const node = nodes[i];
+          if (
+            node instanceof Element &amp;&amp;
+            apply(matches, node, [
+              &#x27;[role=&quot;menu&quot;]:popover-open &gt; button[role=&quot;menuitem&quot;][data-dashboard-action=&quot;copyImage&quot;]:enabled:not([aria-disabled=&quot;true&quot;])&#x27;,
+            ]) &amp;&amp;
+            apply(label, node, []) === &quot;Copy as image&quot;
+          ) {
+            click = { event, used: false, expires: now() + 5000 };
+            return;
+          }
+        }
+      },
+      true,
+    );
+    globalThis.addEventListener(
+      &quot;visualization-copy-image&quot;,
+      (event) =&gt; {
+        const current = click;
+        if (
+          !current ||
+          current.used ||
+          !current.event.isTrusted ||
+          !apply(phase, current.event, [])
+        )
+          return;
+        current.used = true;
+        const { port1, port2 } = new Channel();
+        const receipt = new Promise((resolve, reject) =&gt; {
+          const timer = globalThis.setTimeout(() =&gt; {
+            port1.close();
+            resolve(false);
+          }, 5500);
+          port1.onmessage = ({ data }) =&gt; {
+            globalThis.clearTimeout(timer);
+            port1.close();
+            if (data !== true &amp;&amp; current !== click)
+              reject(new Error(&quot;Copy superseded&quot;));
+            else resolve(data === true ? undefined : false);
+          };
+        });
+        // In WebKit only a window message sent during the click, before PNG
+        // encoding or a MessagePort hop, carries the browser&#x27;s user gesture.
+        send(
+          {
+            type: &quot;dashboard-copy-image&quot;,
+            capability: initialGlobals.copyCapability,
+          },
+          &quot;*&quot;,
+          [port2],
+        );
+        event.detail.respondWith(receipt);
+        Promise.resolve(event.detail.png).then(
+          (png) =&gt;
+            port1.postMessage(
+              current === click &amp;&amp; now() &lt;= current.expires ? png : null,
+            ),
+          () =&gt; port1.postMessage(null),
+        );
+      },
+      true,
+    );
+  }
+  const openExternal = ({ href }) =&gt; {
+    if (globalThis.navigator.userActivation?.isActive === true) {
+      postToHost(&quot;open-external&quot;, { href });
+    }
+  };
+  const sendFollowUpMessage = ({ context, prompt, title }) =&gt; {
+    if (globalThis.navigator.userActivation?.isActive === true) {
+      postToHost(&quot;follow-up&quot;, { context, prompt, title });
+    }
+    return Promise.resolve();
+  };
+  /**
+   * @param {Record&lt;string, unknown&gt; | ((previous: Record&lt;string, unknown&gt; | null) =&gt; Record&lt;string, unknown&gt;)} next
+   * @returns {Promise&lt;void&gt;}
+   */
+  const setWidgetState = async (next) =&gt; {
+    const nextState = typeof next === &quot;function&quot; ? next(state) : next;
+    if (
+      nextState == null ||
+      typeof nextState !== &quot;object&quot; ||
+      isArray(nextState)
+    ) {
+      throw new TypeError(&quot;Widget state must be a JSON object&quot;);
+    }
+    const inputState = stringify(
+      nextState,
+      (_key, /** @type {unknown} */ value) =&gt; {
+        if (
+          typeof value === &quot;undefined&quot; ||
+          typeof value === &quot;function&quot; ||
+          typeof value === &quot;symbol&quot; ||
+          (typeof value === &quot;number&quot; &amp;&amp; !Number.isFinite(value))
+        ) {
+          throw new TypeError(&quot;Widget state must be a JSON object&quot;);
+        }
+        return value;
+      },
+    );
+    const parsedState = parse(inputState);
+    if (
+      parsedState == null ||
+      typeof parsedState !== &quot;object&quot; ||
+      isArray(parsedState)
+    ) {
+      throw new TypeError(&quot;Widget state must be a JSON object&quot;);
+    }
+    const storedState = {
+      modelContent: null,
+      privateContent: null,
+      ...parsedState,
+    };
+    const serializedState = stringify(storedState);
+    if (encode(serializedState).length &gt; 16 * 1024) {
+      throw new TypeError(
+        &quot;Widget state must be a JSON object of at most 16 KiB&quot;,
+      );
+    }
+    if (
+      hasOwn(storedState, &quot;imageIds&quot;) &amp;&amp;
+      (!isArray(storedState.imageIds) ||
+        storedState.imageIds.some(
+          (/** @type {unknown} */ id) =&gt; typeof id !== &quot;string&quot;,
+        ))
+    ) {
+      throw new TypeError(&quot;Widget state imageIds must be an array of strings&quot;);
+    }
+    if (storedState.imageIds?.length &gt; 0) {
+      throw Object.assign(
+        new TypeError(&quot;Visualization state does not support image attachments&quot;),
+        { code: -32602, data: { code: &quot;images_unsupported&quot; } },
+      );
+    }
+    state = storedState;
+    globalThis.openai.widgetState = state;
+    globalThis.dispatchEvent(
+      new CustomEvent(&quot;openai:set_globals&quot;, {
+        detail: { globals: { widgetState: state } },
+      }),
+    );
+    if (statePersistence === &quot;none&quot;) {
+      throw persistenceError();
+    }
+    const id = ++nextStateRequestId;
+    return new Promise((resolve, reject) =&gt; {
+      const timeout = globalThis.setTimeout(() =&gt; {
+        pendingStateWrites.delete(id);
+        reject(persistenceError());
+      }, 30_000);
+      pendingStateWrites.set(id, { resolve, reject, timeout, serializedState });
+      postToHost(&quot;widget-state-write&quot;, { id, state: serializedState });
+    });
+  };
+  const bindingElement = document.getElementById(&quot;codex-visualization-bindings&quot;);
+  const mockElement = document.getElementById(&quot;codex-connector-mocks&quot;);
+  const fileElement = document.getElementById(&quot;codex-preview-files&quot;);
+  const connectorGlobals = {};
+  if (bindingElement != null || mockElement != null || fileElement != null) {
+    const bindings = parse(bindingElement?.textContent ?? &quot;{}&quot;);
+    bindingElement?.remove();
+    const values = new Map();
+    for (const [name, binding] of Object.entries(bindings)) {
+      if (binding.type === &quot;json&quot;) values.set(name, structuredClone(binding.value));
+    }
+    const pending = [bindings];
+    while (pending.length) {
+      const object = pending.pop();
+      Object.freeze(object);
+      for (const child of Object.values(object)) {
+        if (child !== null &amp;&amp; typeof child === &quot;object&quot;) pending.push(child);
+      }
+    }
+    const updates = [];
+    if (mockElement != null) {
+      const mocks = Object.entries(parse(mockElement.textContent));
+      mockElement.remove();
+      for (const [name, value] of mocks) {
+        values.set(name, value);
+        updates.push({ name, revision: 1, state: &quot;ready&quot;, value: { type: &quot;json&quot;, value } });
+      }
+    }
+    if (fileElement != null) {
+      const files = parse(fileElement.textContent);
+      fileElement.remove();
+      const blobs = new Map();
+      const urls = [];
+      for (const [name, binding] of Object.entries(bindings)) {
+        if (binding.type !== &quot;file&quot; || !hasOwn(files, binding.path)) continue;
+        const file = files[binding.path];
+        let blob = blobs.get(binding.path);
+        if (blob == null) {
+          const bytes = Uint8Array.fromBase64?.(file.base64) ??
+            Uint8Array.from(atob(file.base64), (char) =&gt; char.charCodeAt(0));
+          blob = new Blob([bytes], { type: file.mimeType });
+          blobs.set(binding.path, blob);
+        }
+        const url = URL.createObjectURL(blob);
+        urls.push(url);
+        values.set(name, { name: file.name, blob, url });
+        updates.push({ name, revision: 1, state: &quot;ready&quot;, value: { type: &quot;file&quot;, ...file } });
+      }
+      globalThis.addEventListener(&quot;pagehide&quot;, (event) =&gt; {
+        // A persisted pagehide can restore this same document and its subscriptions.
+        if (event.persisted) return;
+        for (const url of urls) URL.revokeObjectURL(url);
+        urls.length = 0;
+      });
+    }
+    if (mockElement != null || fileElement != null) connectorGlobals.visualizationData = { updates };
+    connectorGlobals.visualization = {
+      get bindings() {
+        return bindings;
+      },
+      /** @param {string} name @param {(value: unknown) =&gt; void} callback */
+      onData(name, callback) {
+        if (typeof callback !== &quot;function&quot;) {
+          throw new TypeError(&quot;onData requires a callback&quot;);
+        }
+        try {
+          callback(values.get(name));
+        } catch (error) {
+          // oxlint-disable-next-line no-console -- Keep authored callback failures local.
+          console.error(&quot;Live visualization data callback failed&quot;, error);
+        }
+        // A static preview delivers the current value once per subscription.
+        return () =&gt; {};
+      },
+    };
+  }
+  const syncTheme = () =&gt; {
+    const theme = mediaQuery.matches ? &quot;dark&quot; : &quot;light&quot;;
+    root.dataset.theme = theme;
+    globalThis.openai = {
+      ...globalThis.openai,
+      ...connectorGlobals,
+      openExternal,
+      sendFollowUpMessage,
+      setWidgetState,
+      theme,
+      visualizationStyleVariables: {},
+      visualizationTheme: theme,
+      widgetState: state,
+      statePersistence,
+      stateModelContext: &quot;none&quot;,
+    };
+    globalThis.dispatchEvent(
+      new CustomEvent(&quot;openai:set_globals&quot;, {
+        detail: { globals: globalThis.openai },
+      }),
+    );
+  };
+  const sendHeight = () =&gt; {
+    postToHost(&quot;height&quot;, {
+      height: Math.ceil(
+        Math.max(
+          document.body.scrollHeight,
+          document.body.getBoundingClientRect().height,
+        ),
+      ),
+    });
+  };
+
+  globalThis.addEventListener(
+    &quot;message&quot;,
+    (event) =&gt; {
+      const data = apply(getMessageData, event, []);
+      const ports = apply(getMessagePorts, event, []);
+      const source = apply(getMessageSource, event, []);
+      if (
+        hostPort != null ||
+        source !== parentWindow ||
+        typeof data !== &quot;object&quot; ||
+        data?.type !== &quot;codex-visualization-initialize&quot; ||
+        !isArray(ports) ||
+        ports.length !== 1
+      ) {
+        return;
+      }
+      apply(stopMessagePropagation, event, []);
+      const nextHostPort = ports[0];
+      try {
+        apply(addHostMessageListener, nextHostPort, [
+          &quot;message&quot;,
+          (event) =&gt; {
+            const data = apply(getMessageData, event, []);
+            if (typeof data === &quot;object&quot; &amp;&amp; data?.type === &quot;measure&quot;) {
+              sendHeight();
+            } else if (
+              typeof data === &quot;object&quot; &amp;&amp;
+              data?.type === &quot;widget-state-result&quot;
+            ) {
+              /** @type {unknown} */
+              const id = data.id;
+              if (typeof id !== &quot;number&quot;) {
+                return;
+              }
+              const pending = pendingStateWrites.get(id);
+              if (pending != null) {
+                pendingStateWrites.delete(id);
+                globalThis.clearTimeout(pending.timeout);
+                if (data.ok === true) {
+                  pending.resolve();
+                } else {
+                  pending.reject(persistenceError());
+                }
+              }
+            }
+          },
+        ]);
+        apply(startHostPort, nextHostPort, []);
+      } catch {
+        return;
+      }
+      hostPort = nextHostPort;
+      for (const [id, { serializedState }] of pendingStateWrites) {
+        postToHost(&quot;widget-state-write&quot;, { id, state: serializedState });
+      }
+      sendHeight();
+    },
+    { capture: true },
+  );
+  document.currentScript?.remove();
+  mediaQuery.addEventListener(&quot;change&quot;, syncTheme);
+  globalThis.addEventListener(&quot;click&quot;, (event) =&gt; {
+    if (event.defaultPrevented) {
+      return;
+    }
+    let element = null;
+    if (event.target instanceof globalThis.Element) {
+      element = event.target;
+    } else if (event.target instanceof globalThis.Node) {
+      element = event.target.parentElement;
+    }
+    const link = element?.closest(&quot;a[href]&quot;);
+    const href = link?.getAttribute(&quot;href&quot;);
+    if (href == null) {
+      return;
+    }
+    if (href.startsWith(&quot;#&quot;)) {
+      let id;
+      try {
+        id = decodeURIComponent(href.slice(1));
+      } catch {
+        return;
+      }
+      const target = id.length === 0 ? root : document.getElementById(id);
+      if (
+        target == null ||
+        globalThis.navigator.userActivation?.isActive !== true
+      ) {
+        return;
+      }
+      event.preventDefault();
+      postToHost(&quot;scroll-to&quot;, {
+        top: target.getBoundingClientRect().top + globalThis.scrollY,
+      });
+      return;
+    }
+    event.preventDefault();
+    openExternal({ href });
+  });
+  new ResizeObserver(sendHeight).observe(document.body);
+  syncTheme();
+})();
+&lt;/script&gt;
+&lt;div id=&quot;zpr&quot; aria-label=&quot;Zerune pull requests&quot;&gt;&lt;/div&gt;
+&lt;style&gt;
+#zpr{--base:light-dark(#fff,#191919);--wash:light-dark(#f7f7f6,#202020);--chrome:light-dark(#efefed,#141414);--ink:light-dark(#232322,#ecece9);--dim:light-dark(#696967,#aaa9a5);--rule:light-dark(#e4e4e1,#343432);--over:light-dark(#ebebe9,#323230);--blue:light-dark(#215ec7,#90baff);--green:light-dark(#14723f,#71dca3);--red:light-dark(#b73a41,#ff9397);--amber:light-dark(#995915,#efbc71);--violet:light-dark(#8346af,#d9a1f5);--selected:light-dark(#e6eeff,#26344e);--add:light-dark(#e4f7eb,#163427);--sub:light-dark(#ffebeb,#402328);--mono:ui-monospace,SFMono-Regular,Consolas,monospace;container-type:inline-size;background:var(--chrome);color:var(--ink);font:13px/1.45 -apple-system,BlinkMacSystemFont,&quot;Segoe UI&quot;,sans-serif;border:1px solid var(--rule);border-radius:14px;overflow:hidden;position:relative;text-align:left}
+#zpr *{box-sizing:border-box}
+#zpr :is(button,input,textarea,select){font:inherit;color:inherit;margin:0;box-shadow:none;letter-spacing:inherit}
+#zpr button{background:transparent;border:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:28px;padding:4px 8px;border-radius:6px;white-space:nowrap;line-height:1.35;font-weight:500;cursor:default}
+#zpr button:hover:not(:disabled){background:var(--over);color:var(--ink)}
+#zpr button:disabled{opacity:.42}
+#zpr :is(button,select,input,textarea):focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+#zpr .solid,#zpr .solid:hover:not(:disabled){background:var(--ink);color:var(--base);padding:7px 13px}
+#zpr .solid:hover{opacity:.88}
+#zpr .stroke{border:1px solid var(--rule);background:var(--base);padding:6px 10px}
+#zpr svg{width:15px;height:15px;flex:none;stroke-width:1.7}
+#zpr .row{display:flex;align-items:center;gap:8px;min-width:0}
+#zpr .wrap{flex-wrap:wrap}
+#zpr .fill{flex:1;min-width:0}
+#zpr .small{font-size:12px}
+#zpr .dim{color:var(--dim)}
+#zpr .green{color:var(--green)}
+#zpr .red{color:var(--red)}
+#zpr .blue{color:var(--blue)}
+#zpr .amber{color:var(--amber)}
+#zpr .mono{font:12px var(--mono);font-variant-numeric:tabular-nums}
+#zpr .top{padding:0 12px;min-height:43px;gap:5px;font-size:12px}
+#zpr .lights{display:flex;gap:6px;margin-right:13px}
+#zpr .lights i{height:11px;width:11px;border-radius:50%;background:#ff6058}
+#zpr .lights i:nth-child(2){background:#ffbd44}
+#zpr .lights i:last-child{background:#29c744}
+#zpr .brand{background:#2666d6;color:white;font:900 14px/20px system-ui;text-align:center;width:20px;border-radius:5px;margin-right:3px}
+#zpr .glass{background:var(--base);margin:0 6px 6px;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+#zpr .hero{padding:19px 21px 12px}
+#zpr h2,#zpr h3,#zpr p{margin:0;color:inherit;line-height:1.4;overflow-wrap:anywhere}
+#zpr h2{font-size:21px;font-weight:600;letter-spacing:-.65px}
+#zpr h3{font-size:14px;font-weight:600}
+#zpr .meta{margin-top:9px;font-size:12px;gap:7px}
+#zpr .meta .mono{color:var(--blue);background:var(--selected);padding:3px 6px;border-radius:4px;overflow-wrap:anywhere}
+#zpr .pill{display:inline-flex;gap:4px;align-items:center;border-radius:20px;padding:3px 8px;font-size:12px;font-weight:500;background:var(--add);color:var(--green)}
+#zpr .av{display:inline-grid;place-items:center;width:23px;height:23px;flex:none;border-radius:50%;font:600 10px system-ui;background:#cddffc;color:#24488d}
+#zpr .av[data-n=&quot;M&quot;]{background:#fed6b9;color:#803d1b}
+#zpr .av[data-n=&quot;L&quot;]{background:#dcd2ff;color:#523c86}
+#zpr .av[data-n=&quot;Y&quot;]{background:#c2efdf;color:#1c624a}
+#zpr .tabs{padding:0 18px;gap:14px;border-bottom:1px solid var(--rule);min-height:40px}
+#zpr .tab{height:40px;padding:0 3px;border-radius:0;color:var(--dim);border-bottom:2px solid transparent}
+#zpr .tab.on{border-color:var(--ink);color:var(--ink);font-weight:600}
+#zpr .num{background:var(--over);padding:1px 5px;border-radius:5px;font:11px/16px var(--mono);color:var(--dim)}
+#zpr .main{display:flex;height:548px;position:relative}
+#zpr .tree{width:var(--tree,232px);flex:none;border-right:1px solid var(--rule);background:var(--wash);overflow:auto;padding:0 9px 14px}
+#zpr .head{height:44px;padding:0 6px}
+#zpr .field{background:var(--base);border:1px solid var(--rule);padding:0 9px;border-radius:7px;color:var(--dim);height:32px;margin:0 3px 12px}
+#zpr .field input{background:transparent;color:var(--ink);border:0;width:100%;min-width:0;padding:0;font-size:12px}
+#zpr .file,#zpr .folder{width:100%;justify-content:flex-start;text-align:left;font-size:12px;gap:6px;height:30px}
+#zpr .folder{margin-top:3px;padding-left:4px}
+#zpr .file{padding-left:25px;font-weight:400}
+#zpr .file.on,#zpr .file.on:hover,#zpr .tint{background:var(--selected);color:var(--blue)}
+#zpr .file .mono{font-size:11px}
+#zpr .file svg{width:14px}
+#zpr .tools{padding:6px 10px;gap:4px;min-height:45px;border-bottom:1px solid var(--rule);font-size:12px}
+#zpr .tools button,#zpr .icon{padding:4px 6px}
+#zpr .seg{display:inline-flex;padding:2px;background:var(--chrome);border-radius:7px;gap:2px;color:var(--dim)}
+#zpr .seg button{min-height:24px;padding:3px 7px;font-size:12px}
+#zpr .seg .on{background:var(--base);color:var(--ink);box-shadow:0 1px 3px #0002;border-radius:5px}
+#zpr .content{display:flex;flex-direction:column;min-width:0;flex:1}
+#zpr .scroll{overflow:auto;flex:1;min-height:0;scrollbar-width:thin;scrollbar-color:var(--rule) transparent}
+#zpr .path{padding:8px 14px;background:var(--wash);border-bottom:1px solid var(--rule);min-height:42px;overflow-wrap:anywhere}
+#zpr .patch+.patch{margin-top:22px;border-top:1px solid var(--rule)}
+#zpr .hunk{display:flex;width:100%;justify-content:flex-start;padding:6px 15px;gap:12px;border-radius:0;background:color-mix(in srgb,var(--selected) 63%,var(--base));font:11px var(--mono);color:var(--blue);white-space:normal;text-align:left}
+#zpr .line{display:flex;align-items:stretch;width:100%;font:var(--code,12px)/1.85 var(--mono)}
+#zpr .half{display:flex;min-width:0;flex:1;align-items:flex-start}
+#zpr .half+.half{border-left:1px solid var(--rule)}
+#zpr .plus{background:var(--add)}
+#zpr .minus{background:var(--sub)}
+#zpr .gutter{font:inherit;font-size:11px;line-height:inherit;min-height:0;align-self:stretch;color:var(--dim);border-radius:0;padding:0 6px;gap:0;position:relative}
+#zpr .gutter span{width:32px;text-align:right}
+#zpr .gutter:hover:after{content:&quot;+&quot;;position:absolute;inset:1px auto auto 3px;width:18px;border-radius:4px;background:var(--blue);color:var(--base);line-height:18px}
+#zpr .sign{width:20px;flex:none;text-align:center}
+#zpr .src{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;padding-right:6px}
+#zpr .kw{color:var(--violet)}
+#zpr .fn{color:var(--blue)}
+#zpr .str{color:var(--green)}
+#zpr .thread,#zpr .compose{border:1px solid var(--rule);background:var(--base);border-radius:9px;padding:12px 14px;margin:9px 16px 10px 79px;box-shadow:0 1px 3px #00000008;overflow-wrap:anywhere}
+#zpr .thread p{margin:6px 0 7px;white-space:pre-wrap}
+#zpr .thread button{font-size:12px;min-height:24px}
+#zpr .thread .reply{padding-top:10px;margin-top:8px;border-top:1px solid var(--rule)}
+#zpr .thread .where{white-space:normal;text-align:left;overflow-wrap:anywhere}
+#zpr .foot{font-size:12px;color:var(--dim);padding:7px 15px;border-top:1px solid var(--rule);min-height:35px}
+#zpr .meter{width:65px;height:4px;border-radius:4px;background:var(--rule);overflow:hidden}
+#zpr .meter i{height:100%;display:block;background:var(--green)}
+#zpr .paper{max-width:780px;margin:auto;padding:22px 24px}
+#zpr .paper .thread,#zpr .paper .compose{margin:12px 0}
+#zpr .paper p{line-height:1.65}
+#zpr .section{padding:16px 0;border-bottom:1px solid var(--rule)}
+#zpr .section h3{margin-bottom:8px}
+#zpr .listitem{display:flex;width:100%;justify-content:flex-start;border-radius:0;white-space:normal;text-align:left;gap:13px;padding:16px 12px;border-bottom:1px solid var(--rule)}
+#zpr .listitem strong{font-size:14px;font-weight:550;display:block;margin-bottom:6px}
+#zpr .listitem .av{width:18px;height:18px;font-size:9px}
+#zpr .veil{position:absolute;inset:0;background:#10111855;display:flex;justify-content:center;align-items:flex-start;padding:65px 12px 12px;z-index:5}
+#zpr .dialog{padding:20px;width:min(440px,100%);background:var(--base);border:1px solid var(--rule);border-radius:13px;box-shadow:0 14px 60px #0003;display:grid;gap:13px}
+#zpr textarea{display:block;width:100%;resize:vertical;min-height:66px;background:var(--wash);border:1px solid var(--rule);border-radius:7px;padding:10px;margin:8px 0}
+#zpr .toast{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);padding:10px 16px;background:var(--ink);color:var(--base);border-radius:8px;z-index:8;width:max-content;max-width:92%}
+#zpr .choice{padding:9px;display:flex;align-items:center;gap:9px}
+#zpr .choice:has(:checked){background:var(--wash);border-radius:6px}
+#zpr .path input{accent-color:var(--blue)}
+#zpr .narrow{display:none}
+#zpr .file .fill{overflow:hidden;text-overflow:ellipsis}
+#zpr .thread .compose{margin:8px 0;padding:0;border:0;box-shadow:none}
+#zpr button.optional{display:inline-flex}
+#zpr .hero .row .small{font-size:12px}
+#zpr .scroll{overscroll-behavior:contain}
+#zpr .dialog textarea{max-height:230px}
+@container (max-width:660px){
+#zpr button.optional{display:none}
+#zpr .tools .fill{flex-basis:0}
+#zpr .hero .row .small{padding:6px 8px}
+}
+@container (max-width:800px){
+#zpr .tree{width:190px}
+#zpr .hero{padding:14px}
+#zpr .hero h2{font-size:18px}
+#zpr .tools{gap:3px}
+#zpr .less{display:none}
+#zpr .thread,#zpr .compose{margin-left:20px}
+#zpr .tabs{gap:9px;padding:0 10px}
+#zpr .tools button{padding:4px}
+}
+@container (max-width:660px){
+#zpr .tree{position:absolute;inset:0 auto 0 0;width:min(245px,90%);z-index:3;box-shadow:6px 6px 18px #0002}
+#zpr .optional,#zpr .lights{display:none}
+#zpr .narrow{display:inline-flex}
+#zpr .tabs{gap:6px;font-size:12px}
+#zpr .tab{gap:4px}
+#zpr .hero&gt;.row:first-child{flex-wrap:wrap}
+#zpr .hero h2{flex-basis:100%}
+#zpr .top{padding:0 7px}
+#zpr .thread,#zpr .compose{margin:9px}
+#zpr .paper{padding:14px}
+#zpr .gutter span{width:21px}
+#zpr .gutter{padding:0 3px}
+#zpr .sign{width:14px}
+#zpr .foot{padding:7px}
+}
+@container (max-width:425px){
+#zpr .tinyhide,#zpr .tab svg{display:none}
+#zpr .tabs{gap:3px;justify-content:space-between;padding:0 6px}
+#zpr .tab{padding:0 1px}
+#zpr .seg button{font-size:11px}
+#zpr .hero{padding:11px}
+#zpr .listitem{padding:12px 2px;gap:7px}
+#zpr .main{height:590px}
+#zpr .src{font-size:11px}
+#zpr .thread{padding:9px}
+}
+&lt;/style&gt;
+&lt;script&gt;
+(()=&gt;{
+const root=document.getElementById(&#x27;zpr&#x27;)
+const $=q=&gt;root.querySelector(q)
+const esc=x=&gt;String(x).replaceAll(&#x27;&amp;&#x27;,&#x27;&amp;amp;&#x27;).replaceAll(&#x27;&lt;&#x27;,&#x27;&amp;lt;&#x27;).replaceAll(&#x27;&gt;&#x27;,&#x27;&amp;gt;&#x27;).replaceAll(&#x27;&quot;&#x27;,&#x27;&amp;quot;&#x27;)
+const icon=n=&gt;&#x27;&lt;i data-lucide=&quot;&#x27;+n+&#x27;&quot; aria-hidden=&quot;true&quot;&gt;&lt;/i&gt;&#x27;
+const btn=(a,html,cls=&#x27;&#x27;,tip=&#x27;&#x27;)=&gt;&#x27;&lt;button type=&quot;button&quot; class=&quot;&#x27;+cls+&#x27;&quot; data-act=&quot;&#x27;+a+&#x27;&quot; &#x27;+(tip?&#x27;aria-label=&quot;&#x27;+esc(tip)+&#x27;&quot; data-tooltip=&quot;&#x27;+esc(tip)+&#x27;&quot;&#x27;:&#x27;&#x27;)+&#x27;&gt;&#x27;+html+&#x27;&lt;/button&gt;&#x27;
+const ib=(a,n,t,cl=&#x27;&#x27;)=&gt;btn(a,icon(n),&#x27;icon &#x27;+cl,t)
+const avatar=n=&gt;&#x27;&lt;span class=&quot;av&quot; data-n=&quot;&#x27;+n[0]+&#x27;&quot;&gt;&#x27;+n.slice(0,2).toUpperCase()+&#x27;&lt;/span&gt;&#x27;
+const flex=&#x27;&lt;span class=&quot;fill&quot;&gt;&lt;/span&gt;&#x27;
+const file=(path,start,rows)=&gt;({path,start,rows:rows.split(&#x27;|&#x27;),viewed:false})
+const thread=(at,line,user,body,time=&#x27;18m ago&#x27;,old=false)=&gt;({at,line,user,body,time,old,replies:[],resolved:false})
+const make=(id,title,author,branch,age,ci,body,files,comments)=&gt;({id,title,author,branch,age,ci,body,files,comments,verdict:&#x27;&#x27;,draft:&#x27;&#x27;,agent:&#x27;&#x27;})
+const prs=[
+make(142,&#x27;Restore scroll position when switching tabs&#x27;,&#x27;Maya&#x27;,&#x27;fix/tab-scroll&#x27;,&#x27;12m&#x27;,&#x27;passed&#x27;,
+&#x27;Switching away from a long conversation used to jump back to the latest message. This keeps the first visible message and its offset for each tab. A conversation pinned to the bottom still follows new messages.&#x27;,[
+file(&#x27;src/session/scroll.rs&#x27;,41,&#x27; impl Timeline {|     fn restore(&amp;mut self, tab: TabId) {|-        self.scroll_to_end();|+        let mark = self.positions.get(&amp;tab);|+        match mark {|+            Some(anchor) =&gt; self.reveal(anchor),|+            None =&gt; self.scroll_to_end(),|+        }|     }| |+    fn remember(&amp;mut self, tab: TabId) {|+        let anchor = self.first_visible();|+        self.positions.insert(tab, anchor);|+    }| }&#x27;),
+file(&#x27;src/session/timeline.rs&#x27;,85,&#x27; pub fn leave(&amp;mut self, id: TabId) {|-    self.clear_view();|+    self.timeline.remember(id);|+    self.detach_view();| }| | pub fn enter(&amp;mut self, id: TabId) {|     self.mount(id);|+    self.timeline.restore(id);| }&#x27;),
+file(&#x27;src/session/state.rs&#x27;,13,&#x27; struct SessionState {|     current: TabId,|+    positions: HashMap&lt;TabId, Anchor&gt;,| }| |+struct Anchor {|+    message: MessageId,|+    offset: f32,|+}&#x27;),
+file(&#x27;src/shell/tabs.rs&#x27;,112,&#x27; fn close(&amp;mut self, id: TabId) {|     self.tabs.remove(id);|+    self.positions.remove(&amp;id);|     self.focus_next();| }&#x27;),
+file(&#x27;src/shell/navigation.rs&#x27;,29,&#x27; fn switch(&amp;mut self, next: TabId) {|-    self.route = next;|+    self.leave(self.route);|+    self.route = next;|+    self.enter(next);| }&#x27;),
+file(&#x27;docs/navigation.md&#x27;,10,&#x27; ## Switching tabs| |-The timeline opens at the latest message.|+Each open tab keeps your reading position.|+Close the tab to forget its saved position.&#x27;)
+],[thread(0,45,&#x27;Leo&#x27;,&#x27;What happens if the anchor message was deleted while this tab was in the background?&#x27;),thread(1,92,&#x27;Maya&#x27;,&#x27;Restoring after mount keeps the first frame in the right place.&#x27;,&#x27;31m ago&#x27;),thread(3,114,&#x27;Leo&#x27;,&#x27;Good catch. This keeps the map bounded by the number of open tabs.&#x27;,&#x27;42m ago&#x27;),thread(-1,0,&#x27;Maya&#x27;,&#x27;I also checked switching tabs while the agent is streaming. The active conversation keeps following the last message.&#x27;,&#x27;1h ago&#x27;)]),
+make(139,&#x27;Keep review threads visible across file renames&#x27;,&#x27;You&#x27;,&#x27;review/rename-anchors&#x27;,&#x27;38m&#x27;,&#x27;running&#x27;,&#x27;Use the old and new paths when locating a conversation. A renamed file can keep its review history without moving an outdated comment onto a different line.&#x27;,[
+file(&#x27;src/review/anchors.rs&#x27;,26,&#x27; fn matches(path: &amp;str, file: &amp;File) -&gt; bool {|-    file.path == path|+    if file.path == path {|+        return true;|+    }|+    file.old_path.as_deref() == Some(path)| }&#x27;),
+file(&#x27;src/review/tree.rs&#x27;,14,&#x27; fn badge(file: &amp;File) -&gt; usize {|-    count(&amp;file.path)|+    count_matching(file)| }&#x27;)
+],[thread(0,30,&#x27;Maya&#x27;,&#x27;Can we show the original filename in the discussion too?&#x27;)]),
+make(137,&#x27;Reduce idle memory in background sessions&#x27;,&#x27;Arun&#x27;,&#x27;perf/idle&#x27;,&#x27;2h&#x27;,&#x27;failed&#x27;,&#x27;Release unused previews when a session becomes idle. Keep the active preview available for immediate switching.&#x27;,[
+file(&#x27;src/session/idle.rs&#x27;,16,&#x27; pub fn on_rest(&amp;mut self) {|-    self.cache.clear();|+    let active = self.active();|+    self.cache.retain_active(active);|+    self.cache.shrink_to(8);| }&#x27;),
+file(&#x27;src/session/cache.rs&#x27;,52,&#x27; fn capacity() -&gt; usize {|-    64|+    16| }&#x27;)
+],[thread(0,19,&#x27;Leo&#x27;,&#x27;Should the limit depend on the preview size?&#x27;)]),
+make(135,&#x27;Add keyboard shortcuts for file navigation&#x27;,&#x27;You&#x27;,&#x27;keys/files&#x27;,&#x27;4h&#x27;,&#x27;passed&#x27;,&#x27;Move to the next or previous changed file from the keyboard, including when the file sidebar is closed.&#x27;,[
+file(&#x27;src/shell/keys.rs&#x27;,72,&#x27; match key {|+    Key::Left =&gt; review.previous(),|+    Key::Right =&gt; review.next(),|     _ =&gt; return,| }&#x27;),
+file(&#x27;docs/shortcuts.md&#x27;,6,&#x27; ## Review|+Left arrow moves to the previous file.|+Right arrow moves to the next file.&#x27;)
+],[thread(-1,0,&#x27;Arun&#x27;,&#x27;Looks good with the sidebar closed.&#x27;)]),
+make(131,&#x27;Show branch names in the project picker&#x27;,&#x27;Leo&#x27;,&#x27;ui/branch-labels&#x27;,&#x27;1d&#x27;,&#x27;passed&#x27;,&#x27;Display the current branch next to each project so worktrees are easier to distinguish.&#x27;,[
+file(&#x27;src/shell/picker.rs&#x27;,31,&#x27; fn project_row(project: Project) -&gt; Row {|-    row(project.name)|+    row(project.name)|+        .detail(project.branch)| }&#x27;)
+],[]),
+make(128,&#x27;Document local agent setup&#x27;,&#x27;Maya&#x27;,&#x27;docs/agent-setup&#x27;,&#x27;2d&#x27;,&#x27;passed&#x27;,&#x27;Explain how to start a local agent session from a draft.&#x27;,[
+file(&#x27;docs/agents.md&#x27;,8,&#x27; ## Local agents|+Open a new draft and choose Local.|+Select a project before sending the prompt.&#x27;)
+],[])]
+prs[0].comments[2].resolved=true
+const prefs={tree:232,code:12}
+const initial={pr:0,tab:&#x27;Changes&#x27;,file:0,filter:&#x27;All&#x27;,query:&#x27;&#x27;,mode:&#x27;Single&#x27;,style:&#x27;Unified&#x27;,only:false,tree:null}
+let s={...initial},popup=&#x27;&#x27;,collapsed=new Set(),fileQuery=&#x27;&#x27;,writing=&#x27;&#x27;,expanded=new Set(),answer=&#x27;&#x27;,listY=0,timer,decision=&#x27;Comment&#x27;,focusThread=-1
+const current=()=&gt;prs[s.pr]
+const showTree=()=&gt;s.tree===null?root.clientWidth&gt;660:s.tree
+const count=(f,c)=&gt;f.rows.filter(r=&gt;r[0]===c).length
+const stats=files=&gt;&#x27;&lt;span class=&quot;mono green&quot;&gt;+&#x27;+files.reduce((t,f)=&gt;t+count(f,&#x27;+&#x27;),0)+&#x27;&lt;/span&gt;&lt;span class=&quot;mono red&quot;&gt;−&#x27;+files.reduce((t,f)=&gt;t+count(f,&#x27;-&#x27;),0)+&#x27;&lt;/span&gt;&#x27;
+const seg=(key,values)=&gt;&#x27;&lt;div class=&quot;seg&quot;&gt;&#x27;+values.map(v=&gt;btn(key+&#x27;:&#x27;+v,v,s[key]===v?&#x27;on&#x27;:&#x27;&#x27;)).join(&#x27;&#x27;)+&#x27;&lt;/div&gt;&#x27;
+const tabs=(key,values)=&gt;values.map(([v,n,i])=&gt;btn(key+&#x27;:&#x27;+v,(i?icon(i):&#x27;&#x27;)+v+(n==null?&#x27;&#x27;:&#x27; &lt;span class=&quot;num&quot;&gt;&#x27;+n+&#x27;&lt;/span&gt;&#x27;),&#x27;tab &#x27;+(s[key]===v?&#x27;on&#x27;:&#x27;&#x27;))).join(&#x27;&#x27;)
+function chrome(p){
+return &#x27;&lt;div class=&quot;row top&quot;&gt;&lt;div class=&quot;lights&quot;&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;i&gt;&lt;/i&gt;&lt;/div&gt;&lt;b class=&quot;brand&quot;&gt;Z&lt;/b&gt;&lt;span class=&quot;optional&quot;&gt;Zerune&lt;/span&gt;&lt;span class=&quot;dim optional&quot;&gt;/&lt;/span&gt;&#x27;+
+(p?btn(&#x27;back&#x27;,icon(&#x27;arrow-left&#x27;)+&#x27; Pull requests&#x27;):&#x27;&lt;strong&gt;Pull requests&lt;/strong&gt;&#x27;)+
+&#x27;&lt;span class=&quot;dim tinyhide&quot;&gt;/&lt;/span&gt;&lt;span class=&quot;dim tinyhide&quot;&gt;aohoyd/zerune&lt;/span&gt;&#x27;+
+(p?&#x27;&lt;span class=&quot;dim&quot;&gt;/&lt;/span&gt; #&#x27;+p.id:&#x27;&#x27;)+flex+
+(p?ib(&#x27;prevPR&#x27;,&#x27;chevron-up&#x27;,&#x27;Previous request&#x27;)+ib(&#x27;nextPR&#x27;,&#x27;chevron-down&#x27;,&#x27;Next request&#x27;):&#x27;&#x27;)+&#x27;&lt;/div&gt;&#x27;
+}
+function checks(p){
+const [cl,i,t]=p.ci===&#x27;passed&#x27;?[&#x27;green&#x27;,&#x27;circle-check&#x27;,&#x27;Checks passed&#x27;]:p.ci===&#x27;running&#x27;?[&#x27;amber&#x27;,&#x27;clock-3&#x27;,&#x27;Checks running&#x27;]:[&#x27;red&#x27;,&#x27;circle-x&#x27;,&#x27;Checks failed&#x27;]
+return &#x27;&lt;span class=&quot;row &#x27;+cl+&#x27;&quot;&gt;&#x27;+icon(i)+t+&#x27;&lt;/span&gt;&#x27;
+}
+function matching(){
+return prs.map((p,i)=&gt;({p,i})).filter(({p})=&gt;(s.filter===&#x27;All&#x27;||(s.filter===&#x27;Authored&#x27;?p.author===&#x27;You&#x27;:p.author!==&#x27;You&#x27;&amp;&amp;p.id!==128))&amp;&amp;s.query.toLowerCase().trim().split(/\s+/).every(w=&gt;(&#x27;#&#x27;+p.id+&#x27; &#x27;+p.title+&#x27; &#x27;+p.author+&#x27; &#x27;+p.branch+&#x27; &#x27;+p.ci).toLowerCase().includes(w)))
+}
+function rows(){
+return matching().map(({p,i})=&gt;btn(&#x27;open:&#x27;+i,&#x27;&lt;span class=&quot;green&quot;&gt;&#x27;+icon(&#x27;git-pull-request&#x27;)+&#x27;&lt;/span&gt;&lt;span class=&quot;fill&quot;&gt;&lt;strong&gt;&#x27;+p.title+&#x27;&lt;/strong&gt;&lt;span class=&quot;row dim small wrap&quot;&gt;&#x27;+avatar(p.author)+p.author+&#x27; · #&#x27;+p.id+&#x27; · &#x27;+p.age+&#x27; ago &lt;span class=&quot;optional&quot;&gt;&#x27;+checks(p)+&#x27;&lt;/span&gt;&#x27;+(p.verdict?&#x27; · &#x27;+p.verdict:&#x27;&#x27;)+&#x27;&lt;/span&gt;&lt;/span&gt;&lt;span class=&quot;row small dim optional&quot;&gt;&#x27;+icon(&#x27;message-square&#x27;)+p.comments.length+&#x27;&lt;/span&gt;&lt;span class=&quot;row&quot;&gt;&#x27;+stats(p.files)+&#x27;&lt;/span&gt;&#x27;,&#x27;listitem&#x27;)).join(&#x27;&#x27;)||&#x27;&lt;p class=&quot;section dim&quot;&gt;No matching pull requests.&lt;/p&gt;&#x27;
+}
+function list(){
+return &#x27;&lt;div class=&quot;scroll&quot; style=&quot;height:700px&quot;&gt;&lt;div class=&quot;paper&quot;&gt;&lt;div class=&quot;row section&quot; style=&quot;border:0&quot;&gt;&lt;h2 class=&quot;fill&quot;&gt;Pull requests&lt;/h2&gt;&#x27;+ib(&#x27;refresh&#x27;,&#x27;refresh-cw&#x27;,&#x27;Refresh requests&#x27;)+&#x27;&lt;/div&gt;&lt;div class=&quot;row dim&quot;&gt;&#x27;+icon(&#x27;folder-git-2&#x27;)+&#x27;aohoyd / zerune&lt;/div&gt;&lt;div class=&quot;row tabs&quot; style=&quot;padding:0;margin:16px 0&quot;&gt;&#x27;+tabs(&#x27;filter&#x27;,[[&#x27;Authored&#x27;,2],[&#x27;Reviewing&#x27;,3],[&#x27;All&#x27;,6]])+&#x27;&lt;/div&gt;&lt;label class=&quot;row field&quot;&gt;&#x27;+icon(&#x27;search&#x27;)+&#x27;&lt;input aria-label=&quot;Search pull requests&quot; id=&quot;zsearch&quot; placeholder=&quot;Search title, number or author&quot; value=&quot;&#x27;+esc(s.query)+&#x27;&quot;&gt;&lt;/label&gt;&lt;div id=&quot;zrows&quot;&gt;&#x27;+rows()+&#x27;&lt;/div&gt;&lt;/div&gt;&lt;/div&gt;&#x27;
+}
+function header(p){
+return &#x27;&lt;div class=&quot;hero&quot;&gt;&lt;div class=&quot;row&quot;&gt;&lt;h2 class=&quot;fill&quot;&gt;&#x27;+p.title+&#x27; &lt;span class=&quot;dim&quot;&gt;#&#x27;+p.id+&#x27;&lt;/span&gt;&lt;/h2&gt;&#x27;+btn(&#x27;agent&#x27;,icon(&#x27;sparkles&#x27;)+(p.agent?&#x27;Agent draft&#x27;:&#x27;Review with agent&#x27;),&#x27;stroke small&#x27;)+btn(&#x27;review&#x27;,(p.verdict||&#x27;Review&#x27;)+icon(&#x27;chevron-down&#x27;),&#x27;solid small&#x27;)+ib(&#x27;more&#x27;,&#x27;ellipsis&#x27;,&#x27;Request actions&#x27;)+&#x27;&lt;/div&gt;&lt;div class=&quot;row wrap meta&quot;&gt;&lt;span class=&quot;pill&quot;&gt;&#x27;+icon(&#x27;git-pull-request&#x27;)+&#x27;Open&lt;/span&gt;&#x27;+avatar(p.author)+p.author+&#x27;&lt;span class=&quot;dim&quot;&gt;·&lt;/span&gt;&lt;span class=&quot;mono&quot;&gt;&#x27;+p.branch+&#x27;&lt;/span&gt;&#x27;+icon(&#x27;arrow-right&#x27;)+&#x27;&lt;span class=&quot;mono&quot;&gt;dev&lt;/span&gt;&lt;span class=&quot;dim less&quot;&gt;updated &#x27;+p.age+&#x27; ago&lt;/span&gt;&lt;/div&gt;&lt;/div&gt;&#x27;+
+&#x27;&lt;div class=&quot;tabs row&quot;&gt;&#x27;+tabs(&#x27;tab&#x27;,[[&#x27;Overview&#x27;,null,&#x27;align-left&#x27;],[&#x27;Changes&#x27;,p.files.length,&#x27;file-diff&#x27;],[&#x27;Discussions&#x27;,p.comments.length,&#x27;messages-square&#x27;]])+&#x27;&lt;span class=&quot;fill optional&quot;&gt;&lt;/span&gt;&#x27;+btn(&#x27;checks&#x27;,checks(p),&#x27;small optional&#x27;)+&#x27;&lt;/div&gt;&#x27;
+}
+function treeRows(p){
+let last=&#x27;&#x27;,out=&#x27;&#x27;
+p.files.forEach((f,i)=&gt;{
+const dir=f.path.slice(0,f.path.lastIndexOf(&#x27;/&#x27;)),name=f.path.split(&#x27;/&#x27;).pop(),n=p.comments.filter(t=&gt;t.at===i).length
+if(!f.path.toLowerCase().includes(fileQuery.toLowerCase())||s.only&amp;&amp;!n)return
+if(dir!==last){
+out+=btn(&#x27;folder:&#x27;+dir,icon(collapsed.has(dir)?&#x27;chevron-right&#x27;:&#x27;chevron-down&#x27;)+icon(&#x27;folder&#x27;)+dir,&#x27;folder dim&#x27;)
+last=dir
+}
+if(collapsed.has(dir)&amp;&amp;!fileQuery)return
+out+=btn(&#x27;file:&#x27;+i,&#x27;&lt;span class=&quot;row &#x27;+(f.viewed?&#x27;green&#x27;:name.endsWith(&#x27;.rs&#x27;)?&#x27;amber&#x27;:&#x27;blue&#x27;)+&#x27;&quot;&gt;&#x27;+icon(f.viewed?&#x27;circle-check&#x27;:name.endsWith(&#x27;.rs&#x27;)?&#x27;file-code-2&#x27;:&#x27;file-text&#x27;)+&#x27;&lt;/span&gt;&lt;span class=&quot;fill&quot;&gt;&#x27;+name+&#x27;&lt;/span&gt;&#x27;+(n?&#x27;&lt;span class=&quot;row dim&quot; style=&quot;gap:3px&quot;&gt;&#x27;+icon(&#x27;message-square&#x27;)+n+&#x27;&lt;/span&gt;&#x27;:&#x27;&#x27;)+&#x27;&lt;span class=&quot;mono amber&quot;&gt;M&lt;/span&gt;&#x27;,&#x27;file &#x27;+(i===s.file?&#x27;on&#x27;:&#x27;&#x27;))
+})
+return out||&#x27;&lt;p class=&quot;small dim&quot;&gt;No matching files&lt;/p&gt;&#x27;
+}
+function sidebar(p){
+return &#x27;&lt;aside class=&quot;tree&quot;&gt;&lt;div class=&quot;row head&quot;&gt;&lt;strong class=&quot;fill&quot;&gt;Files&lt;/strong&gt;&#x27;+stats(p.files)+ib(&#x27;tree&#x27;,&#x27;panel-left-close&#x27;,&#x27;Hide files&#x27;,&#x27;narrow&#x27;)+&#x27;&lt;/div&gt;&lt;label class=&quot;row field&quot;&gt;&#x27;+icon(&#x27;search&#x27;)+&#x27;&lt;input id=&quot;zfilter&quot; aria-label=&quot;Filter files&quot; placeholder=&quot;Filter files&quot; value=&quot;&#x27;+esc(fileQuery)+&#x27;&quot;&gt;&lt;/label&gt;&lt;div id=&quot;ztree&quot;&gt;&#x27;+treeRows(p)+&#x27;&lt;/div&gt;&lt;/aside&gt;&#x27;
+}
+function syntax(src){
+return src.split(/(\b(?:impl|fn|let|pub|struct|match|self|mut|return|if|true|Some|None|usize|bool)\b|[a-z_]+(?=\())/g).map((w,i)=&gt;i%2?&#x27;&lt;span class=&quot;&#x27;+(/^(impl|fn|let|pub|struct|match|self|mut|return|if|true|Some|None|usize|bool)$/.test(w)?&#x27;kw&#x27;:&#x27;fn&#x27;)+&#x27;&quot;&gt;&#x27;+w+&#x27;&lt;/span&gt;&#x27;:esc(w)).join(&#x27;&#x27;)
+}
+function compose(where){
+return &#x27;&lt;div class=&quot;compose&quot;&gt;&lt;label class=&quot;small&quot;&gt;&#x27;+where+&#x27;&lt;textarea id=&quot;zbody&quot; maxlength=&quot;1600&quot; placeholder=&quot;Write a comment…&quot;&gt;&#x27;+esc(answer)+&#x27;&lt;/textarea&gt;&lt;/label&gt;&lt;div class=&quot;row&quot;&gt;&#x27;+flex+btn(&#x27;cancelWrite&#x27;,&#x27;Cancel&#x27;,&#x27;small&#x27;)+btn(&#x27;post&#x27;,writing.startsWith(&#x27;r&#x27;)?&#x27;Reply&#x27;:&#x27;Add comment&#x27;,&#x27;solid small&#x27;)+&#x27;&lt;/div&gt;&lt;/div&gt;&#x27;
+}
+function card(p,t,location=false){
+const i=p.comments.indexOf(t)
+return &#x27;&lt;div class=&quot;thread&quot; id=&quot;zt&#x27;+i+&#x27;&quot;&gt;&#x27;+(location&amp;&amp;t.at&gt;=0?btn(&#x27;jump:&#x27;+i,icon(&#x27;corner-down-right&#x27;)+p.files[t.at].path+&#x27;:&#x27;+t.line+(t.old?&#x27; (old)&#x27;:&#x27;&#x27;),&#x27;blue mono where&#x27;):&#x27;&#x27;)+
+&#x27;&lt;div class=&quot;row small wrap&quot;&gt;&#x27;+avatar(t.user)+&#x27;&lt;strong&gt;&#x27;+t.user+&#x27;&lt;/strong&gt;&lt;span class=&quot;dim&quot;&gt;&#x27;+t.time+&#x27;&lt;/span&gt;&#x27;+flex+(t.resolved?&#x27;&lt;span class=&quot;green&quot;&gt;✓ Resolved&lt;/span&gt;&#x27;:&#x27;&#x27;)+&#x27;&lt;/div&gt;&lt;p&gt;&#x27;+esc(t.body)+&#x27;&lt;/p&gt;&#x27;+
+t.replies.map(r=&gt;&#x27;&lt;div class=&quot;reply&quot;&gt;&lt;div class=&quot;row small&quot;&gt;&#x27;+avatar(&#x27;You&#x27;)+&#x27;You &lt;span class=&quot;dim&quot;&gt;just now&lt;/span&gt;&lt;/div&gt;&lt;p&gt;&#x27;+esc(r)+&#x27;&lt;/p&gt;&lt;/div&gt;&#x27;).join(&#x27;&#x27;)+
+(writing===&#x27;r&#x27;+i?compose(&#x27;Reply to &#x27;+t.user):&#x27;&lt;div class=&quot;row wrap dim&quot;&gt;&#x27;+btn(&#x27;reply:&#x27;+i,icon(&#x27;reply&#x27;)+&#x27;Reply&#x27;)+btn(&#x27;attach:&#x27;+i,icon(&#x27;sparkles&#x27;)+&#x27;Discuss with agent&#x27;)+flex+btn(&#x27;resolve:&#x27;+i,icon(t.resolved?&#x27;undo-2&#x27;:&#x27;check&#x27;)+(t.resolved?&#x27;Reopen&#x27;:&#x27;Resolve&#x27;))+&#x27;&lt;/div&gt;&#x27;)+&#x27;&lt;/div&gt;&#x27;
+}
+function patch(p,i){
+const f=p.files[i],more=expanded.has(i),split=s.style===&#x27;Split&#x27;
+let old=f.start,now=f.start
+const lines=f.rows.map(r=&gt;({sign:r[0],txt:r.slice(1),a:r[0]===&#x27;+&#x27;?null:old++,b:r[0]===&#x27;-&#x27;?null:now++}))
+const path=&#x27;&lt;div class=&quot;path row small&quot;&gt;&lt;span class=&quot;fill mono&quot;&gt;&#x27;+f.path+&#x27;&lt;/span&gt;&#x27;+stats([f])+&#x27;&lt;label class=&quot;row&quot;&gt;&lt;input type=&quot;checkbox&quot; data-view=&quot;&#x27;+i+&#x27;&quot; &#x27;+(f.viewed?&#x27;checked&#x27;:&#x27;&#x27;)+&#x27;&gt;Viewed&lt;/label&gt;&lt;/div&gt;&#x27;
+function half(l,side){
+if(!l)return &#x27;&lt;div class=&quot;half&quot; style=&quot;background:var(--wash)&quot;&gt;&lt;/div&gt;&#x27;
+const isOld=side===1||l.b===null
+const n=isOld?l.a:l.b
+return &#x27;&lt;div class=&quot;half &#x27;+(l.sign===&#x27;+&#x27;?&#x27;plus&#x27;:l.sign===&#x27;-&#x27;?&#x27;minus&#x27;:&#x27;&#x27;)+&#x27;&quot;&gt;&#x27;+btn(&#x27;line:&#x27;+i+&#x27;:&#x27;+n+&#x27;:&#x27;+Number(isOld),side?&#x27;&lt;span&gt;&#x27;+n+&#x27;&lt;/span&gt;&#x27;:&#x27;&lt;span&gt;&#x27;+(l.a||&#x27;&#x27;)+&#x27;&lt;/span&gt;&lt;span&gt;&#x27;+(l.b||&#x27;&#x27;)+&#x27;&lt;/span&gt;&#x27;,&#x27;gutter&#x27;,&#x27;Comment on &#x27;+(isOld?&#x27;old &#x27;:&#x27;&#x27;)+&#x27;line &#x27;+n)+&#x27;&lt;span class=&quot;sign &#x27;+(l.sign===&#x27;+&#x27;?&#x27;green&#x27;:&#x27;red&#x27;)+&#x27;&quot;&gt;&#x27;+l.sign+&#x27;&lt;/span&gt;&lt;span class=&quot;src&quot;&gt;&#x27;+(f.path.endsWith(&#x27;.rs&#x27;)?syntax(l.txt):esc(l.txt))+&#x27;&lt;/span&gt;&lt;/div&gt;&#x27;
+}
+function notes(l){
+if(!l)return &#x27;&#x27;
+return p.comments.filter(t=&gt;t.at===i&amp;&amp;t.line===(t.old?l.a:l.b)).map(t=&gt;card(p,t)).join(&#x27;&#x27;)+([0,1].map(k=&gt;writing===&#x27;l:&#x27;+i+&#x27;:&#x27;+(k?l.a:l.b)+&#x27;:&#x27;+k?compose(&#x27;Comment on &#x27;+(k?&#x27;old &#x27;:&#x27;&#x27;)+&#x27;line &#x27;+(k?l.a:l.b)):&#x27;&#x27; ).join(&#x27;&#x27;))
+}
+let body=&#x27;&#x27;
+function row(a,b){
+if(s.only&amp;&amp;![a,b].some(l=&gt;l&amp;&amp;p.comments.some(t=&gt;t.at===i&amp;&amp;t.line===(t.old?l.a:l.b))))return
+body+=&#x27;&lt;div class=&quot;line&quot;&gt;&#x27;+(split?half(a,1)+half(b,2):half(a,0))+&#x27;&lt;/div&gt;&#x27;+notes(a)+(b!==a?notes(b):&#x27;&#x27;)
+}
+if(!s.only){
+body+=btn(&#x27;context:&#x27;+i,icon(more?&#x27;chevrons-down-up&#x27;:&#x27;chevrons-up-down&#x27;)+&#x27;@@ −&#x27;+f.start+&#x27;,&#x27;+(old-f.start)+&#x27; +&#x27;+f.start+&#x27;,&#x27;+(now-f.start)+&#x27; @@ &#x27;+(more?&#x27;Hide context&#x27;:&#x27;Show context&#x27;),&#x27;hunk&#x27;)
+if(more){
+const context=f.path.endsWith(&#x27;.rs&#x27;)?[&#x27;    }&#x27;,&#x27;}&#x27;,&#x27;&#x27;]:[&#x27;&#x27;,&#x27;---&#x27;,&#x27;&#x27;]
+context.forEach((txt,j)=&gt;{const a={a:f.start-3+j,b:f.start-3+j,sign:&#x27; &#x27;,txt};row(a,a)})
+}}
+for(let j=0;j&lt;lines.length;){
+const l=lines[j]
+if(!split||![&#x27;+&#x27;,&#x27;-&#x27;].includes(l.sign)){row(l,l);j++;continue}
+const before=[],after=[]
+while(lines[j]?.sign===&#x27;-&#x27;)before.push(lines[j++])
+while(lines[j]?.sign===&#x27;+&#x27;)after.push(lines[j++])
+for(let k=0;k&lt;Math.max(before.length,after.length);k++)row(before[k],after[k])
+}
+return &#x27;&lt;section class=&quot;patch&quot; id=&quot;zf&#x27;+i+&#x27;&quot;&gt;&#x27;+path+body+&#x27;&lt;/section&gt;&#x27;
+}
+function changes(p){
+const n=p.files.filter(f=&gt;f.viewed).length
+const toolbar=&#x27;&lt;div class=&quot;row wrap tools&quot;&gt;&#x27;+ib(&#x27;tree&#x27;,&#x27;panel-left&#x27;,&#x27;Toggle file tree&#x27;,showTree()?&#x27;tint&#x27;:&#x27;dim&#x27;)+ib(&#x27;prev&#x27;,&#x27;arrow-left&#x27;,s.only?&#x27;Previous thread&#x27;:&#x27;Previous file&#x27;)+&#x27;&lt;span class=&quot;mono dim less&quot;&gt;&#x27;+(s.only?Math.max(1,inlineThreads(p).indexOf(focusThread)+1)+&#x27;/&#x27;+inlineThreads(p).length:(s.file+1)+&#x27;/&#x27;+p.files.length)+&#x27;&lt;/span&gt;&#x27;+ib(&#x27;next&#x27;,&#x27;arrow-right&#x27;,s.only?&#x27;Next thread&#x27;:&#x27;Next file&#x27;)+flex+btn(&#x27;only&#x27;,icon(&#x27;message-square&#x27;)+inlineThreads(p).length,s.only?&#x27;tint&#x27;:&#x27;dim&#x27;,&#x27;Show only commented lines&#x27;)+seg(&#x27;mode&#x27;,[&#x27;Single&#x27;,&#x27;Continuous&#x27;])+seg(&#x27;style&#x27;,[&#x27;Unified&#x27;,&#x27;Split&#x27;])+&#x27;&lt;/div&gt;&#x27;
+const all=s.mode===&#x27;Continuous&#x27;||s.only
+const code=p.files.map((f,i)=&gt;all?(!s.only||p.comments.some(t=&gt;t.at===i)?patch(p,i):&#x27;&#x27;):s.file===i?patch(p,i):&#x27;&#x27;).join(&#x27;&#x27;)
+return &#x27;&lt;div class=&quot;main&quot;&gt;&#x27;+(showTree()?sidebar(p):&#x27;&#x27;)+&#x27;&lt;div class=&quot;content&quot;&gt;&#x27;+toolbar+&#x27;&lt;div class=&quot;scroll&quot; id=&quot;zcode&quot;&gt;&#x27;+(code||&#x27;&lt;div class=&quot;paper&quot;&gt;No inline discussions yet. &#x27;+btn(&#x27;only&#x27;,&#x27;Show all lines&#x27;,&#x27;blue&#x27;)+&#x27;&lt;/div&gt;&#x27;)+&#x27;&lt;/div&gt;&lt;/div&gt;&lt;/div&gt;&lt;div class=&quot;row foot&quot;&gt;&lt;div class=&quot;meter&quot;&gt;&lt;i style=&quot;width:&#x27;+n/p.files.length*100+&#x27;%&quot;&gt;&lt;/i&gt;&lt;/div&gt;&#x27;+n+&#x27; of &#x27;+p.files.length+&#x27; viewed&#x27;+flex+&#x27;&lt;span class=&quot;less&quot;&gt;Select a line number to comment&lt;/span&gt;&#x27;+btn(&#x27;unread&#x27;,&#x27;Next unviewed &#x27;+icon(&#x27;arrow-right&#x27;),&#x27;small&#x27;)+&#x27;&lt;/div&gt;&#x27;
+}
+function overview(p){
+return &#x27;&lt;div class=&quot;scroll&quot; style=&quot;height:583px&quot;&gt;&lt;div class=&quot;paper&quot;&gt;&lt;div class=&quot;row&quot;&gt;&#x27;+avatar(p.author)+&#x27;&lt;strong&gt;&#x27;+p.author+&#x27;&lt;/strong&gt;&lt;span class=&quot;small dim&quot;&gt;opened this pull request&lt;/span&gt;&lt;/div&gt;&lt;div class=&quot;section&quot;&gt;&lt;h3&gt;Description&lt;/h3&gt;&lt;p&gt;&#x27;+p.body+&#x27;&lt;/p&gt;&lt;/div&gt;&lt;div class=&quot;section&quot;&gt;&lt;h3&gt;Changes&lt;/h3&gt;&lt;div class=&quot;row wrap&quot;&gt;&#x27;+icon(&#x27;git-branch&#x27;)+p.branch+&#x27; → dev &#x27;+flex+stats(p.files)+btn(&#x27;tab:Changes&#x27;,&#x27;View &#x27;+p.files.length+&#x27; files &#x27;+icon(&#x27;arrow-right&#x27;),&#x27;stroke&#x27;)+&#x27;&lt;/div&gt;&lt;/div&gt;&lt;div class=&quot;section&quot;&gt;&lt;div class=&quot;row&quot;&gt;&lt;h3 class=&quot;fill&quot;&gt;Checks&lt;/h3&gt;&#x27;+checks(p)+&#x27;&lt;/div&gt;&#x27;+[&#x27;Desktop build&#x27;,&#x27;Guardrails&#x27;,&#x27;Web build&#x27;].map((name,i)=&gt;&#x27;&lt;div class=&quot;row small&quot; style=&quot;margin-top:9px&quot;&gt;&#x27;+icon(&#x27;workflow&#x27;)+name+flex+checks(i===2?p:{ci:&#x27;passed&#x27;})+&#x27;&lt;/div&gt;&#x27;).join(&#x27;&#x27;)+&#x27;&lt;/div&gt;&lt;div class=&quot;section&quot;&gt;&lt;div class=&quot;row wrap&quot;&gt;&#x27;+icon(&#x27;users&#x27;)+&#x27;Review &#x27;+flex+(p.verdict||&#x27;Awaiting review&#x27;)+btn(&#x27;review&#x27;,&#x27;Review changes&#x27;,&#x27;stroke&#x27;)+&#x27;&lt;/div&gt;&lt;/div&gt;&lt;/div&gt;&lt;/div&gt;&#x27;
+}
+function discussions(p){
+return &#x27;&lt;div class=&quot;scroll&quot; style=&quot;height:583px&quot;&gt;&lt;div class=&quot;paper&quot;&gt;&lt;div class=&quot;row&quot;&gt;&lt;h3 class=&quot;fill&quot;&gt;&#x27;+p.comments.filter(t=&gt;!t.resolved).length+&#x27; unresolved&lt;/h3&gt;&#x27;+btn(&#x27;general&#x27;,icon(&#x27;plus&#x27;)+&#x27;Comment&#x27;,&#x27;stroke&#x27;)+&#x27;&lt;/div&gt;&#x27;+(writing===&#x27;g&#x27;?compose(&#x27;General comment&#x27;):&#x27;&#x27;)+p.comments.map(t=&gt;card(p,t,true)).join(&#x27;&#x27;)+&#x27;&lt;/div&gt;&lt;/div&gt;&#x27;
+}
+function modal(p){
+if(!popup)return &#x27;&#x27;
+let title=&#x27;&#x27;,body=&#x27;&#x27;
+if(popup===&#x27;review&#x27;){
+title=&#x27;Review #&#x27;+p.id
+body=&#x27;&lt;div&gt;&#x27;+[&#x27;Comment&#x27;,&#x27;Approve&#x27;,&#x27;Request changes&#x27;].map(v=&gt;&#x27;&lt;label class=&quot;choice&quot;&gt;&lt;input name=&quot;zdecision&quot; type=&quot;radio&quot; value=&quot;&#x27;+v+&#x27;&quot; &#x27;+(v===decision?&#x27;checked&#x27;:&#x27;&#x27;)+&#x27;&gt;&#x27;+v+&#x27;&lt;/label&gt;&#x27;).join(&#x27;&#x27;)+&#x27;&lt;/div&gt;&lt;textarea id=&quot;zreview&quot; maxlength=&quot;1600&quot; rows=&quot;4&quot; placeholder=&quot;Leave a summary…&quot; aria-label=&quot;Review summary&quot;&gt;&#x27;+esc(p.draft)+&#x27;&lt;/textarea&gt;&lt;p class=&quot;small dim&quot;&gt;Preview only. This review stays in the mock.&lt;/p&gt;&lt;div class=&quot;row&quot;&gt;&#x27;+flex+btn(&#x27;close&#x27;,&#x27;Cancel&#x27;)+btn(&#x27;submit&#x27;,&#x27;Submit review&#x27;,&#x27;solid&#x27;)+&#x27;&lt;/div&gt;&#x27;
+}else if(popup===&#x27;agent&#x27;){
+title=&#x27;Review with agent&#x27;
+body=&#x27;&lt;div class=&quot;row small&quot;&gt;&#x27;+icon(&#x27;git-pull-request&#x27;)+&#x27;#&#x27;+p.id+&#x27; · &#x27;+p.files.length+&#x27; files · &#x27;+p.branch+&#x27;&lt;/div&gt;&lt;label&gt;New session draft&lt;textarea rows=&quot;5&quot; id=&quot;zagent&quot; maxlength=&quot;1600&quot;&gt;&#x27;+esc(p.agent||&#x27;Review #&#x27;+p.id+&#x27; against dev. Focus on edge cases and suggest fixes with file and line references.&#x27;)+&#x27;&lt;/textarea&gt;&lt;/label&gt;&lt;p class=&quot;small dim&quot;&gt;The draft includes the PR snapshot. Your checkout stays on dev. No agent runs in this preview.&lt;/p&gt;&lt;div class=&quot;row&quot;&gt;&#x27;+flex+btn(&#x27;close&#x27;,&#x27;Cancel&#x27;)+btn(&#x27;saveAgent&#x27;,&#x27;Save draft&#x27;,&#x27;solid&#x27;)+&#x27;&lt;/div&gt;&#x27;
+}else if(popup===&#x27;more&#x27;){
+title=&#x27;Request actions&#x27;
+body=btn(&#x27;refresh&#x27;,icon(&#x27;refresh-cw&#x27;)+&#x27;Refresh request&#x27;,&#x27;stroke&#x27;)+btn(&#x27;link&#x27;,icon(&#x27;external-link&#x27;)+&#x27;Open on GitHub&#x27;,&#x27;stroke&#x27;)+btn(&#x27;checkout&#x27;,icon(&#x27;git-branch&#x27;)+&#x27;Check out locally&#x27;,&#x27;stroke&#x27;)
+}else if(popup===&#x27;link&#x27;){
+title=&#x27;Open on GitHub&#x27;
+body=&#x27;&lt;p class=&quot;mono&quot; style=&quot;overflow-wrap:anywhere&quot;&gt;github.com/aohoyd/zerune/pull/&#x27;+p.id+&#x27;&lt;/p&gt;&lt;p class=&quot;dim&quot;&gt;This is a fictional pull request. External navigation is disabled in this preview.&lt;/p&gt;&#x27;+btn(&#x27;close&#x27;,&#x27;Back to request&#x27;,&#x27;stroke&#x27;)
+}else{
+title=&#x27;Check out locally&#x27;
+body=&#x27;&lt;p&gt;Open &#x27;+p.branch+&#x27; in a new worktree and keep the current project on dev.&lt;/p&gt;&lt;p class=&quot;dim small&quot;&gt;Preview only. No branches or files will change.&lt;/p&gt;&#x27;+btn(&#x27;confirmCheckout&#x27;,&#x27;Preview checkout&#x27;,&#x27;solid&#x27;)
+}
+return &#x27;&lt;div class=&quot;veil&quot;&gt;&lt;section class=&quot;dialog&quot; role=&quot;dialog&quot; aria-modal=&quot;true&quot; aria-label=&quot;&#x27;+title+&#x27;&quot;&gt;&lt;div class=&quot;row&quot;&gt;&lt;h3 class=&quot;fill&quot;&gt;&#x27;+title+&#x27;&lt;/h3&gt;&#x27;+ib(&#x27;close&#x27;,&#x27;x&#x27;,&#x27;Close dialog&#x27;)+&#x27;&lt;/div&gt;&#x27;+body+&#x27;&lt;/section&gt;&lt;/div&gt;&#x27;
+}
+function icons(){globalThis.lucide?.createIcons({attrs:{width:16,height:16}})}
+function render(keep=false,target=&#x27;&#x27;){
+const old=keep?$(&#x27;.scroll&#x27;)?.scrollTop||0:0
+const p=current()
+root.style.setProperty(&#x27;--tree&#x27;,prefs.tree+&#x27;px&#x27;)
+root.style.setProperty(&#x27;--code&#x27;,prefs.code+&#x27;px&#x27;)
+root.innerHTML=&#x27;&lt;div &#x27;+(popup?&#x27;inert&#x27;:&#x27;&#x27;)+&#x27;&gt;&#x27;+chrome(p)+&#x27;&lt;div class=&quot;glass&quot;&gt;&#x27;+(p?header(p)+(s.tab===&#x27;Changes&#x27;?changes(p):s.tab===&#x27;Overview&#x27;?overview(p):discussions(p)):list())+&#x27;&lt;/div&gt;&lt;/div&gt;&#x27;+modal(p)
+icons()
+const view=$(&#x27;.scroll&#x27;)
+view.scrollTop=p?old:listY
+const anchor=target&amp;&amp;$(target)
+if(anchor)view.scrollTop+=anchor.getBoundingClientRect().top-view.getBoundingClientRect().top-(target.startsWith(&#x27;#zt&#x27;)?80:0)
+if(popup)$(&#x27;.dialog button&#x27;)?.focus({preventScroll:true})
+else if(writing&amp;&amp;$(&#x27;#zbody&#x27;)){
+const el=$(&#x27;#zbody&#x27;)
+el.focus({preventScroll:true})
+const delta=el.getBoundingClientRect().bottom-view.getBoundingClientRect().bottom+60
+if(delta&gt;0)view.scrollTop+=delta
+}
+}
+function toast(msg){
+clearTimeout(timer)
+$(&#x27;.toast&#x27;)?.remove()
+const t=document.createElement(&#x27;div&#x27;)
+t.className=&#x27;toast&#x27;
+t.setAttribute(&#x27;role&#x27;,&#x27;status&#x27;)
+t.textContent=msg
+root.append(t)
+timer=setTimeout(()=&gt;t.remove(),2600)
+}
+function inlineThreads(p){return p.comments.map((t,i)=&gt;i).filter(i=&gt;p.comments[i].at&gt;=0).sort((a,b)=&gt;p.comments[a].at-p.comments[b].at||p.comments[a].line-p.comments[b].line)}
+function moveTo(i){
+s.file=i
+if(root.clientWidth&lt;=660)s.tree=false
+return &#x27;#zf&#x27;+i
+}
+function resetDetail(i){
+s.pr=i;s.file=0;s.tab=&#x27;Changes&#x27;;s.only=false;fileQuery=&#x27;&#x27;;collapsed.clear();expanded.clear();focusThread=-1;decision=&#x27;Comment&#x27;
+}
+function save(){
+const state={...s,query:s.query.slice(0,100)}
+window.openai?.setWidgetState?.({modelContent:{request:current()?.id??null,section:current()?s.tab:&#x27;Pull requests&#x27;,layout:s.style,reading:s.mode},privateContent:{state,viewed:prs.map(p=&gt;p.files.map(f=&gt;f.viewed))}})?.catch(()=&gt;{})
+}
+function restore(input){
+const data=input?.privateContent,v=data?.state
+if(!v||!Number.isInteger(v.pr)||v.pr&lt; -1||v.pr&gt;=prs.length||!Number.isInteger(v.file)||v.file&lt;0||v.file&gt;=(prs[v.pr]?.files.length||1)||![&#x27;Overview&#x27;,&#x27;Changes&#x27;,&#x27;Discussions&#x27;].includes(v.tab)||![&#x27;Single&#x27;,&#x27;Continuous&#x27;].includes(v.mode)||![&#x27;Unified&#x27;,&#x27;Split&#x27;].includes(v.style)||![&#x27;All&#x27;,&#x27;Reviewing&#x27;,&#x27;Authored&#x27;].includes(v.filter)||typeof v.query!==&#x27;string&#x27;)return
+s={...initial,...v}
+prs.forEach((p,i)=&gt;p.files.forEach((f,j)=&gt;f.viewed=!!data.viewed?.[i]?.[j]))
+}
+root.addEventListener(&#x27;input&#x27;,e=&gt;{
+const el=e.target
+if(el.id===&#x27;zsearch&#x27;){s.query=el.value;$(&#x27;#zrows&#x27;).innerHTML=rows();icons();save()}
+if(el.id===&#x27;zfilter&#x27;){fileQuery=el.value;$(&#x27;#ztree&#x27;).innerHTML=treeRows(current());icons()}
+if(el.id===&#x27;zbody&#x27;)answer=el.value
+if(el.id===&#x27;zreview&#x27;)current().draft=el.value
+if(el.name===&#x27;zdecision&#x27;)decision=el.value
+})
+root.addEventListener(&#x27;change&#x27;,e=&gt;{
+if(e.target.dataset.view!==undefined){
+current().files[+e.target.dataset.view].viewed=e.target.checked
+render(true);save()
+}
+})
+function act(action){
+const [a,v,num,side]=action.split(&#x27;:&#x27;),i=Number(v),p=current()
+let target=&#x27;&#x27;,msg=&#x27;&#x27;,keep=true
+if(![&#x27;reply&#x27;,&#x27;general&#x27;,&#x27;line&#x27;,&#x27;post&#x27;,&#x27;resolve&#x27;,&#x27;folder&#x27;,&#x27;tree&#x27;,&#x27;style&#x27;,&#x27;context&#x27;,&#x27;review&#x27;,&#x27;more&#x27;,&#x27;agent&#x27;,&#x27;close&#x27;,&#x27;link&#x27;,&#x27;checkout&#x27;,&#x27;saveAgent&#x27;,&#x27;refresh&#x27;,&#x27;confirmCheckout&#x27;].includes(a)){writing=&#x27;&#x27;;answer=&#x27;&#x27;}
+switch(a){
+case &#x27;back&#x27;:resetDetail(-1);break
+case &#x27;open&#x27;:listY=$(&#x27;.scroll&#x27;).scrollTop;resetDetail(i);keep=false;break
+case &#x27;prevPR&#x27;:case &#x27;nextPR&#x27;:{
+const choices=matching().map(r=&gt;r.i)
+if(choices.length)resetDetail(choices[(choices.indexOf(s.pr)+(a===&#x27;nextPR&#x27;?1:-1)+choices.length)%choices.length])
+keep=false;break}
+case &#x27;filter&#x27;:s.filter=v;listY=0;break
+case &#x27;tab&#x27;:s.tab=v;keep=false;break
+case &#x27;checks&#x27;:s.tab=&#x27;Overview&#x27;;keep=false;break
+case &#x27;style&#x27;:s.style=v;break
+case &#x27;mode&#x27;:s.mode=v;s.only=false;target=&#x27;#zf&#x27;+s.file;break
+case &#x27;tree&#x27;:s.tree=!showTree();break
+case &#x27;folder&#x27;:collapsed.has(v)?collapsed.delete(v):collapsed.add(v);break
+case &#x27;file&#x27;:target=moveTo(i);focusThread=inlineThreads(p).find(k=&gt;p.comments[k].at===i)??-1;break
+case &#x27;prev&#x27;:case &#x27;next&#x27;:{
+const d=a===&#x27;next&#x27;?1:-1
+if(s.only){
+const ids=inlineThreads(p)
+if(!ids.length)return
+focusThread=ids[(ids.indexOf(focusThread)+d+ids.length)%ids.length]
+moveTo(p.comments[focusThread].at);target=&#x27;#zt&#x27;+focusThread
+}else target=moveTo((s.file+d+p.files.length)%p.files.length)
+break}
+case &#x27;unread&#x27;:{
+const next=p.files.map((_,k)=&gt;(s.file+1+k)%p.files.length).find(k=&gt;!p.files[k].viewed)
+if(next===undefined)return toast(&#x27;All files viewed&#x27;)
+s.only=false;target=moveTo(next);break}
+case &#x27;context&#x27;:expanded.has(i)?expanded.delete(i):expanded.add(i);break
+case &#x27;only&#x27;:{
+s.only=!s.only
+if(s.only){focusThread=inlineThreads(p)[0]??-1;if(focusThread&gt;=0)s.file=p.comments[focusThread].at}
+target=&#x27;#zf&#x27;+s.file;keep=false;break}
+case &#x27;jump&#x27;:s.tab=&#x27;Changes&#x27;;s.only=false;focusThread=i;moveTo(p.comments[i].at);if(p.comments[i].line&lt;p.files[s.file].start)expanded.add(s.file);target=&#x27;#zt&#x27;+i;break
+case &#x27;reply&#x27;:writing=&#x27;r&#x27;+i;answer=&#x27;&#x27;;target=&#x27;#zt&#x27;+i;break
+case &#x27;general&#x27;:writing=&#x27;g&#x27;;answer=&#x27;&#x27;;keep=false;break
+case &#x27;line&#x27;:writing=&#x27;l:&#x27;+v+&#x27;:&#x27;+num+&#x27;:&#x27;+side;answer=&#x27;&#x27;;break
+case &#x27;cancelWrite&#x27;:writing=&#x27;&#x27;;answer=&#x27;&#x27;;break
+case &#x27;post&#x27;:{
+if(!answer.trim())return toast(&#x27;Write a comment first&#x27;)
+if(writing.startsWith(&#x27;r&#x27;)){
+const t=p.comments[+writing.slice(1)]
+t.replies.push(answer.trim());t.resolved=false;target=&#x27;#zt&#x27;+writing.slice(1)
+}else{
+const [,at,ln,old]=writing.split(&#x27;:&#x27;)
+p.comments.push(thread(writing===&#x27;g&#x27;?-1:+at,+ln||0,&#x27;You&#x27;,answer.trim(),&#x27;just now&#x27;,old===&#x27;1&#x27;))
+target=&#x27;#zt&#x27;+(p.comments.length-1)
+}
+writing=&#x27;&#x27;;answer=&#x27;&#x27;;msg=&#x27;Comment added to preview&#x27;;break}
+case &#x27;resolve&#x27;:p.comments[i].resolved=!p.comments[i].resolved;break
+case &#x27;attach&#x27;:p.agent=&#x27;Discuss this comment on #&#x27;+p.id+(p.comments[i].at&gt;=0?&#x27; in &#x27;+p.files[p.comments[i].at].path+&#x27;:&#x27;+p.comments[i].line:&#x27;&#x27;)+&#x27; — &#x27;+p.comments[i].body;popup=&#x27;agent&#x27;;break
+case &#x27;agent&#x27;:case &#x27;review&#x27;:case &#x27;more&#x27;:case &#x27;link&#x27;:case &#x27;checkout&#x27;:popup=a;break
+case &#x27;close&#x27;:popup=&#x27;&#x27;;break
+case &#x27;confirmCheckout&#x27;:popup=&#x27;&#x27;;msg=&#x27;Preview · New worktree for &#x27;+p.branch;break
+case &#x27;refresh&#x27;:popup=&#x27;&#x27;;msg=&#x27;Up to date · Sample data&#x27;;break
+case &#x27;saveAgent&#x27;:p.agent=$(&#x27;#zagent&#x27;).value.trim();if(!p.agent)return toast(&#x27;Add a prompt first&#x27;);popup=&#x27;&#x27;;msg=&#x27;Agent draft saved in preview&#x27;;break
+case &#x27;submit&#x27;:{
+if(!p.draft.trim()&amp;&amp;decision!==&#x27;Approve&#x27;)return toast(&#x27;Add a review summary&#x27;)
+p.verdict=decision===&#x27;Approve&#x27;?&#x27;Approved&#x27;:decision===&#x27;Request changes&#x27;?&#x27;Changes requested&#x27;:&#x27;Commented&#x27;
+p.comments.push(thread(-1,0,&#x27;You&#x27;,p.verdict+(p.draft.trim()?&#x27; · &#x27;+p.draft.trim():&#x27;&#x27;),&#x27;just now&#x27;))
+p.draft=&#x27;&#x27;;popup=&#x27;&#x27;;msg=&#x27;Review saved in preview&#x27;;break}
+default:return
+}
+render(keep,target);save()
+if(msg)toast(msg)
+}
+root.addEventListener(&#x27;click&#x27;,e=&gt;{
+const trigger=e.target.closest(&#x27;[data-act]&#x27;)
+if(trigger)act(trigger.dataset.act)
+else if(e.target.classList.contains(&#x27;veil&#x27;))act(&#x27;close&#x27;)
+})
+root.addEventListener(&#x27;keydown&#x27;,e=&gt;{
+if(e.key===&#x27;Escape&#x27;){if(popup)act(&#x27;close&#x27;);else if(writing)act(&#x27;cancelWrite&#x27;);else if(current())act(&#x27;back&#x27;);return}
+if(popup||e.target.matches(&#x27;input,textarea&#x27;)||!current()||s.tab!==&#x27;Changes&#x27;)return
+if(e.key===&#x27;ArrowRight&#x27;||e.key===&#x27;ArrowLeft&#x27;){e.preventDefault();act(e.key===&#x27;ArrowRight&#x27;?&#x27;next&#x27;:&#x27;prev&#x27;)}
+})
+restore(window.openai?.widgetState)
+render()
+window.addEventListener(&#x27;openai:set_globals&#x27;,e=&gt;{if(e.detail?.globals?.widgetState){restore(e.detail.globals.widgetState);render(true)}})
+if(globalThis.Tweak){
+const tweak=new Tweak({container:root,onChange:()=&gt;render(true)})
+tweak.addSlider(prefs,&#x27;tree&#x27;,{label:&#x27;File sidebar&#x27;,min:190,max:290,step:5,unit:&#x27;px&#x27;})
+tweak.addSlider(prefs,&#x27;code&#x27;,{label:&#x27;Code size&#x27;,min:11,max:16,unit:&#x27;px&#x27;})
+}
+})()
+&lt;/script&gt;
+
+&lt;script&gt;
+(() =&gt; {
+  let positioningReady = window.FloatingUIDOM
+    ? Promise.resolve(window.FloatingUIDOM)
+    : null;
+  const loadScript = (src) =&gt; new Promise((resolve, reject) =&gt; {
+    const script = document.createElement(&quot;script&quot;);
+    script.src = src;
+    script.onload = resolve;
+    script.onerror = () =&gt; {
+      script.remove();
+      reject(new Error(&quot;Could not load tooltip positioning&quot;));
+    };
+    document.head.appendChild(script);
+  });
+  const loadPositioning = async () =&gt; {
+    const domUrl = &quot;https://unpkg.com/@floating-ui/dom@1.7.4/dist/floating-ui.dom.umd.min.js&quot;;
+    const preload = document.createElement(&quot;link&quot;);
+    preload.rel = &quot;preload&quot;;
+    preload.as = &quot;script&quot;;
+    preload.href = domUrl;
+    document.head.appendChild(preload);
+    try {
+      if (window.FloatingUICore == null) {
+        await loadScript(&quot;https://unpkg.com/@floating-ui/core@1.7.3/dist/floating-ui.core.umd.min.js&quot;);
+      }
+      await loadScript(domUrl);
+      return window.FloatingUIDOM;
+    } finally {
+      preload.remove();
+    }
+  };
+  const getPositioning = () =&gt; positioningReady ??= loadPositioning().catch((error) =&gt; {
+    positioningReady = null;
+    throw error;
+  });
+  const tooltipPlacements = new Set([&quot;top&quot;, &quot;right&quot;, &quot;bottom&quot;, &quot;left&quot;]);
+  const tooltipId = `codex-visualization-tooltip-${
+    window.crypto?.randomUUID?.() ?? Date.now().toString(36)
+  }`;
+  const tooltipGap = 5;
+  let activeTrigger = null;
+  let tooltip = null;
+  let autoUpdateCleanup = null;
+  let positionRequest = 0;
+  let lastPointerWasTouch = false;
+  let pinnedByTouch = false;
+
+  const getTrigger = (event) =&gt; {
+    for (const target of event.composedPath()) {
+      if (target?.nodeType === Node.ELEMENT_NODE) {
+        const trigger = target.closest(&quot;[data-tooltip]&quot;);
+        if (trigger) return trigger;
+      }
+    }
+    return null;
+  };
+  const containsTarget = (trigger, target) =&gt;
+    target?.nodeType != null &amp;&amp; trigger.contains(target);
+  const getContent = (trigger) =&gt;
+    trigger.getAttribute(&quot;data-tooltip&quot;)?.trim() ?? &quot;&quot;;
+  const getPlacement = (trigger) =&gt; {
+    const placement = trigger.getAttribute(&quot;data-tooltip-placement&quot;);
+    return tooltipPlacements.has(placement) ? placement : &quot;top&quot;;
+  };
+  const getTooltip = () =&gt; {
+    if (tooltip == null) {
+      tooltip = document.createElement(&quot;div&quot;);
+      tooltip.id = tooltipId;
+      tooltip.className = &quot;tooltip&quot;;
+      tooltip.setAttribute(&quot;role&quot;, &quot;tooltip&quot;);
+    }
+    return tooltip;
+  };
+  const setDescribedBy = (trigger, described) =&gt; {
+    const ids = new Set(
+      (trigger.getAttribute(&quot;aria-describedby&quot;) ?? &quot;&quot;)
+        .split(/\s+/)
+        .filter(Boolean),
+    );
+    if (described) {
+      ids.add(tooltipId);
+    } else {
+      ids.delete(tooltipId);
+    }
+    if (ids.size === 0) {
+      trigger.removeAttribute(&quot;aria-describedby&quot;);
+    } else {
+      trigger.setAttribute(&quot;aria-describedby&quot;, [...ids].join(&quot; &quot;));
+    }
+  };
+  const closeTooltip = () =&gt; {
+    pinnedByTouch = false;
+    positionRequest += 1;
+    autoUpdateCleanup?.();
+    autoUpdateCleanup = null;
+    if (activeTrigger == null) {
+      return;
+    }
+    setDescribedBy(activeTrigger, false);
+    activeTrigger = null;
+    tooltip?.remove();
+  };
+  const updatePosition = (trigger, floating, { computePosition, flip, offset, shift, size }) =&gt; {
+    const request = ++positionRequest;
+    void computePosition(trigger, floating, {
+      middleware: [
+        offset(tooltipGap),
+        flip({ padding: tooltipGap }),
+        shift({ padding: tooltipGap }),
+        size({
+          padding: tooltipGap,
+          apply({ availableHeight, availableWidth, elements }) {
+            elements.floating.style.setProperty(
+              &quot;--tooltip-available-width&quot;,
+              `${Math.max(0, availableWidth)}px`,
+            );
+            elements.floating.style.setProperty(
+              &quot;--tooltip-available-height&quot;,
+              `${Math.max(0, availableHeight)}px`,
+            );
+          },
+        }),
+      ],
+      placement: getPlacement(trigger),
+      strategy: &quot;fixed&quot;,
+    })
+      .then(({ x, y }) =&gt; {
+        if (activeTrigger !== trigger || request !== positionRequest) {
+          return;
+        }
+        const scale = window.devicePixelRatio || 1;
+        floating.style.transform = `translate(${Math.round(x * scale) / scale}px, ${Math.round(y * scale) / scale}px)`;
+        floating.style.visibility = &quot;visible&quot;;
+      })
+      .catch(() =&gt; {
+        if (activeTrigger === trigger &amp;&amp; request === positionRequest) {
+          closeTooltip();
+        }
+      });
+  };
+  const openTooltip = (trigger) =&gt; {
+    const content = getContent(trigger);
+    if (!trigger.isConnected || content.length === 0) {
+      return;
+    }
+    if (activeTrigger === trigger) {
+      return;
+    }
+    closeTooltip();
+    const floating = getTooltip();
+    floating.textContent = content;
+    floating.style.visibility = &quot;hidden&quot;;
+    floating.style.transform = &quot;translate(0, 0)&quot;;
+    document.body.appendChild(floating);
+    activeTrigger = trigger;
+    setDescribedBy(trigger, true);
+    const request = positionRequest;
+    void getPositioning().then((positioning) =&gt; {
+      if (request !== positionRequest || !trigger.isConnected) return;
+      autoUpdateCleanup = positioning.autoUpdate(trigger, floating, () =&gt; {
+        updatePosition(trigger, floating, positioning);
+      });
+    }).catch(() =&gt; {
+      if (request === positionRequest) closeTooltip();
+    });
+  };
+  const handlePointerOpen = (event) =&gt; {
+    if (event.pointerType === &quot;touch&quot;) {
+      return;
+    }
+    const trigger = getTrigger(event);
+    if (trigger == null || containsTarget(trigger, event.relatedTarget)) {
+      return;
+    }
+    openTooltip(trigger);
+  };
+  const handlePointer = (event) =&gt; {
+    lastPointerWasTouch =
+      event.type === &quot;pointerdown&quot; &amp;&amp; event.pointerType === &quot;touch&quot;;
+  };
+  const handleTouchClick = (event) =&gt; {
+    const isTouch = event.pointerType === &quot;touch&quot; || lastPointerWasTouch;
+    lastPointerWasTouch = false;
+    if (!isTouch || event.detail === 0) {
+      return;
+    }
+    const trigger = getTrigger(event);
+    if (
+      trigger == null ||
+      !trigger.isConnected ||
+      getContent(trigger).length === 0 ||
+      (pinnedByTouch &amp;&amp; activeTrigger === trigger)
+    ) {
+      if (pinnedByTouch) {
+        closeTooltip();
+      }
+      return;
+    }
+    openTooltip(trigger);
+    pinnedByTouch = activeTrigger === trigger;
+    window.setTimeout(() =&gt; {
+      if (activeTrigger === trigger &amp;&amp; !trigger.isConnected) {
+        closeTooltip();
+      }
+    }, 0);
+  };
+  const handleLeave = (event) =&gt; {
+    if (pinnedByTouch) {
+      return;
+    }
+    const trigger = getTrigger(event);
+    if (trigger == null || containsTarget(trigger, event.relatedTarget)) {
+      return;
+    }
+    if (activeTrigger === trigger) {
+      closeTooltip();
+    }
+  };
+  const handleFocusIn = (event) =&gt; {
+    const trigger = getTrigger(event);
+    if (trigger?.matches(&quot;:focus-visible&quot;)) {
+      openTooltip(trigger);
+    }
+  };
+  const handleKeyDown = (event) =&gt; {
+    if (event.key === &quot;Escape&quot;) {
+      closeTooltip();
+    }
+  };
+  const handleContextMenu = (event) =&gt; {
+    lastPointerWasTouch = false;
+    const trigger = getTrigger(event);
+    if (activeTrigger === trigger) {
+      closeTooltip();
+    }
+  };
+  const handlers = {
+    pointerover: handlePointerOpen,
+    pointerdown: handlePointer,
+    pointercancel: handlePointer,
+    click: handleTouchClick,
+    pointerout: handleLeave,
+    focusin: handleFocusIn,
+    focusout: handleLeave,
+    keydown: handleKeyDown,
+    contextmenu: handleContextMenu,
+  };
+  const roots = new Map();
+  const handledEvents = new WeakSet();
+  const handleEvent = (event) =&gt; {
+    if (handledEvents.has(event)) return;
+    handledEvents.add(event);
+    handlers[event.type](event);
+  };
+  // Pinned Plot versions center plain text on dots, even when it covers
+  // the whole mark. Match by position because Plot sorts dots by radius.
+  const placePointLabels = (group) =&gt; {
+    const dots = group.previousElementSibling;
+    if (
+      !dots?.matches(&#x27;g[aria-label=&quot;dot&quot;]&#x27;) ||
+      group.getAttribute(&quot;transform&quot;) !== dots.getAttribute(&quot;transform&quot;) ||
+      getComputedStyle(group).textAnchor !== &quot;middle&quot;
+    ) return;
+
+    const radii = new Map();
+    for (const dot of dots.querySelectorAll(&quot;circle&quot;)) {
+      const center = `translate(${dot.getAttribute(&quot;cx&quot;)},${dot.getAttribute(&quot;cy&quot;)})`;
+      radii.set(center, Math.max(radii.get(center) ?? 0, dot.r.baseVal.value));
+    }
+    // Plot uses 0.32em for a single, vertically centered line. Keep other
+    // alignments and labels that fit, and measure all labels before moving any.
+    const offsets = [];
+    for (const label of group.querySelectorAll(&#x27;text[y=&quot;0.32em&quot;]:not([dy])&#x27;)) {
+      const r = radii.get(label.getAttribute(&quot;transform&quot;));
+      if (!r) continue;
+      const box = label.getBBox();
+      if (!box.width || Math.hypot(box.width, box.height) &lt;= 2 * r) continue;
+      const clearance = r + 3;
+      const y = label.transform.baseVal.getItem(0).matrix.f;
+      const top = y &gt;= clearance + box.height
+        ? -clearance - box.height
+        : clearance;
+      offsets.push([label, top - box.y]);
+    }
+    for (const [label, offset] of offsets) {
+      label.setAttribute(&quot;dy&quot;, offset);
+      label.classList.add(&quot;viz-point-label&quot;);
+    }
+  };
+  const discover = (element) =&gt; {
+    if (element.shadowRoot) listen(element.shadowRoot);
+    if (element.hasAttribute(&quot;data-plot-auto-ink&quot;)) placePointLabels(element);
+    // A guide alone identifies the selected value on a single trend line.
+    if (element.matches(&#x27;g[aria-label=&quot;line&quot;] &gt; path:only-child&#x27;)) {
+      const plot = element.parentElement.parentElement;
+      if (
+        plot?.querySelector(&#x27;:scope &gt; g[aria-label=&quot;dot&quot;]&#x27;) &amp;&amp;
+        plot.querySelectorAll(&#x27;:scope &gt; g:is([aria-label=&quot;line&quot;], [aria-label=&quot;area&quot;])&#x27;)
+          .length === 1
+      ) plot.classList.add(&quot;viz-scatter-trend&quot;);
+    }
+    if (element.matches(&#x27;.viz-scatter-trend &gt; g &gt; line[data-plot-highlight=&quot;guide&quot;]&#x27;)) {
+      // Paint the guide behind the dots so it doesn&#x27;t bisect them.
+      const group = element.parentElement;
+      const dots = group.parentElement.querySelector(&#x27;:scope &gt; g[aria-label=&quot;dot&quot;]&#x27;);
+      if (dots?.compareDocumentPosition(group) &amp; Node.DOCUMENT_POSITION_FOLLOWING) {
+        dots.before(group);
+      }
+    }
+    if (!positioningReady &amp;&amp; element.hasAttribute(&quot;data-tooltip&quot;)) {
+      // Start loading before the first hover. openTooltip retries on failure.
+      void getPositioning().catch(() =&gt; {});
+    }
+  };
+  const discoverRoots = (node) =&gt; {
+    if (node.nodeType === Node.ELEMENT_NODE) discover(node);
+    for (const element of node.querySelectorAll(&quot;*&quot;)) discover(element);
+  };
+  const listen = (root) =&gt; {
+    if (roots.has(root)) return;
+    for (const type of Object.keys(handlers)) root.addEventListener(type, handleEvent);
+    const observer = new window.MutationObserver((records) =&gt; {
+      for (const { type, target, addedNodes } of records) {
+        // A filter can change a metric while its Info button keeps focus.
+        if (type === &quot;attributes&quot; &amp;&amp; target === activeTrigger) {
+          const content = getContent(activeTrigger);
+          if (content) getTooltip().textContent = content;
+          else closeTooltip();
+        }
+        for (const node of addedNodes) {
+          if (node.nodeType === Node.ELEMENT_NODE) discoverRoots(node);
+        }
+      }
+      for (const [root, cleanup] of roots) {
+        if (root.host &amp;&amp; !root.host.isConnected) {
+          cleanup();
+          roots.delete(root);
+        }
+      }
+      if (activeTrigger &amp;&amp; !activeTrigger.isConnected) closeTooltip();
+    });
+    observer.observe(root, { childList: true, subtree: true, attributeFilter: [&quot;data-tooltip&quot;] });
+    roots.set(root, () =&gt; {
+      observer.disconnect();
+      for (const type of Object.keys(handlers)) root.removeEventListener(type, handleEvent);
+    });
+    discoverRoots(root);
+  };
+  const destroy = () =&gt; {
+    closeTooltip();
+    lastPointerWasTouch = false;
+    for (const cleanup of roots.values()) cleanup();
+    roots.clear();
+    tooltip = null;
+  };
+
+  // Events between children of one shadow root never reach the document.
+  listen(document);
+  // Back/forward cache restores this same document with its current listeners.
+  window.addEventListener(&quot;pagehide&quot;, (event) =&gt; {
+    if (!event.persisted) destroy();
+  });
+})();
+&lt;/script&gt;
+&lt;script id=&quot;codex-visualization-tabs&quot;&gt;
+(() =&gt; {
+  const selector = &#x27;.nav[role=&quot;tablist&quot;] [role=&quot;tab&quot;]&#x27;;
+  const disabled = &#x27;:disabled,[aria-disabled=&quot;true&quot;]&#x27;;
+  const selectTab = (selected) =&gt; {
+    const panelId = selected.getAttribute(&quot;aria-controls&quot;);
+    for (const tab of selected.closest(&#x27;[role=&quot;tablist&quot;]&#x27;).querySelectorAll(&#x27;[role=&quot;tab&quot;]&#x27;)) {
+      const active = tab === selected;
+      tab.classList.toggle(&quot;active&quot;, active);
+      tab.setAttribute(&quot;aria-selected&quot;, String(active));
+      const id = tab.getAttribute(&quot;aria-controls&quot;);
+      const panel = id &amp;&amp; document.getElementById(id);
+      if (panel != null) {
+        panel.hidden = id !== panelId;
+        if (!panel.hidden &amp;&amp; selected.id) {
+          panel.setAttribute(&quot;aria-labelledby&quot;, selected.id);
+        }
+      }
+    }
+  };
+  const interact = (event) =&gt; {
+    const tab = event.target?.closest?.(selector);
+    if (event.defaultPrevented || tab == null || tab.matches(disabled)) {
+      return;
+    }
+    if (event.type === &quot;click&quot;) {
+      selectTab(tab);
+      return;
+    }
+    const tabs = Array.from(
+      tab.closest(&#x27;[role=&quot;tablist&quot;]&#x27;).querySelectorAll(&#x27;[role=&quot;tab&quot;]&#x27;),
+    ).filter((candidate) =&gt; !candidate.matches(disabled));
+    const current = tabs.indexOf(tab);
+    let next;
+    if (event.key === &quot;ArrowRight&quot; || event.key === &quot;ArrowDown&quot;) {
+      next = (current + 1) % tabs.length;
+    } else if (event.key === &quot;ArrowLeft&quot; || event.key === &quot;ArrowUp&quot;) {
+      next = (current + tabs.length - 1) % tabs.length;
+    } else if (event.key === &quot;Home&quot;) {
+      next = 0;
+    } else if (event.key === &quot;End&quot;) {
+      next = tabs.length - 1;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    tabs[next].focus();
+    selectTab(tabs[next]);
+  };
+
+  for (const list of document.querySelectorAll(&#x27;.nav[role=&quot;tablist&quot;]&#x27;)) {
+    const selected =
+      list.querySelector(&#x27;[role=&quot;tab&quot;][aria-selected=&quot;true&quot;]&#x27;) ??
+      list.querySelector(&#x27;[role=&quot;tab&quot;].active&#x27;) ??
+      list.querySelector(&#x27;[role=&quot;tab&quot;]&#x27;);
+    if (selected != null) {
+      selectTab(selected);
+    }
+  }
+  document.addEventListener(&quot;click&quot;, interact);
+  document.addEventListener(&quot;keydown&quot;, interact);
+  window.addEventListener(&quot;pagehide&quot;, (event) =&gt; {
+    if (event.persisted) return;
+    document.removeEventListener(&quot;click&quot;, interact);
+    document.removeEventListener(&quot;keydown&quot;, interact);
+  });
+})();
+&lt;/script&gt;
+&lt;script id=&quot;codex-visualization-carousel&quot;&gt;
+  (() =&gt; {
+    for (const root of document.querySelectorAll(&quot;.viz-carousel&quot;)) {
+      const panels = Array.from(
+        root.querySelectorAll(&quot;:scope &gt; [data-variant]&quot;),
+      );
+      if (panels.length === 0) {
+        continue;
+      }
+      root.setAttribute(&quot;role&quot;, &quot;group&quot;);
+      panels.forEach((panel, index) =&gt; {
+        panel.hidden = index !== 0;
+        panel.setAttribute(&quot;role&quot;, &quot;group&quot;);
+        if (!panel.hasAttribute(&quot;aria-label&quot;)) {
+          panel.setAttribute(&quot;aria-label&quot;, panel.dataset.variant);
+        }
+      });
+      root.dataset.activeVariant = panels[0].dataset.variant;
+      if (panels.length === 1) {
+        continue;
+      }
+
+      const controls = document.createElement(&quot;div&quot;);
+      controls.className = &quot;viz-carousel-controls&quot;;
+      // Portable copy of the settings dropdown&#x27;s legacy glyph; no 14px icon-package preset matches it.
+      // https://github.com/openai/openai/blob/master/codex/codex-apps/webview/src/icons/chevron.svg
+      controls.innerHTML = `
+      &lt;button type=&quot;button&quot; class=&quot;viz-carousel-previous cursor-interaction&quot;&gt;&lt;i data-lucide=&quot;chevron-left&quot; aria-hidden=&quot;true&quot;&gt;&lt;/i&gt;&lt;/button&gt;
+      &lt;details class=&quot;viz-carousel-picker&quot;&gt;
+        &lt;summary class=&quot;cursor-interaction&quot;&gt;
+          &lt;span class=&quot;viz-carousel-count tabular-nums&quot;&gt;&lt;/span&gt;
+          &lt;span class=&quot;viz-carousel-name&quot;&gt;&lt;/span&gt;
+          &lt;svg class=&quot;viz-carousel-caret&quot; width=&quot;14&quot; height=&quot;14&quot; viewBox=&quot;0 0 20 21&quot; fill=&quot;none&quot; aria-hidden=&quot;true&quot; focusable=&quot;false&quot;&gt;
+            &lt;path d=&quot;M15.2793 7.71101C15.539 7.45131 15.961 7.45131 16.2207 7.71101C16.4804 7.97071 16.4804 8.39272 16.2207 8.65242L10.4707 14.4024C10.211 14.6621 9.78902 14.6621 9.52932 14.4024L3.77932 8.65242L3.69436 8.54792C3.52385 8.28979 3.55205 7.93828 3.77932 7.71101C4.00659 7.48374 4.3581 7.45554 4.61623 7.62605L4.72073 7.71101L10 12.9903L15.2793 7.71101Z&quot; fill=&quot;currentColor&quot; stroke=&quot;currentColor&quot; stroke-width=&quot;0.6&quot; /&gt;
+          &lt;/svg&gt;
+        &lt;/summary&gt;
+        &lt;div class=&quot;viz-carousel-options&quot;&gt;&lt;/div&gt;
+      &lt;/details&gt;
+      &lt;button type=&quot;button&quot; class=&quot;viz-carousel-next cursor-interaction&quot;&gt;&lt;i data-lucide=&quot;chevron-right&quot; aria-hidden=&quot;true&quot;&gt;&lt;/i&gt;&lt;/button&gt;`;
+      const previous = controls.querySelector(&quot;.viz-carousel-previous&quot;);
+      const next = controls.querySelector(&quot;.viz-carousel-next&quot;);
+      const picker = controls.querySelector(&quot;.viz-carousel-picker&quot;);
+      const summary = picker.querySelector(&quot;summary&quot;);
+      const count = controls.querySelector(&quot;.viz-carousel-count&quot;);
+      const name = controls.querySelector(&quot;.viz-carousel-name&quot;);
+      const options = controls.querySelector(&quot;.viz-carousel-options&quot;);
+      const status = document.createElement(&quot;span&quot;);
+      status.className = &quot;sr-only&quot;;
+      status.setAttribute(&quot;role&quot;, &quot;status&quot;);
+      status.setAttribute(&quot;aria-live&quot;, &quot;polite&quot;);
+      status.setAttribute(&quot;aria-atomic&quot;, &quot;true&quot;);
+      previous.setAttribute(
+        &quot;aria-label&quot;,
+        root.dataset.previousLabel ?? &quot;Previous variant&quot;,
+      );
+      next.setAttribute(&quot;aria-label&quot;, root.dataset.nextLabel ?? &quot;Next variant&quot;);
+
+      let active = 0;
+      let mousePointerId = null;
+      let summaryPointerHandled = false;
+      summary.addEventListener(&quot;pointerdown&quot;, (event) =&gt; {
+        summaryPointerHandled =
+          event.pointerType === &quot;mouse&quot; &amp;&amp; event.button === 0 &amp;&amp; !event.ctrlKey;
+        if (!summaryPointerHandled) {
+          return;
+        }
+        event.preventDefault();
+        summary.focus({ preventScroll: true });
+        picker.open = !picker.open;
+        mousePointerId = picker.open ? event.pointerId : null;
+      });
+      summary.addEventListener(&quot;click&quot;, (event) =&gt; {
+        if (summaryPointerHandled &amp;&amp; event.detail &gt; 0) {
+          event.preventDefault();
+        }
+      });
+      const choices = panels.map((panel, index) =&gt; {
+        const choice = document.createElement(&quot;button&quot;);
+        choice.type = &quot;button&quot;;
+        choice.className = &quot;cursor-interaction&quot;;
+        choice.textContent = panel.dataset.variant;
+        choice.addEventListener(&quot;click&quot;, () =&gt; {
+          select(index);
+          summary.focus();
+        });
+        choice.addEventListener(&quot;pointerup&quot;, (event) =&gt; {
+          if (
+            picker.open &amp;&amp;
+            event.pointerType === &quot;mouse&quot; &amp;&amp;
+            event.button === 0 &amp;&amp;
+            event.pointerId === mousePointerId
+          ) {
+            choice.click();
+          }
+        });
+        options.appendChild(choice);
+        return choice;
+      });
+      const select = (index) =&gt; {
+        const changed = active !== index;
+        active = index;
+        panels.forEach((panel, position) =&gt; {
+          panel.hidden = position !== active;
+          choices[position].setAttribute(
+            &quot;aria-current&quot;,
+            String(position === active),
+          );
+        });
+        root.dataset.activeVariant = panels[active].dataset.variant;
+        count.textContent = `${active + 1} / ${panels.length}`;
+        name.textContent = panels[active].dataset.variant;
+        picker.open = false;
+        mousePointerId = null;
+        if (changed) {
+          status.textContent = `${count.textContent}: ${name.textContent}`;
+        }
+      };
+      previous.addEventListener(&quot;click&quot;, () =&gt;
+        select((active + panels.length - 1) % panels.length),
+      );
+      next.addEventListener(&quot;click&quot;, () =&gt;
+        select((active + 1) % panels.length),
+      );
+      picker.addEventListener(&quot;keydown&quot;, (event) =&gt; {
+        if (event.key === &quot;Escape&quot; &amp;&amp; picker.open) {
+          event.preventDefault();
+          picker.open = false;
+          mousePointerId = null;
+          summary.focus();
+          return;
+        }
+        if (event.altKey || event.ctrlKey || event.metaKey) {
+          return;
+        }
+        const index = choices.indexOf(document.activeElement);
+        let nextIndex;
+        if (event.key === &quot;ArrowDown&quot;) {
+          nextIndex = index &lt; 0 ? active : (index + 1) % choices.length;
+        } else if (event.key === &quot;ArrowUp&quot;) {
+          nextIndex = index &lt; 0 ? active : (index + choices.length - 1) % choices.length;
+        } else if (picker.open &amp;&amp; event.key === &quot;Home&quot;) {
+          nextIndex = 0;
+        } else if (picker.open &amp;&amp; event.key === &quot;End&quot;) {
+          nextIndex = choices.length - 1;
+        } else {
+          return;
+        }
+        event.preventDefault();
+        picker.open = true;
+        choices[nextIndex].focus();
+      });
+      picker.addEventListener(&quot;focusout&quot;, (event) =&gt; {
+        if (!picker.contains(event.relatedTarget)) {
+          picker.open = false;
+          mousePointerId = null;
+        }
+      });
+      const dismiss = (event) =&gt; {
+        if (!summary.contains(event.target)) {
+          mousePointerId = null;
+        }
+        if (!picker.contains(event.target)) {
+          picker.open = false;
+        }
+      };
+      const endPointerSelection = () =&gt; {
+        mousePointerId = null;
+      };
+      const sizePicker = () =&gt; {
+        root.style.setProperty(
+          &quot;--viz-carousel-picker-height&quot;,
+          `${picker.open ? options.offsetHeight : 0}px`,
+        );
+      };
+      picker.addEventListener(&quot;toggle&quot;, sizePicker);
+      window.addEventListener(&quot;resize&quot;, sizePicker);
+      document.addEventListener(&quot;pointerdown&quot;, dismiss);
+      document.addEventListener(&quot;pointerup&quot;, endPointerSelection);
+      document.addEventListener(&quot;pointercancel&quot;, endPointerSelection);
+      window.addEventListener(&quot;blur&quot;, endPointerSelection);
+      window.addEventListener(&quot;pagehide&quot;, (event) =&gt; {
+        if (event.persisted) return;
+        document.removeEventListener(&quot;pointerdown&quot;, dismiss);
+        document.removeEventListener(&quot;pointerup&quot;, endPointerSelection);
+        document.removeEventListener(&quot;pointercancel&quot;, endPointerSelection);
+        window.removeEventListener(&quot;blur&quot;, endPointerSelection);
+        window.removeEventListener(&quot;resize&quot;, sizePicker);
+      });
+      root.append(controls, status);
+      select(0);
+    }
+  })();
+&lt;/script&gt;
+&lt;script id=&quot;codex-visualization-lucide&quot; async src=&quot;https://unpkg.com/lucide@1.17.0/dist/umd/lucide.js&quot;&gt;&lt;/script&gt;
+&lt;script&gt;
+(() =&gt; {
+  const initialize = () =&gt; {
+    globalThis.lucide?.createIcons({ attrs: { width: 16, height: 16 } });
+  };
+  if (globalThis.lucide != null) {
+    initialize();
+    return;
+  }
+  document
+    .getElementById(&quot;codex-visualization-lucide&quot;)
+    ?.addEventListener(&quot;load&quot;, initialize, { once: true });
+})();
+&lt;/script&gt;
+
+&lt;/body&gt;
+&lt;/html&gt;
+"></iframe>
+
+<script>(() => {
+  const frame = document.getElementById("codex-visualization");
+  if (!(frame instanceof HTMLIFrameElement)) {
+    return;
+  }
+  const isShare = document.documentElement.classList.contains(
+    "visualization-share-root",
+  );
+  let viewportHeight = globalThis.innerHeight;
+  let sizeFingerprint = null;
+  let sizeWriteTimeout;
+  let lastSize = null;
+  let pendingSize = null;
+  const storageKey = `codex:visualization-widget-state-v2:${JSON.stringify([
+    globalThis.location.pathname,
+    globalThis.location.search,
+  ])}`;
+  const sizeStorageKey = `${storageKey}:share-size-v1`;
+  const parseState = (serializedState) => {
+    if (
+      typeof serializedState !== "string" ||
+      new TextEncoder().encode(serializedState).length > 16 * 1024
+    ) {
+      throw new TypeError(
+        "Widget state must be a JSON object of at most 16 KiB",
+      );
+    }
+    /** @type {unknown} */
+    const state = JSON.parse(serializedState);
+    if (
+      state == null ||
+      typeof state !== "object" ||
+      Array.isArray(state) ||
+      ("imageIds" in state &&
+        (!Array.isArray(state.imageIds) || state.imageIds.length > 0))
+    ) {
+      throw new TypeError("Widget state must be a JSON object");
+    }
+    const storedState = { modelContent: null, privateContent: null, ...state };
+    const canonicalState = JSON.stringify(
+      storedState,
+      (_key, /** @type {unknown} */ value) => {
+        if (typeof value === "number" && !Number.isFinite(value)) {
+          throw new TypeError("Widget state must contain finite numbers");
+        }
+        return value;
+      },
+    );
+    if (new TextEncoder().encode(canonicalState).length > 16 * 1024) {
+      throw new TypeError(
+        "Widget state must be a JSON object of at most 16 KiB",
+      );
+    }
+    return storedState;
+  };
+  let storage = null;
+  let state = null;
+  try {
+    const localStorage = globalThis.localStorage;
+    const probeKey = `${storageKey}:probe`;
+    localStorage.setItem(probeKey, "1");
+    localStorage.removeItem(probeKey);
+    storage = localStorage;
+    const savedState = storage.getItem(storageKey);
+    if (savedState != null) {
+      try {
+        state = parseState(savedState);
+      } catch {
+        // Invalid saved state does not disable future writes.
+      }
+    }
+  } catch {
+    storage = null;
+  }
+  const persistSize = () => {
+    globalThis.clearTimeout(sizeWriteTimeout);
+    if (pendingSize == null) {
+      return;
+    }
+    try {
+      storage?.setItem(sizeStorageKey, pendingSize);
+    } catch {
+      // A denied or full cache must not affect the visualization.
+    }
+    pendingSize = null;
+  };
+  if (isShare) {
+    globalThis.addEventListener("pagehide", persistSize);
+  }
+  // The frame bootstrap removes this capability before running the fragment.
+  // A navigated frame or an ordinary message cannot authorize clipboard access.
+  const copyCapability = frame.hasAttribute("data-dashboard-copy")
+    ? globalThis.crypto?.randomUUID?.()
+    : undefined;
+  if (copyCapability) {
+    globalThis.addEventListener("message", async (event) => {
+      if (
+        event.source !== frame.contentWindow ||
+        event.origin !== "null" ||
+        event.data?.type !== "dashboard-copy-image" ||
+        event.data.capability !== copyCapability ||
+        event.ports.length !== 1
+      )
+        return;
+      const [reply] = event.ports;
+      const active = () =>
+        document.hasFocus() &&
+        document.activeElement === frame &&
+        globalThis.navigator.userActivation?.isActive;
+      let timeout;
+      let copied = false;
+      try {
+        if (!active()) throw new Error("Copy requires a click");
+        // Give write() the promise during the gesture. Bound the bytes just
+        // like the Page host. The browser decodes and sanitizes image/png.
+        const png = new Promise((resolve, reject) => {
+          timeout = globalThis.setTimeout(
+            () => reject(new Error("Copy expired")),
+            5000,
+          );
+          reply.onmessage = ({ data }) => {
+            if (
+              active() &&
+              data instanceof Blob &&
+              data.type === "image/png" &&
+              data.size > 0 &&
+              data.size <= 16 * 1024 * 1024
+            )
+              resolve(data);
+            else reject(new Error("Image unavailable"));
+          };
+        });
+        // Denied writes may never read the promise.
+        void png.catch(() => {});
+        await navigator.clipboard.write([
+          new ClipboardItem({ "image/png": png }),
+        ]);
+        copied = true;
+      } catch {
+        return;
+      } finally {
+        globalThis.clearTimeout(timeout);
+        reply.postMessage(copied);
+        reply.close();
+      }
+      // The guest supplies the picture. Report the write in trusted host UI.
+      const status = document.createElement("div");
+      status.setAttribute("role", "status");
+      status.style.cssText =
+        "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);padding:8px 12px;border-radius:12px;background:CanvasText;color:Canvas;font:14px system-ui";
+      document.body.append(status);
+      status.textContent = "Chart image copied";
+      globalThis.setTimeout(() => status.remove(), 2400);
+    });
+  }
+  const initialGlobals = {
+    copyCapability,
+    widgetState: state,
+    statePersistence: storage == null ? "none" : "local",
+  };
+
+  const channel = new MessageChannel();
+  channel.port1.addEventListener("message", (event) => {
+    const data = event.data;
+    if (typeof data !== "object" || data == null) {
+      return;
+    }
+    if (data.type === "widget-state-write") {
+      if (!Number.isSafeInteger(data.id) || data.id <= 0) {
+        return;
+      }
+      let ok = false;
+      try {
+        if (storage != null) {
+          const state = parseState(data.state);
+          storage.setItem(storageKey, JSON.stringify(state));
+          ok = true;
+        }
+      } catch {
+        // Storage denial, quota limits, and invalid state return a failed receipt.
+      }
+      channel.port1.postMessage({
+        type: "widget-state-result",
+        id: data.id,
+        ok,
+      });
+      return;
+    }
+    if (data.type === "height") {
+      const height = data.height;
+      if (
+        typeof height !== "number" ||
+        !Number.isFinite(height) ||
+        height < 0
+      ) {
+        return;
+      }
+      if (height <= 10_000) {
+        const width = isShare && storage != null ? frame.clientWidth : null;
+        frame.style.height = Math.ceil(height) + "px";
+        if (isShare && storage != null) {
+          const size = JSON.stringify({
+            fingerprint: sizeFingerprint,
+            width,
+            viewportHeight: globalThis.innerHeight,
+            dark: globalThis.matchMedia("(prefers-color-scheme: dark)").matches,
+            scale: globalThis.devicePixelRatio,
+            height: Math.ceil(height),
+          });
+          if (size !== lastSize) {
+            lastSize = size;
+            pendingSize = size;
+            globalThis.clearTimeout(sizeWriteTimeout);
+            sizeWriteTimeout = globalThis.setTimeout(persistSize, 100);
+          }
+        }
+      }
+      if (isShare) {
+        // Keep unusually tall content accessible without accepting an unbounded height.
+        if (height > 10_000 && Number.parseFloat(frame.style.height) === 0) {
+          frame.style.removeProperty("height");
+        }
+        frame.scrolling = height > 10_000 ? "auto" : "no";
+        document.documentElement.classList.add("visualization-share-ready");
+      }
+      return;
+    }
+    if (data.type === "scroll-to") {
+      const top = data.top;
+      if (
+        typeof top === "number" &&
+        Number.isFinite(top) &&
+        top >= 0 &&
+        globalThis.navigator.userActivation?.isActive === true
+      ) {
+        globalThis.scrollTo({
+          top: Math.ceil(
+            globalThis.scrollY + frame.getBoundingClientRect().top + top,
+          ),
+        });
+      }
+      return;
+    }
+    if (data.type === "open-external") {
+      const rawHref = data.href;
+      if (typeof rawHref !== "string") {
+        return;
+      }
+      let href;
+      try {
+        const url = new URL(rawHref, document.baseURI);
+        if (url.protocol !== "https:") {
+          return;
+        }
+        href = url.href;
+      } catch {
+        return;
+      }
+      if (globalThis.navigator.userActivation?.isActive === true) {
+        const anchor = document.createElement("a");
+        anchor.href = href;
+        anchor.rel = "noopener noreferrer";
+        anchor.target = "_blank";
+        document.body.appendChild(anchor);
+        anchor.click();
+        anchor.remove();
+      }
+      return;
+    }
+    if (data.type === "follow-up") {
+      const prompt = data.prompt;
+      if (
+        typeof prompt !== "string" ||
+        globalThis.navigator.userActivation?.isActive !== true
+      ) {
+        return;
+      }
+      const title = data.title;
+      globalThis.prompt(typeof title === "string" ? title : prompt, prompt);
+    }
+  });
+  channel.port1.start();
+  const srcdoc = frame.dataset.srcdoc;
+  if (srcdoc == null) {
+    return;
+  }
+  globalThis.addEventListener("resize", () => {
+    const height = Number.parseFloat(frame.style.height);
+    if (!isShare && (!Number.isFinite(height) || height <= viewportHeight)) {
+      frame.style.removeProperty("height");
+    }
+    viewportHeight = globalThis.innerHeight;
+    channel.port1.postMessage({ type: "measure" });
+  });
+  frame.addEventListener(
+    "load",
+    () => {
+      frame.contentWindow?.postMessage(
+        { type: "codex-visualization-initialize" },
+        "*",
+        [channel.port2],
+      );
+    },
+    { once: true },
+  );
+  // Match the trusted bootstrap element, not the same text in an authored title.
+  const frameHtml = srcdoc.replace(
+    '<script type="application/json" id="codex-visualization-widget-state">__CODEX_VISUALIZATION_WIDGET_STATE__<\/script>',
+    () =>
+      '<script type="application/json" id="codex-visualization-widget-state">' +
+      JSON.stringify(initialGlobals).replaceAll("<", "\\u003c") +
+      "<\/script>",
+  );
+  if (isShare && storage != null) {
+    // Fingerprint the rendered document, including restored widget state, without
+    // storing its content. This is a layout cache, not a security identity.
+    let hash = 5381;
+    for (let index = 0; index < frameHtml.length; index += 1) {
+      hash = (hash * 33 + frameHtml.charCodeAt(index)) % 4_294_967_296;
+    }
+    sizeFingerprint = hash.toString(36);
+    try {
+      const size = JSON.parse(storage.getItem(sizeStorageKey) ?? "null");
+      if (
+        size?.fingerprint === sizeFingerprint &&
+        size.width === frame.clientWidth &&
+        size.viewportHeight === globalThis.innerHeight &&
+        size.dark ===
+          globalThis.matchMedia("(prefers-color-scheme: dark)").matches &&
+        size.scale === globalThis.devicePixelRatio &&
+        typeof size.height === "number" &&
+        Number.isFinite(size.height) &&
+        size.height >= 0 &&
+        size.height <= 10_000
+      ) {
+        frame.style.height = size.height + "px";
+      }
+    } catch {
+      // Ignore missing or invalid cache entries and measure the live frame.
+    }
+  }
+  frame.srcdoc = frameHtml;
+  delete frame.dataset.srcdoc;
+})();
+</script>
+</body>
+</html>

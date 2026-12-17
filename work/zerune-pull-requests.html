@@ -1,0 +1,480 @@
+<div id="zpr" aria-label="Zerune pull requests"></div>
+<style>
+#zpr{--base:light-dark(#fff,#191919);--wash:light-dark(#f7f7f6,#202020);--chrome:light-dark(#efefed,#141414);--ink:light-dark(#232322,#ecece9);--dim:light-dark(#696967,#aaa9a5);--rule:light-dark(#e4e4e1,#343432);--over:light-dark(#ebebe9,#323230);--blue:light-dark(#215ec7,#90baff);--green:light-dark(#14723f,#71dca3);--red:light-dark(#b73a41,#ff9397);--amber:light-dark(#995915,#efbc71);--violet:light-dark(#8346af,#d9a1f5);--selected:light-dark(#e6eeff,#26344e);--add:light-dark(#e4f7eb,#163427);--sub:light-dark(#ffebeb,#402328);--mono:ui-monospace,SFMono-Regular,Consolas,monospace;container-type:inline-size;background:var(--chrome);color:var(--ink);font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;border:1px solid var(--rule);border-radius:14px;overflow:hidden;position:relative;text-align:left}
+#zpr *{box-sizing:border-box}
+#zpr :is(button,input,textarea,select){font:inherit;color:inherit;margin:0;box-shadow:none;letter-spacing:inherit}
+#zpr button{background:transparent;border:0;display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:28px;padding:4px 8px;border-radius:6px;white-space:nowrap;line-height:1.35;font-weight:500;cursor:default}
+#zpr button:hover:not(:disabled){background:var(--over);color:var(--ink)}
+#zpr button:disabled{opacity:.42}
+#zpr :is(button,select,input,textarea):focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+#zpr .solid,#zpr .solid:hover:not(:disabled){background:var(--ink);color:var(--base);padding:7px 13px}
+#zpr .solid:hover{opacity:.88}
+#zpr .stroke{border:1px solid var(--rule);background:var(--base);padding:6px 10px}
+#zpr svg{width:15px;height:15px;flex:none;stroke-width:1.7}
+#zpr .row{display:flex;align-items:center;gap:8px;min-width:0}
+#zpr .wrap{flex-wrap:wrap}
+#zpr .fill{flex:1;min-width:0}
+#zpr .small{font-size:12px}
+#zpr .dim{color:var(--dim)}
+#zpr .green{color:var(--green)}
+#zpr .red{color:var(--red)}
+#zpr .blue{color:var(--blue)}
+#zpr .amber{color:var(--amber)}
+#zpr .mono{font:12px var(--mono);font-variant-numeric:tabular-nums}
+#zpr .top{padding:0 12px;min-height:43px;gap:5px;font-size:12px}
+#zpr .lights{display:flex;gap:6px;margin-right:13px}
+#zpr .lights i{height:11px;width:11px;border-radius:50%;background:#ff6058}
+#zpr .lights i:nth-child(2){background:#ffbd44}
+#zpr .lights i:last-child{background:#29c744}
+#zpr .brand{background:#2666d6;color:white;font:900 14px/20px system-ui;text-align:center;width:20px;border-radius:5px;margin-right:3px}
+#zpr .glass{background:var(--base);margin:0 6px 6px;border:1px solid var(--rule);border-radius:10px;overflow:hidden}
+#zpr .hero{padding:19px 21px 12px}
+#zpr h2,#zpr h3,#zpr p{margin:0;color:inherit;line-height:1.4;overflow-wrap:anywhere}
+#zpr h2{font-size:21px;font-weight:600;letter-spacing:-.65px}
+#zpr h3{font-size:14px;font-weight:600}
+#zpr .meta{margin-top:9px;font-size:12px;gap:7px}
+#zpr .meta .mono{color:var(--blue);background:var(--selected);padding:3px 6px;border-radius:4px;overflow-wrap:anywhere}
+#zpr .pill{display:inline-flex;gap:4px;align-items:center;border-radius:20px;padding:3px 8px;font-size:12px;font-weight:500;background:var(--add);color:var(--green)}
+#zpr .av{display:inline-grid;place-items:center;width:23px;height:23px;flex:none;border-radius:50%;font:600 10px system-ui;background:#cddffc;color:#24488d}
+#zpr .av[data-n="M"]{background:#fed6b9;color:#803d1b}
+#zpr .av[data-n="L"]{background:#dcd2ff;color:#523c86}
+#zpr .av[data-n="Y"]{background:#c2efdf;color:#1c624a}
+#zpr .tabs{padding:0 18px;gap:14px;border-bottom:1px solid var(--rule);min-height:40px}
+#zpr .tab{height:40px;padding:0 3px;border-radius:0;color:var(--dim);border-bottom:2px solid transparent}
+#zpr .tab.on{border-color:var(--ink);color:var(--ink);font-weight:600}
+#zpr .num{background:var(--over);padding:1px 5px;border-radius:5px;font:11px/16px var(--mono);color:var(--dim)}
+#zpr .main{display:flex;height:548px;position:relative}
+#zpr .tree{width:var(--tree,232px);flex:none;border-right:1px solid var(--rule);background:var(--wash);overflow:auto;padding:0 9px 14px}
+#zpr .head{height:44px;padding:0 6px}
+#zpr .field{background:var(--base);border:1px solid var(--rule);padding:0 9px;border-radius:7px;color:var(--dim);height:32px;margin:0 3px 12px}
+#zpr .field input{background:transparent;color:var(--ink);border:0;width:100%;min-width:0;padding:0;font-size:12px}
+#zpr .file,#zpr .folder{width:100%;justify-content:flex-start;text-align:left;font-size:12px;gap:6px;height:30px}
+#zpr .folder{margin-top:3px;padding-left:4px}
+#zpr .file{padding-left:25px;font-weight:400}
+#zpr .file.on,#zpr .file.on:hover,#zpr .tint{background:var(--selected);color:var(--blue)}
+#zpr .file .mono{font-size:11px}
+#zpr .file svg{width:14px}
+#zpr .tools{padding:6px 10px;gap:4px;min-height:45px;border-bottom:1px solid var(--rule);font-size:12px}
+#zpr .tools button,#zpr .icon{padding:4px 6px}
+#zpr .seg{display:inline-flex;padding:2px;background:var(--chrome);border-radius:7px;gap:2px;color:var(--dim)}
+#zpr .seg button{min-height:24px;padding:3px 7px;font-size:12px}
+#zpr .seg .on{background:var(--base);color:var(--ink);box-shadow:0 1px 3px #0002;border-radius:5px}
+#zpr .content{display:flex;flex-direction:column;min-width:0;flex:1}
+#zpr .scroll{overflow:auto;flex:1;min-height:0;scrollbar-width:thin;scrollbar-color:var(--rule) transparent}
+#zpr .path{padding:8px 14px;background:var(--wash);border-bottom:1px solid var(--rule);min-height:42px;overflow-wrap:anywhere}
+#zpr .patch+.patch{margin-top:22px;border-top:1px solid var(--rule)}
+#zpr .hunk{display:flex;width:100%;justify-content:flex-start;padding:6px 15px;gap:12px;border-radius:0;background:color-mix(in srgb,var(--selected) 63%,var(--base));font:11px var(--mono);color:var(--blue);white-space:normal;text-align:left}
+#zpr .line{display:flex;align-items:stretch;width:100%;font:var(--code,12px)/1.85 var(--mono)}
+#zpr .half{display:flex;min-width:0;flex:1;align-items:flex-start}
+#zpr .half+.half{border-left:1px solid var(--rule)}
+#zpr .plus{background:var(--add)}
+#zpr .minus{background:var(--sub)}
+#zpr .gutter{font:inherit;font-size:11px;line-height:inherit;min-height:0;align-self:stretch;color:var(--dim);border-radius:0;padding:0 6px;gap:0;position:relative}
+#zpr .gutter span{width:32px;text-align:right}
+#zpr .gutter:hover:after{content:"+";position:absolute;inset:1px auto auto 3px;width:18px;border-radius:4px;background:var(--blue);color:var(--base);line-height:18px}
+#zpr .sign{width:20px;flex:none;text-align:center}
+#zpr .src{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;padding-right:6px}
+#zpr .kw{color:var(--violet)}
+#zpr .fn{color:var(--blue)}
+#zpr .str{color:var(--green)}
+#zpr .thread,#zpr .compose{border:1px solid var(--rule);background:var(--base);border-radius:9px;padding:12px 14px;margin:9px 16px 10px 79px;box-shadow:0 1px 3px #00000008;overflow-wrap:anywhere}
+#zpr .thread p{margin:6px 0 7px;white-space:pre-wrap}
+#zpr .thread button{font-size:12px;min-height:24px}
+#zpr .thread .reply{padding-top:10px;margin-top:8px;border-top:1px solid var(--rule)}
+#zpr .thread .where{white-space:normal;text-align:left;overflow-wrap:anywhere}
+#zpr .foot{font-size:12px;color:var(--dim);padding:7px 15px;border-top:1px solid var(--rule);min-height:35px}
+#zpr .meter{width:65px;height:4px;border-radius:4px;background:var(--rule);overflow:hidden}
+#zpr .meter i{height:100%;display:block;background:var(--green)}
+#zpr .paper{max-width:780px;margin:auto;padding:22px 24px}
+#zpr .paper .thread,#zpr .paper .compose{margin:12px 0}
+#zpr .paper p{line-height:1.65}
+#zpr .section{padding:16px 0;border-bottom:1px solid var(--rule)}
+#zpr .section h3{margin-bottom:8px}
+#zpr .listitem{display:flex;width:100%;justify-content:flex-start;border-radius:0;white-space:normal;text-align:left;gap:13px;padding:16px 12px;border-bottom:1px solid var(--rule)}
+#zpr .listitem strong{font-size:14px;font-weight:550;display:block;margin-bottom:6px}
+#zpr .listitem .av{width:18px;height:18px;font-size:9px}
+#zpr .veil{position:absolute;inset:0;background:#10111855;display:flex;justify-content:center;align-items:flex-start;padding:65px 12px 12px;z-index:5}
+#zpr .dialog{padding:20px;width:min(440px,100%);background:var(--base);border:1px solid var(--rule);border-radius:13px;box-shadow:0 14px 60px #0003;display:grid;gap:13px}
+#zpr textarea{display:block;width:100%;resize:vertical;min-height:66px;background:var(--wash);border:1px solid var(--rule);border-radius:7px;padding:10px;margin:8px 0}
+#zpr .toast{position:absolute;bottom:22px;left:50%;transform:translateX(-50%);padding:10px 16px;background:var(--ink);color:var(--base);border-radius:8px;z-index:8;width:max-content;max-width:92%}
+#zpr .choice{padding:9px;display:flex;align-items:center;gap:9px}
+#zpr .choice:has(:checked){background:var(--wash);border-radius:6px}
+#zpr .path input{accent-color:var(--blue)}
+#zpr .narrow{display:none}
+#zpr .file .fill{overflow:hidden;text-overflow:ellipsis}
+#zpr .thread .compose{margin:8px 0;padding:0;border:0;box-shadow:none}
+#zpr button.optional{display:inline-flex}
+#zpr .hero .row .small{font-size:12px}
+#zpr .scroll{overscroll-behavior:contain}
+#zpr .dialog textarea{max-height:230px}
+@container (max-width:660px){
+#zpr button.optional{display:none}
+#zpr .tools .fill{flex-basis:0}
+#zpr .hero .row .small{padding:6px 8px}
+}
+@container (max-width:800px){
+#zpr .tree{width:190px}
+#zpr .hero{padding:14px}
+#zpr .hero h2{font-size:18px}
+#zpr .tools{gap:3px}
+#zpr .less{display:none}
+#zpr .thread,#zpr .compose{margin-left:20px}
+#zpr .tabs{gap:9px;padding:0 10px}
+#zpr .tools button{padding:4px}
+}
+@container (max-width:660px){
+#zpr .tree{position:absolute;inset:0 auto 0 0;width:min(245px,90%);z-index:3;box-shadow:6px 6px 18px #0002}
+#zpr .optional,#zpr .lights{display:none}
+#zpr .narrow{display:inline-flex}
+#zpr .tabs{gap:6px;font-size:12px}
+#zpr .tab{gap:4px}
+#zpr .hero>.row:first-child{flex-wrap:wrap}
+#zpr .hero h2{flex-basis:100%}
+#zpr .top{padding:0 7px}
+#zpr .thread,#zpr .compose{margin:9px}
+#zpr .paper{padding:14px}
+#zpr .gutter span{width:21px}
+#zpr .gutter{padding:0 3px}
+#zpr .sign{width:14px}
+#zpr .foot{padding:7px}
+}
+@container (max-width:425px){
+#zpr .tinyhide,#zpr .tab svg{display:none}
+#zpr .tabs{gap:3px;justify-content:space-between;padding:0 6px}
+#zpr .tab{padding:0 1px}
+#zpr .seg button{font-size:11px}
+#zpr .hero{padding:11px}
+#zpr .listitem{padding:12px 2px;gap:7px}
+#zpr .main{height:590px}
+#zpr .src{font-size:11px}
+#zpr .thread{padding:9px}
+}
+</style>
+<script>
+(()=>{
+const root=document.getElementById('zpr')
+const $=q=>root.querySelector(q)
+const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+const icon=n=>'<i data-lucide="'+n+'" aria-hidden="true"></i>'
+const btn=(a,html,cls='',tip='')=>'<button type="button" class="'+cls+'" data-act="'+a+'" '+(tip?'aria-label="'+esc(tip)+'" data-tooltip="'+esc(tip)+'"':'')+'>'+html+'</button>'
+const ib=(a,n,t,cl='')=>btn(a,icon(n),'icon '+cl,t)
+const avatar=n=>'<span class="av" data-n="'+n[0]+'">'+n.slice(0,2).toUpperCase()+'</span>'
+const flex='<span class="fill"></span>'
+const file=(path,start,rows)=>({path,start,rows:rows.split('|'),viewed:false})
+const thread=(at,line,user,body,time='18m ago',old=false)=>({at,line,user,body,time,old,replies:[],resolved:false})
+const make=(id,title,author,branch,age,ci,body,files,comments)=>({id,title,author,branch,age,ci,body,files,comments,verdict:'',draft:'',agent:''})
+const prs=[
+make(142,'Restore scroll position when switching tabs','Maya','fix/tab-scroll','12m','passed',
+'Switching away from a long conversation used to jump back to the latest message. This keeps the first visible message and its offset for each tab. A conversation pinned to the bottom still follows new messages.',[
+file('src/session/scroll.rs',41,' impl Timeline {|     fn restore(&mut self, tab: TabId) {|-        self.scroll_to_end();|+        let mark = self.positions.get(&tab);|+        match mark {|+            Some(anchor) => self.reveal(anchor),|+            None => self.scroll_to_end(),|+        }|     }| |+    fn remember(&mut self, tab: TabId) {|+        let anchor = self.first_visible();|+        self.positions.insert(tab, anchor);|+    }| }'),
+file('src/session/timeline.rs',85,' pub fn leave(&mut self, id: TabId) {|-    self.clear_view();|+    self.timeline.remember(id);|+    self.detach_view();| }| | pub fn enter(&mut self, id: TabId) {|     self.mount(id);|+    self.timeline.restore(id);| }'),
+file('src/session/state.rs',13,' struct SessionState {|     current: TabId,|+    positions: HashMap<TabId, Anchor>,| }| |+struct Anchor {|+    message: MessageId,|+    offset: f32,|+}'),
+file('src/shell/tabs.rs',112,' fn close(&mut self, id: TabId) {|     self.tabs.remove(id);|+    self.positions.remove(&id);|     self.focus_next();| }'),
+file('src/shell/navigation.rs',29,' fn switch(&mut self, next: TabId) {|-    self.route = next;|+    self.leave(self.route);|+    self.route = next;|+    self.enter(next);| }'),
+file('docs/navigation.md',10,' ## Switching tabs| |-The timeline opens at the latest message.|+Each open tab keeps your reading position.|+Close the tab to forget its saved position.')
+],[thread(0,45,'Leo','What happens if the anchor message was deleted while this tab was in the background?'),thread(1,92,'Maya','Restoring after mount keeps the first frame in the right place.','31m ago'),thread(3,114,'Leo','Good catch. This keeps the map bounded by the number of open tabs.','42m ago'),thread(-1,0,'Maya','I also checked switching tabs while the agent is streaming. The active conversation keeps following the last message.','1h ago')]),
+make(139,'Keep review threads visible across file renames','You','review/rename-anchors','38m','running','Use the old and new paths when locating a conversation. A renamed file can keep its review history without moving an outdated comment onto a different line.',[
+file('src/review/anchors.rs',26,' fn matches(path: &str, file: &File) -> bool {|-    file.path == path|+    if file.path == path {|+        return true;|+    }|+    file.old_path.as_deref() == Some(path)| }'),
+file('src/review/tree.rs',14,' fn badge(file: &File) -> usize {|-    count(&file.path)|+    count_matching(file)| }')
+],[thread(0,30,'Maya','Can we show the original filename in the discussion too?')]),
+make(137,'Reduce idle memory in background sessions','Arun','perf/idle','2h','failed','Release unused previews when a session becomes idle. Keep the active preview available for immediate switching.',[
+file('src/session/idle.rs',16,' pub fn on_rest(&mut self) {|-    self.cache.clear();|+    let active = self.active();|+    self.cache.retain_active(active);|+    self.cache.shrink_to(8);| }'),
+file('src/session/cache.rs',52,' fn capacity() -> usize {|-    64|+    16| }')
+],[thread(0,19,'Leo','Should the limit depend on the preview size?')]),
+make(135,'Add keyboard shortcuts for file navigation','You','keys/files','4h','passed','Move to the next or previous changed file from the keyboard, including when the file sidebar is closed.',[
+file('src/shell/keys.rs',72,' match key {|+    Key::Left => review.previous(),|+    Key::Right => review.next(),|     _ => return,| }'),
+file('docs/shortcuts.md',6,' ## Review|+Left arrow moves to the previous file.|+Right arrow moves to the next file.')
+],[thread(-1,0,'Arun','Looks good with the sidebar closed.')]),
+make(131,'Show branch names in the project picker','Leo','ui/branch-labels','1d','passed','Display the current branch next to each project so worktrees are easier to distinguish.',[
+file('src/shell/picker.rs',31,' fn project_row(project: Project) -> Row {|-    row(project.name)|+    row(project.name)|+        .detail(project.branch)| }')
+],[]),
+make(128,'Document local agent setup','Maya','docs/agent-setup','2d','passed','Explain how to start a local agent session from a draft.',[
+file('docs/agents.md',8,' ## Local agents|+Open a new draft and choose Local.|+Select a project before sending the prompt.')
+],[])]
+prs[0].comments[2].resolved=true
+const prefs={tree:232,code:12}
+const initial={pr:0,tab:'Changes',file:0,filter:'All',query:'',mode:'Single',style:'Unified',only:false,tree:null}
+let s={...initial},popup='',collapsed=new Set(),fileQuery='',writing='',expanded=new Set(),answer='',listY=0,timer,decision='Comment',focusThread=-1
+const current=()=>prs[s.pr]
+const showTree=()=>s.tree===null?root.clientWidth>660:s.tree
+const count=(f,c)=>f.rows.filter(r=>r[0]===c).length
+const stats=files=>'<span class="mono green">+'+files.reduce((t,f)=>t+count(f,'+'),0)+'</span><span class="mono red">−'+files.reduce((t,f)=>t+count(f,'-'),0)+'</span>'
+const seg=(key,values)=>'<div class="seg">'+values.map(v=>btn(key+':'+v,v,s[key]===v?'on':'')).join('')+'</div>'
+const tabs=(key,values)=>values.map(([v,n,i])=>btn(key+':'+v,(i?icon(i):'')+v+(n==null?'':' <span class="num">'+n+'</span>'),'tab '+(s[key]===v?'on':''))).join('')
+function chrome(p){
+return '<div class="row top"><div class="lights"><i></i><i></i><i></i></div><b class="brand">Z</b><span class="optional">Zerune</span><span class="dim optional">/</span>'+
+(p?btn('back',icon('arrow-left')+' Pull requests'):'<strong>Pull requests</strong>')+
+'<span class="dim tinyhide">/</span><span class="dim tinyhide">aohoyd/zerune</span>'+
+(p?'<span class="dim">/</span> #'+p.id:'')+flex+
+(p?ib('prevPR','chevron-up','Previous request')+ib('nextPR','chevron-down','Next request'):'')+'</div>'
+}
+function checks(p){
+const [cl,i,t]=p.ci==='passed'?['green','circle-check','Checks passed']:p.ci==='running'?['amber','clock-3','Checks running']:['red','circle-x','Checks failed']
+return '<span class="row '+cl+'">'+icon(i)+t+'</span>'
+}
+function matching(){
+return prs.map((p,i)=>({p,i})).filter(({p})=>(s.filter==='All'||(s.filter==='Authored'?p.author==='You':p.author!=='You'&&p.id!==128))&&s.query.toLowerCase().trim().split(/\s+/).every(w=>('#'+p.id+' '+p.title+' '+p.author+' '+p.branch+' '+p.ci).toLowerCase().includes(w)))
+}
+function rows(){
+return matching().map(({p,i})=>btn('open:'+i,'<span class="green">'+icon('git-pull-request')+'</span><span class="fill"><strong>'+p.title+'</strong><span class="row dim small wrap">'+avatar(p.author)+p.author+' · #'+p.id+' · '+p.age+' ago <span class="optional">'+checks(p)+'</span>'+(p.verdict?' · '+p.verdict:'')+'</span></span><span class="row small dim optional">'+icon('message-square')+p.comments.length+'</span><span class="row">'+stats(p.files)+'</span>','listitem')).join('')||'<p class="section dim">No matching pull requests.</p>'
+}
+function list(){
+return '<div class="scroll" style="height:700px"><div class="paper"><div class="row section" style="border:0"><h2 class="fill">Pull requests</h2>'+ib('refresh','refresh-cw','Refresh requests')+'</div><div class="row dim">'+icon('folder-git-2')+'aohoyd / zerune</div><div class="row tabs" style="padding:0;margin:16px 0">'+tabs('filter',[['Authored',2],['Reviewing',3],['All',6]])+'</div><label class="row field">'+icon('search')+'<input aria-label="Search pull requests" id="zsearch" placeholder="Search title, number or author" value="'+esc(s.query)+'"></label><div id="zrows">'+rows()+'</div></div></div>'
+}
+function header(p){
+return '<div class="hero"><div class="row"><h2 class="fill">'+p.title+' <span class="dim">#'+p.id+'</span></h2>'+btn('agent',icon('sparkles')+(p.agent?'Agent draft':'Review with agent'),'stroke small')+btn('review',(p.verdict||'Review')+icon('chevron-down'),'solid small')+ib('more','ellipsis','Request actions')+'</div><div class="row wrap meta"><span class="pill">'+icon('git-pull-request')+'Open</span>'+avatar(p.author)+p.author+'<span class="dim">·</span><span class="mono">'+p.branch+'</span>'+icon('arrow-right')+'<span class="mono">dev</span><span class="dim less">updated '+p.age+' ago</span></div></div>'+
+'<div class="tabs row">'+tabs('tab',[['Overview',null,'align-left'],['Changes',p.files.length,'file-diff'],['Discussions',p.comments.length,'messages-square']])+'<span class="fill optional"></span>'+btn('checks',checks(p),'small optional')+'</div>'
+}
+function treeRows(p){
+let last='',out=''
+p.files.forEach((f,i)=>{
+const dir=f.path.slice(0,f.path.lastIndexOf('/')),name=f.path.split('/').pop(),n=p.comments.filter(t=>t.at===i).length
+if(!f.path.toLowerCase().includes(fileQuery.toLowerCase())||s.only&&!n)return
+if(dir!==last){
+out+=btn('folder:'+dir,icon(collapsed.has(dir)?'chevron-right':'chevron-down')+icon('folder')+dir,'folder dim')
+last=dir
+}
+if(collapsed.has(dir)&&!fileQuery)return
+out+=btn('file:'+i,'<span class="row '+(f.viewed?'green':name.endsWith('.rs')?'amber':'blue')+'">'+icon(f.viewed?'circle-check':name.endsWith('.rs')?'file-code-2':'file-text')+'</span><span class="fill">'+name+'</span>'+(n?'<span class="row dim" style="gap:3px">'+icon('message-square')+n+'</span>':'')+'<span class="mono amber">M</span>','file '+(i===s.file?'on':''))
+})
+return out||'<p class="small dim">No matching files</p>'
+}
+function sidebar(p){
+return '<aside class="tree"><div class="row head"><strong class="fill">Files</strong>'+stats(p.files)+ib('tree','panel-left-close','Hide files','narrow')+'</div><label class="row field">'+icon('search')+'<input id="zfilter" aria-label="Filter files" placeholder="Filter files" value="'+esc(fileQuery)+'"></label><div id="ztree">'+treeRows(p)+'</div></aside>'
+}
+function syntax(src){
+return src.split(/(\b(?:impl|fn|let|pub|struct|match|self|mut|return|if|true|Some|None|usize|bool)\b|[a-z_]+(?=\())/g).map((w,i)=>i%2?'<span class="'+(/^(impl|fn|let|pub|struct|match|self|mut|return|if|true|Some|None|usize|bool)$/.test(w)?'kw':'fn')+'">'+w+'</span>':esc(w)).join('')
+}
+function compose(where){
+return '<div class="compose"><label class="small">'+where+'<textarea id="zbody" maxlength="1600" placeholder="Write a comment…">'+esc(answer)+'</textarea></label><div class="row">'+flex+btn('cancelWrite','Cancel','small')+btn('post',writing.startsWith('r')?'Reply':'Add comment','solid small')+'</div></div>'
+}
+function card(p,t,location=false){
+const i=p.comments.indexOf(t)
+return '<div class="thread" id="zt'+i+'">'+(location&&t.at>=0?btn('jump:'+i,icon('corner-down-right')+p.files[t.at].path+':'+t.line+(t.old?' (old)':''),'blue mono where'):'')+
+'<div class="row small wrap">'+avatar(t.user)+'<strong>'+t.user+'</strong><span class="dim">'+t.time+'</span>'+flex+(t.resolved?'<span class="green">✓ Resolved</span>':'')+'</div><p>'+esc(t.body)+'</p>'+
+t.replies.map(r=>'<div class="reply"><div class="row small">'+avatar('You')+'You <span class="dim">just now</span></div><p>'+esc(r)+'</p></div>').join('')+
+(writing==='r'+i?compose('Reply to '+t.user):'<div class="row wrap dim">'+btn('reply:'+i,icon('reply')+'Reply')+btn('attach:'+i,icon('sparkles')+'Discuss with agent')+flex+btn('resolve:'+i,icon(t.resolved?'undo-2':'check')+(t.resolved?'Reopen':'Resolve'))+'</div>')+'</div>'
+}
+function patch(p,i){
+const f=p.files[i],more=expanded.has(i),split=s.style==='Split'
+let old=f.start,now=f.start
+const lines=f.rows.map(r=>({sign:r[0],txt:r.slice(1),a:r[0]==='+'?null:old++,b:r[0]==='-'?null:now++}))
+const path='<div class="path row small"><span class="fill mono">'+f.path+'</span>'+stats([f])+'<label class="row"><input type="checkbox" data-view="'+i+'" '+(f.viewed?'checked':'')+'>Viewed</label></div>'
+function half(l,side){
+if(!l)return '<div class="half" style="background:var(--wash)"></div>'
+const isOld=side===1||l.b===null
+const n=isOld?l.a:l.b
+return '<div class="half '+(l.sign==='+'?'plus':l.sign==='-'?'minus':'')+'">'+btn('line:'+i+':'+n+':'+Number(isOld),side?'<span>'+n+'</span>':'<span>'+(l.a||'')+'</span><span>'+(l.b||'')+'</span>','gutter','Comment on '+(isOld?'old ':'')+'line '+n)+'<span class="sign '+(l.sign==='+'?'green':'red')+'">'+l.sign+'</span><span class="src">'+(f.path.endsWith('.rs')?syntax(l.txt):esc(l.txt))+'</span></div>'
+}
+function notes(l){
+if(!l)return ''
+return p.comments.filter(t=>t.at===i&&t.line===(t.old?l.a:l.b)).map(t=>card(p,t)).join('')+([0,1].map(k=>writing==='l:'+i+':'+(k?l.a:l.b)+':'+k?compose('Comment on '+(k?'old ':'')+'line '+(k?l.a:l.b)):'' ).join(''))
+}
+let body=''
+function row(a,b){
+if(s.only&&![a,b].some(l=>l&&p.comments.some(t=>t.at===i&&t.line===(t.old?l.a:l.b))))return
+body+='<div class="line">'+(split?half(a,1)+half(b,2):half(a,0))+'</div>'+notes(a)+(b!==a?notes(b):'')
+}
+if(!s.only){
+body+=btn('context:'+i,icon(more?'chevrons-down-up':'chevrons-up-down')+'@@ −'+f.start+','+(old-f.start)+' +'+f.start+','+(now-f.start)+' @@ '+(more?'Hide context':'Show context'),'hunk')
+if(more){
+const context=f.path.endsWith('.rs')?['    }','}','']:['','---','']
+context.forEach((txt,j)=>{const a={a:f.start-3+j,b:f.start-3+j,sign:' ',txt};row(a,a)})
+}}
+for(let j=0;j<lines.length;){
+const l=lines[j]
+if(!split||!['+','-'].includes(l.sign)){row(l,l);j++;continue}
+const before=[],after=[]
+while(lines[j]?.sign==='-')before.push(lines[j++])
+while(lines[j]?.sign==='+')after.push(lines[j++])
+for(let k=0;k<Math.max(before.length,after.length);k++)row(before[k],after[k])
+}
+return '<section class="patch" id="zf'+i+'">'+path+body+'</section>'
+}
+function changes(p){
+const n=p.files.filter(f=>f.viewed).length
+const toolbar='<div class="row wrap tools">'+ib('tree','panel-left','Toggle file tree',showTree()?'tint':'dim')+ib('prev','arrow-left',s.only?'Previous thread':'Previous file')+'<span class="mono dim less">'+(s.only?Math.max(1,inlineThreads(p).indexOf(focusThread)+1)+'/'+inlineThreads(p).length:(s.file+1)+'/'+p.files.length)+'</span>'+ib('next','arrow-right',s.only?'Next thread':'Next file')+flex+btn('only',icon('message-square')+inlineThreads(p).length,s.only?'tint':'dim','Show only commented lines')+seg('mode',['Single','Continuous'])+seg('style',['Unified','Split'])+'</div>'
+const all=s.mode==='Continuous'||s.only
+const code=p.files.map((f,i)=>all?(!s.only||p.comments.some(t=>t.at===i)?patch(p,i):''):s.file===i?patch(p,i):'').join('')
+return '<div class="main">'+(showTree()?sidebar(p):'')+'<div class="content">'+toolbar+'<div class="scroll" id="zcode">'+(code||'<div class="paper">No inline discussions yet. '+btn('only','Show all lines','blue')+'</div>')+'</div></div></div><div class="row foot"><div class="meter"><i style="width:'+n/p.files.length*100+'%"></i></div>'+n+' of '+p.files.length+' viewed'+flex+'<span class="less">Select a line number to comment</span>'+btn('unread','Next unviewed '+icon('arrow-right'),'small')+'</div>'
+}
+function overview(p){
+return '<div class="scroll" style="height:583px"><div class="paper"><div class="row">'+avatar(p.author)+'<strong>'+p.author+'</strong><span class="small dim">opened this pull request</span></div><div class="section"><h3>Description</h3><p>'+p.body+'</p></div><div class="section"><h3>Changes</h3><div class="row wrap">'+icon('git-branch')+p.branch+' → dev '+flex+stats(p.files)+btn('tab:Changes','View '+p.files.length+' files '+icon('arrow-right'),'stroke')+'</div></div><div class="section"><div class="row"><h3 class="fill">Checks</h3>'+checks(p)+'</div>'+['Desktop build','Guardrails','Web build'].map((name,i)=>'<div class="row small" style="margin-top:9px">'+icon('workflow')+name+flex+checks(i===2?p:{ci:'passed'})+'</div>').join('')+'</div><div class="section"><div class="row wrap">'+icon('users')+'Review '+flex+(p.verdict||'Awaiting review')+btn('review','Review changes','stroke')+'</div></div></div></div>'
+}
+function discussions(p){
+return '<div class="scroll" style="height:583px"><div class="paper"><div class="row"><h3 class="fill">'+p.comments.filter(t=>!t.resolved).length+' unresolved</h3>'+btn('general',icon('plus')+'Comment','stroke')+'</div>'+(writing==='g'?compose('General comment'):'')+p.comments.map(t=>card(p,t,true)).join('')+'</div></div>'
+}
+function modal(p){
+if(!popup)return ''
+let title='',body=''
+if(popup==='review'){
+title='Review #'+p.id
+body='<div>'+['Comment','Approve','Request changes'].map(v=>'<label class="choice"><input name="zdecision" type="radio" value="'+v+'" '+(v===decision?'checked':'')+'>'+v+'</label>').join('')+'</div><textarea id="zreview" maxlength="1600" rows="4" placeholder="Leave a summary…" aria-label="Review summary">'+esc(p.draft)+'</textarea><p class="small dim">Preview only. This review stays in the mock.</p><div class="row">'+flex+btn('close','Cancel')+btn('submit','Submit review','solid')+'</div>'
+}else if(popup==='agent'){
+title='Review with agent'
+body='<div class="row small">'+icon('git-pull-request')+'#'+p.id+' · '+p.files.length+' files · '+p.branch+'</div><label>New session draft<textarea rows="5" id="zagent" maxlength="1600">'+esc(p.agent||'Review #'+p.id+' against dev. Focus on edge cases and suggest fixes with file and line references.')+'</textarea></label><p class="small dim">The draft includes the PR snapshot. Your checkout stays on dev. No agent runs in this preview.</p><div class="row">'+flex+btn('close','Cancel')+btn('saveAgent','Save draft','solid')+'</div>'
+}else if(popup==='more'){
+title='Request actions'
+body=btn('refresh',icon('refresh-cw')+'Refresh request','stroke')+btn('link',icon('external-link')+'Open on GitHub','stroke')+btn('checkout',icon('git-branch')+'Check out locally','stroke')
+}else if(popup==='link'){
+title='Open on GitHub'
+body='<p class="mono" style="overflow-wrap:anywhere">github.com/aohoyd/zerune/pull/'+p.id+'</p><p class="dim">This is a fictional pull request. External navigation is disabled in this preview.</p>'+btn('close','Back to request','stroke')
+}else{
+title='Check out locally'
+body='<p>Open '+p.branch+' in a new worktree and keep the current project on dev.</p><p class="dim small">Preview only. No branches or files will change.</p>'+btn('confirmCheckout','Preview checkout','solid')
+}
+return '<div class="veil"><section class="dialog" role="dialog" aria-modal="true" aria-label="'+title+'"><div class="row"><h3 class="fill">'+title+'</h3>'+ib('close','x','Close dialog')+'</div>'+body+'</section></div>'
+}
+function icons(){globalThis.lucide?.createIcons({attrs:{width:16,height:16}})}
+function render(keep=false,target=''){
+const old=keep?$('.scroll')?.scrollTop||0:0
+const p=current()
+root.style.setProperty('--tree',prefs.tree+'px')
+root.style.setProperty('--code',prefs.code+'px')
+root.innerHTML='<div '+(popup?'inert':'')+'>'+chrome(p)+'<div class="glass">'+(p?header(p)+(s.tab==='Changes'?changes(p):s.tab==='Overview'?overview(p):discussions(p)):list())+'</div></div>'+modal(p)
+icons()
+const view=$('.scroll')
+view.scrollTop=p?old:listY
+const anchor=target&&$(target)
+if(anchor)view.scrollTop+=anchor.getBoundingClientRect().top-view.getBoundingClientRect().top-(target.startsWith('#zt')?80:0)
+if(popup)$('.dialog button')?.focus({preventScroll:true})
+else if(writing&&$('#zbody')){
+const el=$('#zbody')
+el.focus({preventScroll:true})
+const delta=el.getBoundingClientRect().bottom-view.getBoundingClientRect().bottom+60
+if(delta>0)view.scrollTop+=delta
+}
+}
+function toast(msg){
+clearTimeout(timer)
+$('.toast')?.remove()
+const t=document.createElement('div')
+t.className='toast'
+t.setAttribute('role','status')
+t.textContent=msg
+root.append(t)
+timer=setTimeout(()=>t.remove(),2600)
+}
+function inlineThreads(p){return p.comments.map((t,i)=>i).filter(i=>p.comments[i].at>=0).sort((a,b)=>p.comments[a].at-p.comments[b].at||p.comments[a].line-p.comments[b].line)}
+function moveTo(i){
+s.file=i
+if(root.clientWidth<=660)s.tree=false
+return '#zf'+i
+}
+function resetDetail(i){
+s.pr=i;s.file=0;s.tab='Changes';s.only=false;fileQuery='';collapsed.clear();expanded.clear();focusThread=-1;decision='Comment'
+}
+function save(){
+const state={...s,query:s.query.slice(0,100)}
+window.openai?.setWidgetState?.({modelContent:{request:current()?.id??null,section:current()?s.tab:'Pull requests',layout:s.style,reading:s.mode},privateContent:{state,viewed:prs.map(p=>p.files.map(f=>f.viewed))}})?.catch(()=>{})
+}
+function restore(input){
+const data=input?.privateContent,v=data?.state
+if(!v||!Number.isInteger(v.pr)||v.pr< -1||v.pr>=prs.length||!Number.isInteger(v.file)||v.file<0||v.file>=(prs[v.pr]?.files.length||1)||!['Overview','Changes','Discussions'].includes(v.tab)||!['Single','Continuous'].includes(v.mode)||!['Unified','Split'].includes(v.style)||!['All','Reviewing','Authored'].includes(v.filter)||typeof v.query!=='string')return
+s={...initial,...v}
+prs.forEach((p,i)=>p.files.forEach((f,j)=>f.viewed=!!data.viewed?.[i]?.[j]))
+}
+root.addEventListener('input',e=>{
+const el=e.target
+if(el.id==='zsearch'){s.query=el.value;$('#zrows').innerHTML=rows();icons();save()}
+if(el.id==='zfilter'){fileQuery=el.value;$('#ztree').innerHTML=treeRows(current());icons()}
+if(el.id==='zbody')answer=el.value
+if(el.id==='zreview')current().draft=el.value
+if(el.name==='zdecision')decision=el.value
+})
+root.addEventListener('change',e=>{
+if(e.target.dataset.view!==undefined){
+current().files[+e.target.dataset.view].viewed=e.target.checked
+render(true);save()
+}
+})
+function act(action){
+const [a,v,num,side]=action.split(':'),i=Number(v),p=current()
+let target='',msg='',keep=true
+if(!['reply','general','line','post','resolve','folder','tree','style','context','review','more','agent','close','link','checkout','saveAgent','refresh','confirmCheckout'].includes(a)){writing='';answer=''}
+switch(a){
+case 'back':resetDetail(-1);break
+case 'open':listY=$('.scroll').scrollTop;resetDetail(i);keep=false;break
+case 'prevPR':case 'nextPR':{
+const choices=matching().map(r=>r.i)
+if(choices.length)resetDetail(choices[(choices.indexOf(s.pr)+(a==='nextPR'?1:-1)+choices.length)%choices.length])
+keep=false;break}
+case 'filter':s.filter=v;listY=0;break
+case 'tab':s.tab=v;keep=false;break
+case 'checks':s.tab='Overview';keep=false;break
+case 'style':s.style=v;break
+case 'mode':s.mode=v;s.only=false;target='#zf'+s.file;break
+case 'tree':s.tree=!showTree();break
+case 'folder':collapsed.has(v)?collapsed.delete(v):collapsed.add(v);break
+case 'file':target=moveTo(i);focusThread=inlineThreads(p).find(k=>p.comments[k].at===i)??-1;break
+case 'prev':case 'next':{
+const d=a==='next'?1:-1
+if(s.only){
+const ids=inlineThreads(p)
+if(!ids.length)return
+focusThread=ids[(ids.indexOf(focusThread)+d+ids.length)%ids.length]
+moveTo(p.comments[focusThread].at);target='#zt'+focusThread
+}else target=moveTo((s.file+d+p.files.length)%p.files.length)
+break}
+case 'unread':{
+const next=p.files.map((_,k)=>(s.file+1+k)%p.files.length).find(k=>!p.files[k].viewed)
+if(next===undefined)return toast('All files viewed')
+s.only=false;target=moveTo(next);break}
+case 'context':expanded.has(i)?expanded.delete(i):expanded.add(i);break
+case 'only':{
+s.only=!s.only
+if(s.only){focusThread=inlineThreads(p)[0]??-1;if(focusThread>=0)s.file=p.comments[focusThread].at}
+target='#zf'+s.file;keep=false;break}
+case 'jump':s.tab='Changes';s.only=false;focusThread=i;moveTo(p.comments[i].at);if(p.comments[i].line<p.files[s.file].start)expanded.add(s.file);target='#zt'+i;break
+case 'reply':writing='r'+i;answer='';target='#zt'+i;break
+case 'general':writing='g';answer='';keep=false;break
+case 'line':writing='l:'+v+':'+num+':'+side;answer='';break
+case 'cancelWrite':writing='';answer='';break
+case 'post':{
+if(!answer.trim())return toast('Write a comment first')
+if(writing.startsWith('r')){
+const t=p.comments[+writing.slice(1)]
+t.replies.push(answer.trim());t.resolved=false;target='#zt'+writing.slice(1)
+}else{
+const [,at,ln,old]=writing.split(':')
+p.comments.push(thread(writing==='g'?-1:+at,+ln||0,'You',answer.trim(),'just now',old==='1'))
+target='#zt'+(p.comments.length-1)
+}
+writing='';answer='';msg='Comment added to preview';break}
+case 'resolve':p.comments[i].resolved=!p.comments[i].resolved;break
+case 'attach':p.agent='Discuss this comment on #'+p.id+(p.comments[i].at>=0?' in '+p.files[p.comments[i].at].path+':'+p.comments[i].line:'')+' — '+p.comments[i].body;popup='agent';break
+case 'agent':case 'review':case 'more':case 'link':case 'checkout':popup=a;break
+case 'close':popup='';break
+case 'confirmCheckout':popup='';msg='Preview · New worktree for '+p.branch;break
+case 'refresh':popup='';msg='Up to date · Sample data';break
+case 'saveAgent':p.agent=$('#zagent').value.trim();if(!p.agent)return toast('Add a prompt first');popup='';msg='Agent draft saved in preview';break
+case 'submit':{
+if(!p.draft.trim()&&decision!=='Approve')return toast('Add a review summary')
+p.verdict=decision==='Approve'?'Approved':decision==='Request changes'?'Changes requested':'Commented'
+p.comments.push(thread(-1,0,'You',p.verdict+(p.draft.trim()?' · '+p.draft.trim():''),'just now'))
+p.draft='';popup='';msg='Review saved in preview';break}
+default:return
+}
+render(keep,target);save()
+if(msg)toast(msg)
+}
+root.addEventListener('click',e=>{
+const trigger=e.target.closest('[data-act]')
+if(trigger)act(trigger.dataset.act)
+else if(e.target.classList.contains('veil'))act('close')
+})
+root.addEventListener('keydown',e=>{
+if(e.key==='Escape'){if(popup)act('close');else if(writing)act('cancelWrite');else if(current())act('back');return}
+if(popup||e.target.matches('input,textarea')||!current()||s.tab!=='Changes')return
+if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();act(e.key==='ArrowRight'?'next':'prev')}
+})
+restore(window.openai?.widgetState)
+render()
+window.addEventListener('openai:set_globals',e=>{if(e.detail?.globals?.widgetState){restore(e.detail.globals.widgetState);render(true)}})
+if(globalThis.Tweak){
+const tweak=new Tweak({container:root,onChange:()=>render(true)})
+tweak.addSlider(prefs,'tree',{label:'File sidebar',min:190,max:290,step:5,unit:'px'})
+tweak.addSlider(prefs,'code',{label:'Code size',min:11,max:16,unit:'px'})
+}
+})()
+</script>

@@ -1,5 +1,6 @@
 // Continuous keeps Desktop's source, layout and line-comment controls in the Review panel
 // (packages/desktop/plugins/review/panel.js). Only the body becomes one native document.
+const cards = require("./discussion_cards");
 const ui = require("@opencode/ui");
 
 // Keep the stored session keys compatible with the original Review panel.
@@ -75,7 +76,7 @@ function control(env, sid, count) {
 function document(env, sid, doc, threads, order, file) {
     // Avoid marshalling a comparison over native/diff/continuous.rs's limits.
     // The tree and arrows still use the full order from model().
-    const scoped = file && (order.length > 8192 || threads.byId.size - threads.general.length > 4096);
+    const scoped = file && (order.length > 8192 || threads.byId.size > 4096);
     if (scoped) order = [file];
     const comments = order.flatMap(path => threads?.groups.get(path) || []);
     const commentsOnly = filtered(env, sid);
@@ -100,13 +101,13 @@ function document(env, sid, doc, threads, order, file) {
             addRange({path:c.file,side:c.side || "new",startLine:c.startLine,endLine:c.stopLine,draft:true});
             continue;
         }
-        if (!c.placement.path) continue;
+
         const window = c.context?.status === "ready" ? c.context : null;
         const inline = window || c.projected;
-        const path = inline?.path || c.displayPath || c.placement.path;
+        const path = inline?.path || c.displayPath || c.placement.path || cards.generalPath(env);
         const bounds = inline ? {side:inline.side, startLine:inline.startLine, endLine:inline.endLine} : {};
         addRange({path, pending:c.context?.status === "loading", ...bounds, ...(window ? {firstLine:window.firstLine,totalLines:window.totalLines,text:window.text} : {})});
-        let body = threads.body(c);
+        let body = c.body;
         if (!inline && c.placement.kind === "line") {
             const p = c.placement;
             const location = p.path + ":" + p.startLine + (p.endLine === p.startLine ? "" : "–" + p.endLine)
@@ -114,7 +115,7 @@ function document(env, sid, doc, threads, order, file) {
             body = [location, c.context?.reason, p.excerpt, body].filter(Boolean).join("\n");
         }
         const annotation = {id:c.id,path,side:"new",startLine:0,endLine:0,...bounds,
-            heading:threads.heading(c),body,severity:c.author.severity};
+            ...(c.forge ? cards.annotation(env, c, inline) : {heading:threads.heading(c),body,severity:c.author.severity})};
         // Show the selected card first on a shared row without changing arrow order.
         if (commentsOnly && c === threads.picked) {
             annotation.focused = true;
@@ -127,12 +128,9 @@ function document(env, sid, doc, threads, order, file) {
         expand:expandMode(env,sid)==="expand",grow:1});
     if (commentsOnly && !order.length) {
         // Keep the native document in sync when the last file leaves the filter.
-        const body = threads?.general.length ? discussion(env, threads) :
-            ui.text(env.I18n.T("comments.empty"), {px: 16, pt: 12, color: "text-muted"});
+        const body = ui.text(env.I18n.T("comments.empty"), {px: 16, pt: 12, color: "text-muted"});
         return ui.col({w: "full", grow: 1, minH: 0}, [body, ui.col({h: 0, clip: true}, [view])]);
     }
-    if (commentsOnly && threads?.general.length)
-        return ui.col({w: "full", grow: 1, minH: 0}, [discussion(env, threads, order.length), view]);
     return view;
 }
 
@@ -140,7 +138,7 @@ function document(env, sid, doc, threads, order, file) {
 // precedence over the active file. In comments mode each card is a destination.
 function navigation(env, sid, doc, order, active, threads) {
     if (!filtered(env, sid)) return null;
-    const ids = (threads?.general || []).map(c => c.id);
+    const ids = [];
     let first = 0;
     for (const path of order) {
         const group = threads.groups.get(path);
@@ -162,25 +160,13 @@ function model(env, sid, doc, changed) {
     const all = enabled(env, sid);
     const threads = env.request ? null : env.threads.model(sid, doc, changed, true);
     const only = filtered(env, sid);
-    const allowed = only ? require("./kinds").sorted(threads ? [...threads.groups.keys()] : []) :
+    const allowed = only ? require("./kinds").sorted(threads ? [...threads.groups.keys()].filter(p => !cards.virtual(p)) : []) :
         threads?.extras.length ? require("./kinds").sorted(changed.concat(threads.extras)) : null;
-    const order = allowed || changed;
+    const order = threads?.general.length ? [cards.generalPath(env), ...(allowed || changed)] : allowed || changed;
     const current = all || !threads ? doc.Active() : threads.active;
-    const active = allowed && !allowed.includes(current) ? order[0] : current;
+    const active = (allowed || threads?.general.length || cards.virtual(current)) && !order.includes(current) ? order[0] : current;
     const single = !all && active && threads?.groups.size > 0;
     return { all, threads, allowed, order, active, single, count: threads?.byId.size || 0 };
 }
 
-function discussion(env, threads, files) {
-    const picked = threads.general.includes(threads.picked) ? threads.picked : null;
-    const rows = picked ? [picked, ...threads.general.filter(c => c !== picked)] : threads.general;
-    return ui.col({
-        key: "review-general-" + (picked?.id || ""), w: "full", minH: 0, scrollY: true,
-        maxH: files ? 190 : undefined, grow: files ? undefined : 1,
-    }, [
-        ui.text(env.I18n.T("comments.group"), {px: 8, size: 13, weight: "medium"}),
-        ...rows.map(threads.note),
-    ]);
-}
-
-module.exports = { update, enabled, filtered, expandMode, setExpand, control, document, model, navigation, discussion };
+module.exports = { update, enabled, filtered, expandMode, setExpand, control, document, model, navigation };

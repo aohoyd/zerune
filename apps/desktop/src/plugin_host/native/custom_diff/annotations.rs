@@ -6,11 +6,14 @@ use std::rc::Rc;
 
 use crate::App;
 use crate::code_view::notes::{Handoff, LineNotes, LineRange};
+use crate::line_comments::card as chrome;
 use crate::view::UI_SMALL;
 use opencode_ui::palette::Pal;
 use rune::{El, Tx, col, text};
 use rune_kit::diff::Side;
 use rune_psychoscript::{Data, NodeArgs, Press};
+
+mod discussion;
 
 #[derive(serde::Deserialize, Hash)]
 #[serde(rename_all = "camelCase")]
@@ -23,6 +26,7 @@ struct Annotation {
     heading: String,
     body: String,
     severity: Option<String>,
+    discussion: Option<Box<discussion::Card>>,
     #[serde(default)]
     focused: bool,
 }
@@ -155,6 +159,20 @@ impl LineNotes<App> for Notes {
         lines
     }
 
+    fn file_annotations(&self, app: &App, p: &Pal, path: &str) -> Vec<El> {
+        match self.document {
+            Origin::Session(..) => self.annotations(app, p, path, Side::New, 0),
+            Origin::Custom(_) => Vec::new(),
+        }
+    }
+
+    fn file_header(&self, p: &Pal, path: &str, collapsed: bool) -> Option<El> {
+        let Origin::Session(_, _) = &self.document else { return None };
+        let title = path.strip_prefix("./")?;
+        let count = self.annotations.iter().filter(|a| a.path == path).count();
+        Some(discussion::header(p, title, count, collapsed))
+    }
+
     fn file_action(&self, app: &App, pal: &Pal, file: usize) -> Option<El> {
         let Origin::Session(sid, _) = &self.document else { return None };
         super::super::diff::viewed::action(app, sid, *pal, file)
@@ -169,11 +187,11 @@ impl LineNotes<App> for Notes {
     fn decorate_diff(&self, app: &App, pal: &Pal, doc: &crate::code_view::DiffDocState, meta: rune_kit::diff::DiffRowMeta, el: El) -> El {
         use rune_kit::diff::DiffRowKind;
         let Origin::Session(sid, _) = &self.document else { return el };
-        let el = if meta.kind == DiffRowKind::FileHeader && !doc.collapsed(meta.file) {
-            let path = doc.files()[meta.file].path();
-            let rows = self.annotations(app, pal, path, Side::New, 0);
-            if rows.is_empty() { el } else { col().w_full().child(el).children(rows) }
-        } else { el };
+        // The general section deliberately has no patch. Rune's empty-file
+        // placeholder would say "No changes" immediately below the discussion.
+        if meta.kind == DiffRowKind::FileNote && doc.files()[meta.file].path().starts_with("./") {
+            return rune::el().h(0.);
+        }
         let Some(sr) = app.kernel.slots.get(&crate::review::REVIEW).sessions.get(sid) else { return el };
         let el = if sr.git.continuous() {
             super::super::diff::gaps::decorate(sid, pal, sr, meta, el)
@@ -265,16 +283,22 @@ impl LineNotes<App> for Notes {
                         .then_some((a, true))
                 })
                 .map(|(a, missing)| {
+                    if let Some(card) = &a.discussion {
+                        return a.mark_focus(card.view(p, a, &self.press, missing), p);
+                    }
                     if let Origin::Session(sid, _) = &self.document
                         && let Some(row) = crate::line_comments::projection::review_card(
                             app, p, sid, path, &a.id,
                             (!missing && a.start_line > 0).then_some(LineRange {
                                 start: a.start_line, end: a.end_line, side: Some(side), end_side: None,
                             }),
-                            &|link| self.press.attach(link, vec![
-                                ("value", Data::String(a.id.clone())),
-                                ("path", Data::String(a.path.clone())),
-                            ]),
+                            &|button, action| {
+                                let mut args = vec![("value", Data::String(a.id.clone()))];
+                                if matches!(action, chrome::Action::Source) {
+                                    args.push(("path", Data::String(a.path.clone())));
+                                }
+                                self.press.attach(button, args)
+                            },
                         )
                     {
                         return a.mark_focus(row, p);
@@ -322,9 +346,12 @@ impl LineNotes<App> for Notes {
                         }
                         _ => None,
                     };
-                    let card = crate::line_comments::projection::finding_card(
-                        p, &a.id, a.heading.clone(), a.severity.as_deref(), context, a.body.clone(), action,
-                    );
+                    let menu = chrome::button(p, format!("review-menu-{}", a.id),
+                        opencode_i18n::t!("common.moreOptions"), &rune_theme_opencode::icons::OUTLINE_DOTS);
+                    let actions = chrome::tools().children(action).child(self.press.attach(
+                        menu, vec![("value", Data::String(a.id.clone()))],
+                    ));
+                    let card = chrome::finding(p, &a.id, &a.heading, a.severity.as_deref(), context, a.body.clone(), actions);
                     self.press
                         .attach(a.mark_focus(card, p), vec![("value", Data::String(a.id.clone()))])
                 }),

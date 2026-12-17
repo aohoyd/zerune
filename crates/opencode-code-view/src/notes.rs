@@ -118,6 +118,7 @@ pub trait LineNotes<S> {
     /// File-level notes with no corresponding line in the displayed source.
     fn file_annotations(&self, _s: &S, _p: &Pal, _path: &str) -> Vec<El> { Vec::new() }
     /// Optional per-document decorations for embedders of the Rune Kit viewer.
+    fn file_header(&self, _p: &Pal, _path: &str, _collapsed: bool) -> Option<El> { None }
     fn file_action(&self, _s: &S, _p: &Pal, _file: usize) -> Option<El> { None }
     fn visible_file(&self, _s: &mut S, _file: usize) {}
     fn decorate_diff(&self, _s: &S, _p: &Pal, _doc: &crate::DiffDocState, _row: rune_kit::diff::DiffRowMeta, el: El) -> El { el }

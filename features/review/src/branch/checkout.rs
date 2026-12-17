@@ -20,6 +20,8 @@ fn read_git(root: &Path, args: &[&str], overall_deadline: Instant) -> Result<Str
     let mut output = tempfile::tempfile().map_err(io)?;
     let mut errors = tempfile::tempfile().map_err(io)?;
     let mut child = command(root, None, args)
+        // The fetch/push markers in remote -v are localized.
+        .env("LC_ALL", "C")
         .stdout(output.try_clone().map_err(io)?)
         .stderr(errors.try_clone().map_err(io)?)
         .spawn()
@@ -180,7 +182,8 @@ pub fn discover_with_request(
                         .map(|(_, b)| b)
         });
     // Keep remote URLs (which can include credentials) out of plugin data.
-    let listing = match git(&["remote", "-v"]) {
+    let need_urls = request.is_some() || target_repo.is_some();
+    let listing = match git(if need_urls { &["remote", "-v"] } else { &["remote"] }) {
         Ok(listing) => listing,
         Err(error) if target_repo.is_some() => return Err(error),
         Err(_) => String::new(),
@@ -188,13 +191,21 @@ pub fn discover_with_request(
     let mut remotes = BTreeMap::new();
     let source_remote = push_remote.or(remote).unwrap_or("origin");
     for row in listing.lines() {
-        let Some((name, value)) = row.split_once('\t') else { continue };
-        if let Some(url) = value.strip_suffix(" (fetch)") {
-            if remotes.len() >= 8192 {
-                return Err("Too many remotes to list (limit 8192).".into());
+        let (name, slug) = if need_urls {
+            let Some((name, value)) = row.split_once('\t') else { continue };
+            // Partial clones append the filter, e.g. "(fetch) [blob:none]".
+            let Some((url, suffix)) = value.rsplit_once(" (fetch)") else { continue };
+            if !suffix.is_empty() && !(suffix.starts_with(" [") && suffix.ends_with(']')) {
+                continue;
             }
-            remotes.insert(name, remote_slug(url));
+            (name, remote_slug(url))
+        } else {
+            (row, None)
+        };
+        if remotes.len() >= 8192 {
+            return Err("Too many remotes to list (limit 8192).".into());
         }
+        remotes.insert(name, slug);
     }
     let mut target_remote = target_repo.and_then(|repo| {
         remotes.iter().find_map(|(&name, slug)| same_repo(slug.as_deref()?, repo).then_some(name))

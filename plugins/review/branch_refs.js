@@ -24,7 +24,7 @@ function options(info, tr) {
     if (target) {
         const r = info.request;
         const id = (r.forge === "gitlab" ? "!" : "#") + r.number;
-        rows.push({ value: requestAction, label: id + "  " + r.title + " → " + short(target), group: suggested });
+        rows.push({ value: requestAction, label: id + "  " + r.title, description: "→ " + short(target), group: suggested });
     } else if (info.branch && info.requestPending) {
         rows.push({ value: requestAction, label: tr("checkRequest"), group: suggested });
     }
@@ -32,16 +32,20 @@ function options(info, tr) {
         // CheckoutAsync excludes symbolic refs. Match the entire branch, including any slashes.
         const suffix = "/" + info.branch.slice(heads.length);
         const names = new Set(info.remotes || []);
-        const copies = [];
+        const copies = new Set();
         for (const ref of info.refs) {
             if (!ref.startsWith(remotes) || !ref.endsWith(suffix)) continue;
             const name = ref.slice(remotes.length, -suffix.length);
-            if (names.has(name)) copies.push(name);
+            // A tracking ref remains usable when remote metadata is unavailable.
+            // Never interpret origin/team/foo as a copy of foo unless origin/team
+            // is itself a known remote.
+            if (name && (names.has(name) || name === info.remote || (!names.size && !name.includes("/"))))
+                copies.add(name);
         }
-        copies.sort();
-        const tracking = copies.indexOf(info.remote);
-        if (tracking > 0) copies.unshift(copies.splice(tracking, 1)[0]);
-        for (const name of copies) {
+        const ordered = [...copies].sort();
+        const tracking = ordered.indexOf(info.remote);
+        if (tracking > 0) ordered.unshift(ordered.splice(tracking, 1)[0]);
+        for (const name of ordered) {
             const ref = remotes + name + suffix;
             promoted.add(ref);
             rows.push({ value: ref, label: short(ref), group: suggested });

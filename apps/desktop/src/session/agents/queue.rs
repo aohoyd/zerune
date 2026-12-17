@@ -27,7 +27,9 @@ pub(super) fn receive(s: &mut App, update: &Value) -> bool {
         return true;
     };
     let mut queues = HashMap::<_, Vec<_>>::new();
-    for prompt in items {
+    for mut prompt in items {
+        // Match packages/desktop/features/inbox/src/queue/view/mod.rs::row_label.
+        prompt.text = opencode_feature_inbox::queue::view::collapse_ws(&prompt.text);
         queues
             .entry(prompt.session.clone())
             .or_default()

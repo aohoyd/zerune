@@ -1,6 +1,4 @@
-// As in packages/desktop/plugins/review/panel.js, only files belong in the tree.
-// General comments live above the filtered document.
-const ui = require("@opencode/ui");
+const cards = require("./discussion_cards");
 const idle = {
     kind : "automatic"
 };
@@ -108,7 +106,7 @@ function attach(ctx, env, refresh) {
     }
     function focusThread(sid, id, doc) {
         const remote = id.startsWith("forge:");
-        const record = remote ? env.forge.rows(sid, doc, true).find(c => c.id === id) :
+        const record = remote ? env.forge.rows(sid, doc, new Set(require("./panel").cachedTree(env, sid).order)).find(c => c.id === id) :
             comments.ReviewLocalList(sid, id, true)[0];
         if (remote && !record) return false;
         if (!record) {
@@ -123,12 +121,11 @@ function attach(ctx, env, refresh) {
             return true;
         }
         if (!remote && record.resolution !== "open") return false;
-        if (!record.placement.path) require("./continuous").update(env, sid, "comments");
+
         update({kind : "thread", sid, id});
         const anchor = record.context?.status === "ready" ? record.context : record.projected;
         if (anchor) doc.Focus(anchor.path, anchor.endLine, anchor.side);
-        else if (record.placement.path)
-            doc.Focus(record.displayPath || record.placement.path);
+        else doc.Focus(record.displayPath || record.placement.path || cards.generalPath(env));
         return true;
     }
     function recordsFor(sid, reference, doc, withContext) {
@@ -162,8 +159,9 @@ function attach(ctx, env, refresh) {
         for (const draft of comments.ReviewLocalDrafts(sid)) {
             if (!byId.has(draft.id)) byId.set(draft.id, draft);
         }
+        const changed = new Set(paths);
         let selectedId = selected.id;
-        for (const c of env.forge.rows(sid, doc, true)) {
+        for (const c of env.forge.rows(sid, doc, changed)) {
             for (const id of c.sourceIds) {
                 byId.delete(id);
                 if (id === selectedId) selectedId = c.id;
@@ -171,7 +169,9 @@ function attach(ctx, env, refresh) {
             byId.set(c.id, c);
         }
         const groups = new Map(), general = [];
+        let localCount = 0;
         for (const c of byId.values()) {
+            if (!c.forge) localCount++;
             const path = c.file || c.projected?.path || c.displayPath || c.placement.path;
             if (!path) {
                 general.push(c);
@@ -180,8 +180,10 @@ function attach(ctx, env, refresh) {
             if (!groups.has(path)) groups.set(path, []);
             groups.get(path).push(c);
         }
-        const changed = new Set(paths);
         const extras = [...groups.keys()].filter((p) => !changed.has(p));
+        const virtual = cards.generalPath(env);
+        const counts = groups.size ? Object.fromEntries([...groups].map(([path, rows]) => [path, String(rows.length)])) : undefined;
+        if (general.length) groups.set(virtual, general);
         // Header cards come first. Native drafts precede annotations on a shared row.
         for (const group of groups.values()) {
             group.sort((a, b) => (a.displayRow ?? -1) - (b.displayRow ?? -1) || Number(!!b.file) - Number(!!a.file));
@@ -189,33 +191,13 @@ function attach(ctx, env, refresh) {
         const picked = byId.get(selectedId);
         if (selected.kind === "thread" && !picked) reset();
         const pick =
-            selected.kind === "file" ? selected.path : picked?.file || picked?.projected?.path || picked?.displayPath || picked?.placement.path;
+            selected.kind === "file" ? selected.path : picked?.file || picked?.projected?.path || picked?.displayPath || picked?.placement.path || (picked && virtual);
         const current = doc.Active();
         // The document owns navigation once the requested file has mounted.
         // The comments toolbar needs the ID even after the document reaches its file.
         if (pick && pick === current && !(picked && require("./continuous").filtered(env, sid))) reset();
-        const auto = changed.has(current) || groups.has(current) ? current : paths[0] || extras[0];
+        const auto = changed.has(current) || groups.has(current) ? current : paths[0] || extras[0] || (general.length ? virtual : null);
         const active = pick && groups.has(pick) ? pick : auto;
-        const note = (c) => {
-            const children = [ ui.text(heading(c), {size : 12, weight : "medium", color : "text-muted"}) ];
-            children.push(ui.text(body(c), {size : 13, wrap : true}));
-            if (c.forge || c.resolution === "open")
-                children.push(ui.row({align : "center", gap : 4}, [
-                    ui.button({key : "attach-review-thread-" + c.id, text : env.I18n.T("rune.review.attachToChat"),
-                        size : "small", variant : "ghost", onPress : () => attachToChat(c.id)}),
-                    c.forge ?
-                    ui.button({key : "open-review-thread-" + c.id, text : env.I18n.T("forge.open"),
-                        size : "small", variant : "ghost", onPress : () => env.forge.action(sid, doc, c, "open")}) :
-                    ui.button({key : "resolve-review-thread-" + c.id, text : tr("resolve"),
-                        size : "small", variant : "ghost", onPress : () => resolve(c.id)}),
-                    ...(c.canReply ? [ui.button({key : "reply-review-thread-" + c.id, text : env.I18n.T("forge.reply"),
-                        size : "small", variant : "ghost", onPress : () => env.forge.action(sid, doc, c, "reply")})] : [])
-                ]));
-            const post = !c.forge && env.forge.postLabel(sid, doc);
-            if (post) children.push(ui.button({key : "post-review-thread-" + c.id, text : post,
-                size : "small", variant : "ghost", onPress : () => env.forge.publish(sid, doc, c.id)}));
-            return ui.col({key : "review-thread-" + c.id, gap : 4, pad : 8, w : "full"}, children);
-        };
         function attachToChat(id) {
             const c = byId.get(id);
             if (c?.forge) return env.forge.action(sid, doc, c, "attach");
@@ -240,17 +222,18 @@ function attach(ctx, env, refresh) {
             picked,
             byId,
             heading,
-            body,
             annotations,
             attachToChat,
-            note,
+            paths,
+            localCount,
+            counts,
             groups,
             onAnnotation : safelyEvent,
         };
         async function safelyEvent(event) {
             const c = byId.get(event.value);
             if (c?.forge) {
-                const choice = event.action || await dialog.SelectAsync({
+                const choice = event.action && event.action !== "menu" ? event.action : await dialog.SelectAsync({
                     title : heading(c), body : body(c),
                     options : [
                         ...(c.canReply ? [{value : "reply", label : env.I18n.T("forge.reply")}] : []),
@@ -268,7 +251,7 @@ function attach(ctx, env, refresh) {
                 title : tr("actions"),
                 body : c.body,
                 options : [
-                    {value : "open", label : c.placement.path},
+                    ...(c.placement.path ? [{value : "open", label : c.placement.path}] : []),
                     {value : "attach", label : env.I18n.T("rune.review.attachToChat")},
                     ...(post ? [{value : "post", label : post}] : []),
                     {value : "resolve", label : tr("resolve")}

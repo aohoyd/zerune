@@ -24,9 +24,11 @@ use super::{handle_field, p, set_str_field, string_map, vmx_of};
 use crate::App;
 use crate::palette::Pal;
 use crate::review::chrome;
+use crate::review::data::filter_review_files;
 use crate::view::UI_SMALL;
 
 mod request_inventory;
+mod discussions;
 
 const ROW_H: f32 = chrome::ROW_H;
 const LIST_ROW_H: f32 = 28.0;
@@ -466,13 +468,31 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
             if narrow { cx::read(Dep::Files(sid.clone())); }
             cx::read(Dep::FilesTreeView(sid.clone()));
         }
-        let pick = a.press_later("onSelect");
+        let pick = a.press_later("onSelect").map(|press| {
+            Rc::new(move |r: El, path: String| press.attach(r, vec![("path", Data::String(path))]))
+                as crate::files::split::TreePickAttach
+        });
+        let comments = string_map(a.data("commentCounts"));
         let allowed = a.data("allowed").and_then(|data| match data {
             Data::List(paths) => Some(paths.iter().filter_map(|p| p.as_str().map(str::to_owned)).collect()),
             Data::Map(paths) if paths.is_empty() => Some(Vec::new()),
             _ => None,
         });
-        Ok(if filter.is_empty() && allowed.is_none() { change_tree(app, &pal, &sid, kinds, selected, pick) } else { filtered(app, &pal, &sid, &filter, kinds, selected, highlighted, pick, allowed) })
+        let args = crate::files::split::FileTreeArgs {
+            comments, allowed,
+            sid: sid.clone(),
+            workspace: is_workspace,
+            narrow,
+            width,
+            kinds,
+            selected,
+            highlighted,
+            filter,
+            pick,
+        };
+        crate::files::split::request_load_from_render(app, false);
+        let key = if is_workspace { format!("files-tree-split-{sid}") } else { format!("review-tree-split-{sid}") };
+        Ok(crate::files::split::render_lazy(app, &pal, &key, "Files", true, |m| (m.tree_view)(app, &pal, args)))
     })
     .ok_or_else(|| "ui.fileTree draws only in a render".to_owned())?
 }
@@ -500,10 +520,10 @@ pub(crate) fn view_impl(app: &App, p: &Pal, args: crate::files::split::FileTreeA
     if args.workspace {
         return workspace(app, p, &args.sid, args.narrow, args.width, args.kinds, args.selected, &args.filter, args.pick);
     }
-    if args.filter.is_empty() {
-        change_tree(app, p, &args.sid, args.kinds, args.selected, args.pick)
+    if args.filter.is_empty() && args.allowed.is_none() {
+        change_tree(app, p, &args.sid, args.kinds, args.selected, args.pick, args.comments)
     } else {
-        filtered(app, p, &args.sid, &args.filter, args.kinds, args.selected, args.highlighted, args.pick)
+        filtered(app, p, &args.sid, &args.filter, args.kinds, args.selected, args.highlighted, args.pick, args.allowed, args.comments)
     }
 }
 
@@ -520,9 +540,8 @@ fn queue_clear_deferred(app: &App, sid: &str, expected: &str) {
 fn workspace(app: &App, p: &Pal, sid: &str, narrow: bool, width: f32, kinds: Rc<HashMap<String, String>>, selected: Option<String>, filter: &str, pick: Option<crate::files::split::TreePickAttach>) -> El {
     if narrow {
         let project = app.session(sid).map(|s| s.project.clone()).unwrap_or_default();
-        let server = app.comment_server_for_session(sid);
-        let notes: Rc<dyn crate::code_view::notes::LineNotes<App>> =
-            crate::line_comments::host::Notes::new(server, sid, crate::line_comments::Surface::Files);
+        let path = super::files::narrow_active_path(app, app.kernel.slots.get(&crate::files::FILES), sid);
+        let notes = crate::line_comments::projection::notes(app, sid, path.as_deref());
         return crate::files::narrow::view(app, p, sid, &project, width, Some(notes));
     }
     let ws = app.kernel.slots.get(&crate::files::FILES).session_or_empty(sid);
@@ -612,7 +631,7 @@ fn picked(row: El, pick: &Option<crate::files::split::TreePickAttach>, path: &st
     }
 }
 
-fn change_tree(app: &App, p: &Pal, sid: &str, kinds: Rc<HashMap<String, String>>, selected: Option<String>, pick: Option<crate::files::split::TreePickAttach>) -> El {
+fn change_tree(app: &App, p: &Pal, sid: &str, kinds: Rc<HashMap<String, String>>, selected: Option<String>, pick: Option<crate::files::split::TreePickAttach>, comments: HashMap<String, String>) -> El {
     #[cfg(not(target_arch = "wasm32"))]
     if app.can_open_in() {
         let _ = app.kernel.slots.get(&crate::open_in::OPEN_IN).options();
@@ -657,6 +676,7 @@ fn change_tree(app: &App, p: &Pal, sid: &str, kinds: Rc<HashMap<String, String>>
                 let status = (!dir).then(|| kinds.get(tr.id).and_then(|k| kind_status(k))).flatten();
                 let mut row = chrome::tree_row_in(&pal, node.name.as_str(), tr.depth, dir.then(|| sr.tree.is_expanded(tr.id)), glyph, on, chrome::PIERRE)
                     .position_in_set(i + 1, count)
+                    .children(discussions::badge(&pal, comments.get(tr.id)))
                     .children(status.map(|st| chrome::change_letter(&pal, st).ml(6.0)))
                     .children(sr.folder_label(tr.id).map(|label| text(label).font(MONO_COUNT).color(pal.faint).ml(6.0)));
                 if let Some(st) = status {
@@ -716,7 +736,7 @@ fn change_tree_key(s: &mut App, sid: &str, ev: &rune::KeyEvent, tx: &mut Tx) -> 
 }
 
 #[allow(clippy::too_many_arguments)]
-fn filtered(app: &App, p: &Pal, sid: &str, query: &str, _kinds: Rc<HashMap<String, String>>, selected: Option<String>, highlighted: Option<String>, pick: Option<Press>, allowed: Option<Vec<String>>) -> El {
+fn filtered(app: &App, p: &Pal, sid: &str, query: &str, _kinds: Rc<HashMap<String, String>>, selected: Option<String>, highlighted: Option<String>, pick: Option<crate::files::split::TreePickAttach>, allowed: Option<Vec<String>>, comments: HashMap<String, String>) -> El {
     let (found, version) = if let Some(paths) = allowed {
         use std::hash::{DefaultHasher, Hash, Hasher};
         let found = filter_review_files(&paths, query);
@@ -724,7 +744,7 @@ fn filtered(app: &App, p: &Pal, sid: &str, query: &str, _kinds: Rc<HashMap<Strin
         found.hash(&mut h);
         (Rc::from(found), h.finish())
     } else {
-        app.kernel.slots.get(&crate::review::REVIEW).sessions.get(sid)
+        session_review(app, sid)
             .map(|r| r.filtered_paths_cached(query)).unwrap_or_default()
     };
     if found.is_empty() {
@@ -744,8 +764,13 @@ fn filtered(app: &App, p: &Pal, sid: &str, query: &str, _kinds: Rc<HashMap<Strin
         move |s: &App, i| {
             let path = &found[i];
             let meta = session_review(s, &sid_rows).and_then(|sr| sr.meta.iter().find(|m| &m.path == path));
-            let is_highlighted = effective_highlight.as_deref().map_or(i == 0, |h| h == path);
-            let on = selected.as_deref() == Some(path.as_str()) || is_highlighted;
+            let is_selected = selected.as_deref() == Some(path.as_str());
+            let is_highlighted = if searching {
+                effective_highlight.as_deref().map_or(i == 0, |h| h == path)
+            } else {
+                is_selected
+            };
+            let on = is_selected || is_highlighted;
             let (dir, name) = (Some(opencode_kit::path::parent(path)).filter(|d| !d.is_empty()), opencode_kit::path::basename(path));
             let t = tree_icons::file(name);
             let mut r = row()
@@ -767,6 +792,7 @@ fn filtered(app: &App, p: &Pal, sid: &str, query: &str, _kinds: Rc<HashMap<Strin
                 Some(d) => r.child(text(opencode_ui::one_line::one_line(d).into_owned()).font(UI_SMALL).color(pal.faint).grow(1.0).shrink().min_w(0.0).truncate_fade()),
                 None => r.child(el().grow(1.0)),
             };
+            r = r.children(discussions::badge(&pal, comments.get(path)));
             if let Some(m) = meta {
                 r = r.child(counts(&pal, m.additions, m.deletions));
             }

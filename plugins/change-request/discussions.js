@@ -100,6 +100,7 @@ async function load(process, directory, request, snapshot, threaded = false) {
             if (record.placement.kind === "file") record.placement = { kind: "general" };
             return records.push(record);
         }
+        record.createdAt = note.created_at;
         record.noteId = note.id;
         if (!threadId) return records.push(record);
         record.threadId = String(threadId);

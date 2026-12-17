@@ -20,6 +20,7 @@ pub mod host {
     #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
     pub use super::split::vtable::Notes;
 }
+pub(crate) mod card;
 pub(crate) mod local;
 pub(crate) mod projection;
 mod review_send;
@@ -431,7 +432,7 @@ impl App {
                     || same_peer_key(&crate::projects::home::server(self), current),
                     |t| same_peer_key(&t.server, current),
                 ),
-            crate::Route::Home | crate::Route::Automations => same_peer_key(&desired(self), current),
+            crate::Route::Home | crate::Route::Automations | crate::Route::PullRequests { .. } => same_peer_key(&desired(self), current),
         }
     }
 
@@ -472,7 +473,7 @@ impl App {
                 .iter()
                 .find(|t| t.id == *id)
                 .map_or_else(|| crate::projects::home::server(self), |t| t.server.clone()),
-            crate::Route::Home | crate::Route::Automations => crate::servers::runtime::active(self).clone(),
+            crate::Route::Home | crate::Route::Automations | crate::Route::PullRequests { .. } => crate::servers::runtime::active(self).clone(),
         };
         if !self.is_active_comment_server(&server) {
             return None;

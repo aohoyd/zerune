@@ -126,12 +126,12 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
                     .hover(p.hover)
                     .press(p.pressed)
                     .on_press(move |s: &mut App, tx: &mut Tx| dispatch(s, PromptDialogEvent::ChooseIndex(idx), Some(tx)))
-                    .child(text(opt.label.clone()).font(OPTION_LABEL).color(p.text).w_full());
+                    .child(text(opt.label.clone()).font(OPTION_LABEL).color(p.text).wrap_anywhere().w_full());
                 if Some(idx) == active_idx {
                     item = item.fill(p.row_active);
                 }
                 if let Some(desc) = opt.description.as_ref().filter(|d| !d.is_empty()) {
-                    item = item.child(text(desc.clone()).font(OPTION_DESC).color(p.muted).wrap().w_full());
+                    item = item.child(text(desc.clone()).font(OPTION_DESC).color(p.muted).wrap_anywhere().w_full());
                 }
                 list = list.child(item);
             }

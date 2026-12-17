@@ -100,7 +100,9 @@ function attach(ctx, refresh, onRequest, onClose) {
         try {
             opened = await doc.CheckoutAsync(true, undefined, true);
         } catch (_) {
-            opened = { ...from.info, request: null, requestPending: false };
+            // A busy discovery worker shouldn't strip the last resolved suggestion.
+            // Every selection is checked against a fresh checkout below.
+            opened = from.info;
         }
         if (!opened || !active() || !sameCheckout(opened, from.info)) return;
         const action = await dialog.SelectAsync({
@@ -128,7 +130,7 @@ function attach(ctx, refresh, onRequest, onClose) {
             if (base || action !== requestAction || !info.request) break;
             // A new or retargeted request needs consent for the actual destination.
             const option = options(info, tr).find(row => row.value === requestAction);
-            if (!option || !await dialog.ConfirmAsync({ title: tr("choose"), body: option.label + "\n" + info.request.url,
+            if (!option || !await dialog.ConfirmAsync({ title: tr("choose"), body: [option.label, option.description, info.request.url].join("\n"),
                 confirmLabel: tr("useRequest") })) return;
             opened = info;
         }

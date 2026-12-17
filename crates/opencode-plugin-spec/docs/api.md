@@ -3328,7 +3328,7 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 
 Text displayed beneath a range in a custom diff document. Setting `focused` to true draws a ring around the card without scrolling or changing keyboard focus.
 
-`type DiffAnnotation = { id: string, path: string, side: CommentSide, startLine: number, endLine: number, heading: string, body: string, severity?: string, focused?: boolean }`
+`type DiffAnnotation = { id: string, path: string, side: CommentSide, startLine: number, endLine: number, heading: string, body: string, severity?: string, focused?: boolean, discussion?: { forge: string, time?: string, reply?: string, actions: string, toggle?: string, expanded?: boolean, replies?: { author: string, body: string, time?: string }[], outdated?: string, original?: string } }`
 
 ### UiDiffViewProps
 
@@ -3364,6 +3364,7 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 | Field | Type | Description |
 |---|---|---|
 | `tree` | `FileTreeModel` | The tree, from `Workspace.OpenTree`. |
+| `commentCounts` | `Record<string, string> \| undefined` | Optional discussion counts by path in the review tree. |
 | `allowed` | `string[] \| undefined` | For a workspace tree, filters the checkout to these paths and their parent folders. For a custom diff tree, supplies the complete file inventory, including paths outside the current preview document. |
 | `kinds` | `Record<string, ChangeKind> \| undefined` | A change letter at the end of these paths' rows: `A`, `D` or `M`. |
 | `filter` | `string \| undefined` | Lists only the files whose path holds this text, flat, with their counts, instead of the tree. The first is highlighted. |

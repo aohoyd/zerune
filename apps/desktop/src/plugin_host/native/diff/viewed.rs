@@ -11,6 +11,7 @@ pub(in crate::plugin_host::native) fn action(app: &App, sid: &str, pal: Pal, fil
         return None;
     }
     let fd = sr.display().files().get(file)?;
+    if fd.path().starts_with("./") { return None; }
     let path = fd.path().to_owned();
     let enabled = sr.diffs.file_index(&path).is_some() || !fd.hunks.is_empty();
     let checked = enabled && sr.file_viewed(&path);

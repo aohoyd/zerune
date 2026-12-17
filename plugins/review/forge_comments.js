@@ -1,5 +1,6 @@
 const ui = require("@opencode/ui");
 const discussion = require("./ext_comments");
+const cards = require("./discussion_cards");
 const unavailable = { kind: "unavailable" };
 
 function step(state, event) {
@@ -119,7 +120,7 @@ function attach(ctx, env, redraw) {
     function canPublish(data) {
         return !!(data?.fixture || (data?.request.head && data.request.base));
     }
-    function rows(sid, doc, withContext = false) {
+    function rows(sid, doc, changed) {
         const data = visible(sid, doc);
         if (!data?.records.length) return [];
         const request = state.owner.request;
@@ -130,11 +131,11 @@ function attach(ctx, env, redraw) {
             if (c.sourceId && c.publication.kind === "posted") receipts.set(c.publication.url, c.sourceId);
         }
         const anchors = new Map();
-        const records = data.records.map(record => {
+        const records = data.records.map((record, index) => {
             const id = "forge:" + request.url + ":" + (record.threadId || record.id);
             const replies = record.replies || [];
             const sourceIds = [record, ...replies].map(note => receipts.get(note.url)).filter(Boolean);
-            const row = { ...record, id, version, forge: request.forge, replies, sourceIds };
+            const row = { ...record, index, id, version, forge: request.forge, replies, sourceIds };
             row.canReply = !!record.threadId && canPublish(data) &&
                 (request.forge === "github" ?
                 /^[1-9]\d*$/.test(record.threadId) && Number.isSafeInteger(Number(record.threadId)) :
@@ -143,6 +144,9 @@ function attach(ctx, env, redraw) {
             if (p.kind !== "general") {
                 row.context = { status: "unavailable", reason: tr("unplaced") };
                 const path = p.side === "old" ? p.oldPath : p.newPath;
+                // Prefer the displayed destination of a rename, even for an old-side
+                // thread. Retain the original paths for source checks and attachments.
+                row.placement = { ...p, path: cards.filePath(p, changed) };
                 if (p.kind === "inline" && path && typeof p.excerpt === "string") {
                     const input = { kind: "inline", path, side: p.side, startLine: p.startLine,
                         endLine: p.endLine, excerpt: p.excerpt, sourceVersion: p.sourceVersion };
@@ -159,7 +163,7 @@ function attach(ctx, env, redraw) {
         let remaining = 1024 * 1024;
         for (let first = 0; first < pending.length; first += 16) {
             const batch = pending.slice(first, first + 16);
-            const projections = env.comments.ReviewForgeProject?.(sid, batch.map(a => a.input), withContext) || [];
+            const projections = env.comments.ReviewForgeProject?.(sid, batch.map(a => a.input), true) || [];
             projections.forEach((result, index) => {
                 const length = result.context?.text?.length || 0;
                 if (length > remaining) return;
@@ -178,7 +182,7 @@ function attach(ctx, env, redraw) {
     }
     function body(c) {
         const text = discussion.discussionBody(c);
-        if (c.projected || c.placement.kind === "general") return text;
+        if (c.projected || c.placement.kind !== "inline") return text;
         const location = discussion.location(c.placement, key => env.I18n.T("comments." + key));
         const reason = c.context?.status === "loading" ? tr("locating") : c.context?.reason || tr("unplaced");
         return [location, reason, c.placement.excerpt, text].filter(Boolean).join("\n");
@@ -187,6 +191,14 @@ function attach(ctx, env, redraw) {
         const data = visible(sid, doc);
         if (!data || c.version !== version) return;
         const request = state.owner.request;
+        if (kind === "replies" || kind === "original") {
+            const record = data.records[c.index];
+            if (!record) return;
+            const current = record.disclosure || {};
+            record.disclosure = {...current, [kind]: cards.step(current[kind], kind)};
+            redraw();
+            return;
+        }
         if (kind === "attach") discussion.attachDiscussion(ctx, sid, request, data, c);
         if (kind === "open") system.OpenExternal(c.url || request.url);
         if (kind === "reply" && c.canReply) publish(sid, doc, "forge-reply-" + system.RandomId(), c.threadId);
@@ -289,17 +301,24 @@ function attach(ctx, env, redraw) {
         dispatch({ kind: "owner", owner: o, restore, ticket: restore ? system.RandomId() : null });
         if (!o) return base;
         const request = o.request;
-        const id = (request.forge === "gitlab" ? "MR !" : "PR #") + request.number;
+        const gitlab = request.forge === "gitlab";
+        const number = (gitlab ? "!" : "#") + request.number;
+        const id = (gitlab ? "MR " : "PR ") + number;
         const selected = state.kind !== "hidden";
         const label = tr(selected ? "hide" : "show", { id });
         // packages/desktop/plugins/review/panel.js keeps the picker and totals inline.
         // On a narrow sidebar the base and request replace the static Git title.
         function button() {
+            const ink = selected ? "status-success" : "text-muted";
             const badge = ui.row({
-                key: "review-forge-toggle", h: 24, px: 5, align: "center", radius: 4, shrink: false,
+                key: "review-forge-toggle", h: 24, px: 4, gap: 2, align: "center", radius: 4, shrink: false,
+                fill: selected ? "badge-success-bg" : undefined,
                 role: "button", focusable: true, selected, label, help: label + "\n" + request.title,
                 hover: "surface-hover", press: "surface-press", onPress: () => act("toggle", sid, doc, o.key),
-            }, [ui.text(id, { size: 12, color: selected ? "text-chrome" : "text-muted", noWrap: true })]);
+            }, [
+                ui.icon("project-pull-request", { size: 11, color: ink }),
+                ui.text(number, { size: 11, weight: 490, lineHeight: 15, color: ink, noWrap: true }),
+            ]);
             return ui.row({ align: "center", shrink: true, minW: 0 }, [base.button(), badge]);
         }
         return { ...base, button, version: base.version + ":" + version, omitTitle: !!base.spacing,

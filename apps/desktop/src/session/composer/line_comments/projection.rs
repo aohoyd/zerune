@@ -1,5 +1,6 @@
 //! packages/desktop/features/annotations/src/line_comments/host.rs asks for annotations
 //! as rows mount. Locate durable notes once per source revision, before building rows.
+use super::card::{self as chrome, Action, label};
 use super::{
     LINE_COMMENTS, LineCommentsHost, Range, Spot, Surface, host, local, machine, review, view,
 };
@@ -12,9 +13,10 @@ use crate::{
 };
 use opencode_kernel::Slot;
 use opencode_kit::{model::CommentOrigin, path};
-use opencode_ui::palette::{Pal, over};
-use rune::{El, Tx, col, row, text};
+use opencode_ui::palette::Pal;
+use rune::{El, Tx, text};
 use rune_kit::diff::Side;
+use rune_theme_opencode::icons;
 use std::{
     cell::{OnceCell, RefCell},
     hash::{DefaultHasher, Hash, Hasher},
@@ -332,11 +334,6 @@ pub(crate) fn notes(app: &App, sid: &str, path: Option<&str>) -> Rc<dyn LineNote
     })
 }
 
-fn label(key: &str, fallback: &'static str) -> &'static str {
-    crate::plugin_host::sources::builtin_message("review", opencode_i18n::locale().id(), key)
-        .unwrap_or(fallback)
-}
-
 fn original(placement: &review::Placement) -> String {
     match placement {
         review::Placement::Line {
@@ -375,7 +372,7 @@ pub(crate) fn review_card(
     path: &str,
     id: &str,
     range: Option<Range>,
-    open: &dyn Fn(El) -> El,
+    open: &dyn Fn(El, Action) -> El,
 ) -> Option<El> {
     let c = app.line_comments().reviews.get(id)?;
     if c.author != review::Author::User
@@ -391,47 +388,6 @@ pub(crate) fn review_card(
     card(app, p, spot, id, range, Some(open))
 }
 
-// Keep the same finding card in both hosts, like the shared line comment
-// renderer in packages/desktop/features/annotations/src/line_comments/view.rs.
-pub(crate) fn finding_card(
-    p: &Pal,
-    id: &str,
-    heading: String,
-    severity: Option<&str>,
-    context: Option<El>,
-    body: String,
-    action: Option<El>,
-) -> El {
-    let ink = match severity {
-        Some("critical") => p.danger,
-        Some("warning") => p.warning,
-        Some("info") => p.info,
-        _ => p.muted,
-    };
-    let heading = text(heading).font(UI_SMALL).color(ink).wrap_anywhere();
-    let heading = match action {
-        Some(button) => row()
-            .w_full()
-            .items_center()
-            .gap(4.0)
-            .child(heading.grow(1.0).min_w(0.0))
-            .child(button),
-        None => heading,
-    };
-    col()
-        .key(format!("review-note-{id}"))
-        .w_full()
-        .gap(4.0)
-        .px(8.0)
-        .py(8.0)
-        .radius(6.0)
-        .fill(over(p.layer1, ink, 0.08))
-        .hover(p.hover)
-        .child(heading)
-        .children(context)
-        .child(text(body).font(UI_SMALL).color(p.text).wrap_anywhere())
-}
-
 pub(crate) fn attach_button(p: &Pal, id: &str) -> El {
     let id = id.to_owned();
     attach_label(p, &id)
@@ -440,17 +396,7 @@ pub(crate) fn attach_button(p: &Pal, id: &str) -> El {
 
 pub(crate) fn attach_label(p: &Pal, id: &str) -> El {
     let title = opencode_i18n::t!("rune.review.attachToChat");
-    text(title)
-        .key(format!("attach-review-thread-{id}"))
-        .role("button")
-        .label(title)
-        .focusable(true)
-        .font(view::V2_TEXT)
-        .color(p.muted)
-        .px(6.0)
-        .py(4.0)
-        .radius(4.0)
-        .hover(p.hover)
+    chrome::button(p, format!("attach-review-thread-{id}"), title, &icons::PLUS)
 }
 
 fn card(
@@ -459,7 +405,7 @@ fn card(
     spot: Spot,
     id: &str,
     range: Option<Range>,
-    open: Option<&dyn Fn(El) -> El>,
+    open: Option<&dyn Fn(El, Action) -> El>,
 ) -> Option<El> {
     let c = local::owned(app, &spot.session, id)?;
     if c.resolution != review::Resolution::Open {
@@ -471,54 +417,52 @@ fn card(
     let sid = spot.session.clone();
     let resolve = label("comments.resolve", "Resolve");
     let resolve_id = id.to_owned();
-    let button = text(resolve)
-        .key(format!("resolve-review-thread-{id}"))
-        .role("button")
-        .label(resolve)
-        .focusable(true)
-        .font(view::V2_TEXT)
-        .color(p.muted)
-        .px(6.0)
-        .py(4.0)
-        .radius(4.0)
-        .hover(p.hover)
+    let button = chrome::button(p, format!("resolve-review-thread-{id}"), resolve, &icons::XMARK_SMALL)
         .on_press(move |app: &mut App, tx: &mut Tx| {
             if local::owned(app, &sid, &resolve_id).is_some() {
                 review::close(app, &resolve_id, review::Close::Resolve);
                 tx.instant();
             }
         });
-    let button = row().items_center().gap(4.0).child(attach_button(p, id)).child(button);
+    let menu = open.map(|bind| {
+        let title = label("comments.actions", "Comment actions");
+        let trigger = chrome::button(p, format!("review-menu-{id}"), title, &icons::OUTLINE_DOTS);
+        bind(trigger, Action::Menu)
+    });
+    let tools = chrome::tools().child(button).child(attach_button(p, id)).children(menu);
     if let review::Author::Agent {
         label: author,
         severity,
     } = &c.author
     {
-        let (level, name) = match severity {
-            review::Severity::Critical => ("critical", label("comments.critical", "Critical")),
-            review::Severity::Warning => ("warning", label("comments.warning", "Warning")),
-            review::Severity::Info => ("info", label("comments.info", "Info")),
+        let level = match severity {
+            review::Severity::Critical => "critical",
+            review::Severity::Warning => "warning",
+            review::Severity::Info => "info",
         };
         let location = range.is_none().then(|| {
-            text(original(&c.placement))
-                .font(UI_SMALL)
-                .color(p.muted)
-                .wrap_anywhere()
+            text(original(&c.placement)).font(UI_SMALL).color(p.muted).wrap_anywhere()
         });
-        return Some(finding_card(
-            p,
-            id,
-            format!("{author} · {name}"),
-            Some(level),
-            location,
-            c.body.clone(),
-            Some(button),
-        ));
+        return Some(chrome::finding(p, id, author, Some(level), location, c.body.clone(), tools));
     }
-    let mut bubble = view::comment_bubble(p, format!("line-comment-{id}"), &c.body, button);
+    let mut bubble = chrome::local(p, format!("line-comment-{id}"), tools);
+    if range.is_none() {
+        let source = original(&c.placement);
+        if !source.is_empty() {
+            let location = text(source).font(view::V2_TEXT).color(p.muted).wrap_anywhere();
+            bubble = bubble.child(match open {
+                Some(open) => open(
+                    location.key(format!("review-source-{id}")).role("button").focusable(true).hover(p.hover),
+                    Action::Source,
+                ),
+                None => location,
+            });
+        }
+    }
+    bubble = bubble.child(chrome::body(p, c.body.clone()));
     if let Some(range) = range {
         let id = id.to_owned();
-        bubble = bubble.on_press(move |app: &mut App, tx: &mut Tx| {
+        bubble = bubble.role("button").label(c.body.clone()).on_press(move |app: &mut App, tx: &mut Tx| {
             let Some(c) = local::owned(app, &spot.session, &id) else {
                 return;
             };
@@ -533,24 +477,7 @@ fn card(
             app.line_comment(&spot, event, tx);
         });
     }
-    let mut group = col().w_full().gap(4.0);
-    if range.is_none() {
-        let location = text(original(&c.placement))
-            .font(view::V2_TEXT)
-            .color(p.muted)
-            .wrap_anywhere();
-        group = group.child(match open {
-            Some(open) => open(
-                location
-                    .key(format!("review-source-{id}"))
-                    .role("button")
-                    .focusable(true)
-                    .hover(p.hover),
-            ),
-            None => location,
-        });
-    }
-    Some(group.child(bubble))
+    Some(bubble)
 }
 
 impl Notes {
