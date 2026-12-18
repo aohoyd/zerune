@@ -15,7 +15,12 @@ pub struct Request {
     pub session: String,
     pub harness: String,
     pub revision: i64,
-    pub prompt: String,
+    pub prompt: Prompt,
+}
+
+pub enum Prompt {
+    Initial(String),
+    Regenerate { original: String, recent: Value, current: String },
 }
 
 pub enum AfterOutput {
@@ -105,11 +110,20 @@ async fn run(job: &Request) -> Result<String> {
         })
         .with_context(|| format!("No {family} model available for session titles"))?;
     let scratch = tempfile::tempdir()?;
-    let prompt = format!(
-        "{}\n\nSession request (JSON string):\n{}",
-        zeron_harness::TITLE_INSTRUCTIONS,
-        serde_json::to_string(&job.prompt)?
-    );
+    let instructions = zeron_harness::TITLE_INSTRUCTIONS;
+    let prompt = match &job.prompt {
+        Prompt::Initial(text) => format!(
+            "{instructions}\n\nSession request (JSON string):\n{}",
+            serde_json::to_string(text)?
+        ),
+        // packages/core/src/session/title.ts conversationPrompt
+        Prompt::Regenerate { original, recent, current } => format!(
+            "{instructions}\n\nOriginal request (JSON): {}\nRecent conversation (JSON): {recent}\n\
+             Current title (JSON): {}\nReply with only a different title for the conversation so far.",
+            serde_json::to_string(original)?,
+            serde_json::to_string(current)?
+        ),
+    };
     let mut request = driver::request(
         prompt,
         scratch.path().to_string_lossy().into_owned(),

@@ -69,18 +69,40 @@ impl Store {
     /// Capture the title revision with the first user request. A live automatic request must
     /// identify that exact turn and still have its prompt-derived fallback.
     pub fn title_request(&self, session: &str, first_message: Option<&str>) -> Result<Option<crate::titles::Request>> {
-        let request = self.0.query_row(
-            "SELECT s.harness,t.seq,substr(COALESCE(NULLIF(trim(json_extract(u.body,'$.text')),''),json_extract(t.body,'$.title')),1,4096)
+        use crate::titles::{Prompt, Request};
+        let row = self.0.query_row(
+            "SELECT s.harness,t.seq,substr(COALESCE(NULLIF(trim(json_extract(u.body,'$.text')),''),json_extract(t.body,'$.title')),1,4096),
+                    u.seq,substr(json_extract(t.body,'$.title'),1,100)
              FROM live_sessions s
              JOIN events u ON u.seq=(SELECT seq FROM events WHERE session=s.id AND json_extract(body,'$.type')='user' ORDER BY seq LIMIT 1)
              JOIN events t ON t.seq=(SELECT seq FROM events WHERE session=s.id AND json_extract(body,'$.type')='titleChanged' ORDER BY seq DESC LIMIT 1)
              WHERE s.id=?1 AND s.harness IN ('claude-code','codex')
              AND (?2 IS NULL OR (u.message=?2 AND json_extract(t.body,'$.source')='prompt'))",
-            params![session,first_message], |r| Ok(crate::titles::Request {
-                session:session.to_owned(), harness:r.get(0)?, revision:r.get(1)?, prompt:r.get(2)?,
-            }),
+            params![session,first_message], |r| Ok((
+                r.get(0)?, r.get(1)?, r.get::<_, String>(2)?, r.get::<_, i64>(3)?, r.get(4)?,
+            )),
         ).optional()?;
-        Ok(request)
+        let Some((harness, revision, original, first, current)) = row else { return Ok(None) };
+        let prompt = if first_message.is_some() {
+            Prompt::Initial(original)
+        } else {
+            // packages/core/src/session/title.ts preserves the first request and the tail
+            // of the conversation. Exclude tools, reasoning and any staged rewind.
+            let boundary = self.boundary(session)?;
+            let mut query = self.0.prepare(
+                "SELECT json_extract(body,'$.type'), substr(json_extract(body,'$.text'), -?4)
+                 FROM events WHERE session=?1 AND seq>?2 AND (?3 IS NULL OR seq<(
+                     SELECT seq FROM events WHERE session=?1 AND message=?3 AND json_extract(body,'$.type')='user'
+                 )) AND json_extract(body,'$.type') IN ('user','userMessage','textDelta')
+                 AND json_type(body,'$.text')='text' ORDER BY seq DESC LIMIT 2048",
+            )?;
+            let original: String = original.chars().take(2000).collect();
+            let budget = 7600 - original.chars().count();
+            let rows = query.query(params![session, first, boundary, budget])?;
+            let recent = super::excerpt::messages(rows, budget)?;
+            Prompt::Regenerate { original, recent, current }
+        };
+        Ok(Some(Request { session: session.to_owned(), harness, revision, prompt }))
     }
 
     pub fn finish_title(&mut self, request: &crate::titles::Request, title: &str) -> Result<()> {
@@ -91,7 +113,9 @@ impl Store {
               SELECT seq FROM events WHERE session=s.id AND json_extract(body,'$.type')='titleChanged' ORDER BY seq DESC LIMIT 1))",
             params![request.session,request.revision], |r| r.get(0),
         )?;
-        if eligible { write(&tx, &request.session, title, "generated")?; }
+        if eligible && current(&tx, &request.session)?.as_deref() != Some(title) {
+            write(&tx, &request.session, title, "generated")?;
+        }
         tx.commit()?;
         Ok(())
     }

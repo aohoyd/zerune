@@ -280,6 +280,9 @@ impl SessionMenuHost for App {
     }
 
     fn refresh_session(&mut self, id: &str) {
+        // Local renames arrive through the journal's titleChanged event.
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::owns(self, id) { return; }
         self.fetch_info(id);
     }
 

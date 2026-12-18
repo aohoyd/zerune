@@ -20,12 +20,16 @@ pub(super) fn read(path: &Path, id: &str, limit: usize) -> Result<Value> {
            FROM visible WHERE json_extract(item,'$.type') IN ('user','userMessage','textDelta')
            AND json_type(item,'$.text')='text' ORDER BY seq DESC LIMIT 256"
     )?;
+    messages(query.query(params![owner.0, owner.1, limit])?, limit)
+}
+
+/// Read newest-first text rows and reassemble streamed assistant chunks in display order.
+pub(super) fn messages(mut rows: rusqlite::Rows<'_>, limit: usize) -> Result<Value> {
     let mut budget = limit;
     let mut parts = Vec::new();
-    for row in query.query_map(params![owner.0, owner.1, limit], |r| {
-        Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
-    })? {
-        let (kind, text) = row?;
+    while let Some(row) = rows.next()? {
+        let kind: String = row.get(0)?;
+        let text = row.get_ref(1)?.as_str()?;
         let start = text
             .char_indices()
             .rev()
