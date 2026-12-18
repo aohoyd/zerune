@@ -1,0 +1,4 @@
+interface:
+  display_name: "Zerune Prototype"
+  short_description: "Build native UI prototypes in the Zerune playground"
+  default_prompt: "Use $zerune-prototype to build an interactive Zerune playground story with native components and local sample data."
