@@ -723,6 +723,9 @@ pub fn runtime_list_saved(s: &mut App) {
     runtime::list_saved_host(s);
 }
 pub fn runtime_moved(s: &mut App, server: &ClientServer) {
+    if s.checkout.slot.active.is_sidecar() && s.checkout.slot.meta.base != server.base {
+        s.load_persisted_terminals(&server.base);
+    }
     runtime::moved_host(s, server);
 }
 pub fn runtime_switch(s: &mut App, key: &ServerKey) {

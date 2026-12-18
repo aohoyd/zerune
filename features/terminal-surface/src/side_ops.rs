@@ -96,6 +96,7 @@ pub fn surface<H: TerminalSurfaceHost + 'static>(
 
 /// A selected terminal tab selects its terminal, and takes the keyboard unless restored.
 pub fn on_focus(host: &mut dyn TerminalSurfaceHost, session_id: &str, tab_id: &str, restored: bool) {
+    if restored && ops::waits_for_folder(host, session_id) { return; }
     let wk = ops::terminal_workspace_key_for_session(host, session_id);
     persist::ensure_terminal_workspace_hydrated(host, &wk);
     let needs_select = host

@@ -443,6 +443,7 @@ pub fn listing(host: &dyn TerminalSurfaceHost, ws_key: &str) -> bool {
 
 /// Asks the server for session `session`'s terminals; `order` and `active` are the saved ones.
 pub fn list(host: &mut dyn TerminalSurfaceHost, ws_key: &str, session: String, stored: persist::StoredWorkspace) {
+    if host.restore_terminal_tabs(ws_key, &session, &stored) { return; }
     let order = stored.all.iter().map(|p| p.id.clone()).collect();
     host.spawn_job(TerminalJob::List { ws: ws_key.to_owned(), session, order, active: stored.active });
 }

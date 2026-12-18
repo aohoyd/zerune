@@ -3,6 +3,9 @@
 pub use opencode_feature_terminal_surface::*;
 
 pub(crate) mod split;
+#[cfg(not(target_arch = "wasm32"))]
+mod restore;
+
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 pub mod story;
 
@@ -89,7 +92,7 @@ pub(crate) fn set_custom_font(name: &str) {
 impl TerminalSurfaceHost for App {
     crate::kernel::impl_app_slot_methods!(TERMINAL => get: terminal, untracked: terminal_untracked, mut: terminal_mut -> TerminalPane);
     crate::kernel::delegate_app_host_methods!(
-        session_directory, draft_directory, is_story_stage, live_server_ref,
+        draft_directory, is_story_stage, live_server_ref,
         is_composer_focused, narrow_width, knobs,
         is_side_focused, close_side_tab,
     );
@@ -100,6 +103,17 @@ impl TerminalSurfaceHost for App {
         fn side_tab_gesture(&mut self, key: &str, title: &str, draggable: bool, shown: bool, drag: &Drag, tx: &mut Tx);
     }
     crate::kernel::impl_app_spawn_reply_job!(TerminalJob, execute_job, apply_reply);
+
+    fn session_directory(&self, sid: &str) -> Option<&str> {
+        // A saved session can have a folder before the local service has an endpoint.
+        if crate::launch::waiting(self) || crate::launch::offline(self) { return None; }
+        self.session_untracked(sid).map(|s| s.directory.as_str())
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn restore_terminal_tabs(&mut self, ws: &str, session: &str, saved: &persist::StoredWorkspace) -> bool {
+        restore::list(self, ws, session, saved)
+    }
 
     fn terminal_palette(
         &self,
@@ -153,7 +167,7 @@ impl TerminalSurfaceHost for App {
                 Some(tab) => same_peer_key(&tab.server, current),
                 None => same_peer_key(&crate::projects::home::server(self), current),
             },
-            crate::Route::Home | crate::Route::Automations => same_peer_key(&desired(self), current),
+            crate::Route::Home | crate::Route::Automations | crate::Route::PullRequests { .. } => same_peer_key(&desired(self), current),
         }
     }
 

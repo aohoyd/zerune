@@ -279,6 +279,11 @@ pub trait TerminalSurfaceHost: opencode_kernel::AppEnv + opencode_kernel::AppFee
         let _ = (key, title, draggable, shown, drag, tx);
     }
 
+    /// Return true if the host scheduled its own list for a restored panel.
+    fn restore_terminal_tabs(&mut self, _ws: &str, _session: &str, _saved: &persist::StoredWorkspace) -> bool {
+        false
+    }
+
     /// Schedules an off-thread [`TerminalJob`] against the live server; execute with
     /// [`crate::execute_job`] and deliver the result on the UI thread with [`crate::apply_reply`].
     fn spawn_job(&mut self, job: TerminalJob) {
