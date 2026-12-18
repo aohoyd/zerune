@@ -199,8 +199,16 @@ impl opencode_kernel::Feature<App> for PluginHostFeature {
         builder.register_slot(&services::composer_state::COMPOSER_GHOST);
         builder.register_slot(&services::composer_state::COMPOSER_ATTACHMENTS);
         builder.register_slot(&services::comments::COMMENTS_BRIDGE);
+        builder.register_slot(&services::comments::reviews::handoff::BOOKMARKS);
         services::comments::reviews::local::capture::register(builder);
-        builder.register_slot(&native::custom_diff::CUSTOM_DIFFS);
+        builder.register_slot(&super::native::sidebar::PLUGIN_PANEL_SIDEBARS);
+        builder.register_slot(&super::native::tree::PLUGIN_TREE_HANDLES);
+        builder.register_slot(&services::session::owners::SESSION_OWNERS);
+        builder.register_slot(&services::mentions::PLUGIN_MENTIONS);
+        builder.register_slot(&services::shaders::PLUGIN_SHADERS);
+        builder.register_slot(&ui::widgets::CHART_HOVER);
+        #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
+        builder.register_slot(&super::native::custom_diff::CUSTOM_DIFFS);
         builder.add_visibility("plugin_host.visibility", |s, shown, _tx| {
             if services::app_meta::step_visibility(s, services::app_meta::VisibilityEvent::OsShown(shown)) {
                 bump();

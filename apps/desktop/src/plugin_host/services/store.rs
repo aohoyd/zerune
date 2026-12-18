@@ -632,6 +632,7 @@ fn is_contract_vm_live(vm_id: u64) -> bool {
         .unwrap_or_else(|| is_contract_vm_live_in(None, vm_id))
 }
 mod request_contract;
+pub(crate) use request_contract::{request_changes_visible, request_detail_open, restore_request_scroll};
 pub use request_contract::withdraw_window;
 pub use request_contract::withdraw_window_vm;
 
@@ -724,7 +725,7 @@ fn contracts(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
             v_use.half.require_builtin_tier("Contracts.Use")?;
         }
         let target = base_use.val(ctx);
-        let key = ctx.new_str(&request_contract::key(id)?);
+        let key = ctx.new_str(&request_contract::consumer_key(&v_use, id)?);
         call_fn_val(ctx, target, args.this(), &[key])
     });
 

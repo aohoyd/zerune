@@ -5,6 +5,7 @@ mod narrow;
 
 use std::cell::RefCell;
 mod gesture;
+mod annotations;
 
 use std::io::Write as _;
 use std::ops::Range;
@@ -99,7 +100,7 @@ impl<S: 'static> DiffViewer<S> {
         let opts = DiffBuildOpts { sticky_headers: self.sticky_headers, whole: self.whole, overview: self.overview };
         let hooks = DiffBuildHooks {
             s, get: &self.get, get_mut: &self.get_mut, on_fetch_text: &self.on_fetch_text,
-            file_counts: &self.file_counts, notes: &self.notes,
+            file_counts: &self.file_counts, source: &self.source, notes: &self.notes,
         };
         build_diff_inner(st, p, self.key, opts, &hooks)
     }
@@ -130,6 +131,7 @@ const _: Option<&dyn DiffBuildOps> = None;
 struct DiffBuildHooks<'a, S: 'static> {
     s: &'a S, get: &'a Get<S>, get_mut: &'a GetMut<S>,
     on_fetch_text: &'a Option<FetchText<S>>, file_counts: &'a Option<FileCounts<S>>,
+    source: &'a Option<Get<S>>,
     notes: &'a Option<Rc<dyn LineNotes<S>>>,
 }
 
@@ -139,11 +141,11 @@ impl<S: 'static> DiffBuildOps for DiffBuildHooks<'_, S> {
     fn build_diff_view(&self, cfg: DiffViewConfig, p: &Pal, k: &rune_kit::Kit) -> El {
         let (sg, sm, mg) = (self.get.clone(), self.get_mut.clone(), self.get.clone());
         let mut dv = DiffView::new(move |s: &S| &(sg)(s).state, move |s: &mut S| &mut (sm)(s).state)
-            .key(cfg.key).look(cfg.look).syntax_theme(cfg.syntax).code_font(CODE_FONT)
+            .key(cfg.key.clone()).look(cfg.look).syntax_theme(cfg.syntax).code_font(CODE_FONT)
             .fold_row(FoldRow::LineInfo).labels(diff_label).sticky_headers(cfg.sticky_cap)
             .whole(cfg.whole).header_height(cfg.header_h).scroll_bar_styled(cfg.bar)
             .marks(move |s: &S, f, at| (mg)(s).find_marks(f, at));
-        if !cfg.hide_hdr { dv = bind_file_header(dv, *p, self.get.clone(), self.get_mut.clone(), self.file_counts.clone()); }
+        if !cfg.hide_hdr { dv = bind_file_header(dv, *p, self.get.clone(), self.get_mut.clone(), self.file_counts.clone(), self.source.clone(), self.notes.clone()); }
         if let Some(cb) = self.on_fetch_text.clone() { dv = dv.on_fetch_text(move |s: &mut S, f, _| cb(s, f)); }
         if let Some(vp) = cfg.viewport {
             let gm_vis = self.get_mut.clone();
@@ -151,7 +153,14 @@ impl<S: 'static> DiffBuildOps for DiffBuildHooks<'_, S> {
                 .on_visible_rows(move |s: &mut S, rows| on_diff_visible_rows((gm_vis)(s), rows));
         }
         if let (Some(notes), Some(gutters)) = (self.notes.clone(), cfg.gutters) {
-            dv = bind_notes_hooks(dv, self.s, *p, self.get.clone(), notes, gutters);
+            if let Some(label) = notes.plus_label(self.s) {
+                dv = dv.labels(move |item| match item {
+                    DiffLabel::CommentLine => Some(label.clone()),
+                    other => diff_label(other),
+                });
+            }
+            let drag = gesture::Handles::new(self.get_mut.clone(), notes.clone(), cfg.key);
+            dv = bind_notes_hooks(dv, self.s, *p, self.get.clone(), notes, gutters, drag);
         }
         dv.build(self.s, k)
     }
@@ -229,28 +238,28 @@ fn toggle_file_collapsed(doc: &mut DiffDocState, f: usize, tx: &mut Tx) {
     if sticky { state_ops::scroll_to_file(&mut doc.state, f, tx); }
 }
 
-#[inline(never)]
-fn build_file_header_el(
-    pal: &Pal, doc: &DiffDocState, f: usize, collapsed: bool,
-    counts: &dyn Fn(&FileDiff) -> (usize, usize), wire: &dyn Fn(El) -> El,
-) -> El {
-    let Some(file) = state_ops::files(&doc.state).get(f) else { return el() };
-    let (adds, dels) = counts(file);
-    let lbl = file_header_label(file.path(), file.status, adds, dels, collapsed);
-    wire(default_file_header(pal, file.path(), file.status, adds, dels).role("button").label(lbl).expanded(!collapsed))
+fn original_file<'a, S>(s: &'a S, source: Option<&Get<S>>, file: &'a FileDiff) -> Option<&'a FileDiff> {
+    let Some(source) = source else { return Some(file) };
+    let doc = source(s);
+    doc.files().get(doc.file_index(file.path())?).filter(|f| f.path() == file.path())
 }
 
-fn bind_file_header<S: 'static>(dv: DiffView<S>, pal: Pal, get: Get<S>, get_mut: GetMut<S>, file_counts: Option<FileCounts<S>>) -> DiffView<S> {
+fn bind_file_header<S: 'static>(dv: DiffView<S>, pal: Pal, get: Get<S>, get_mut: GetMut<S>, file_counts: Option<FileCounts<S>>, source: Option<Get<S>>, notes: Option<Rc<dyn LineNotes<S>>>) -> DiffView<S> {
     dv.file_header(move |s: &S, f, collapsed| {
-        build_file_header_el(
-            &pal, (get)(s), f, collapsed,
-            &|file| file_counts.as_ref().map_or_else(|| (file.additions(), file.deletions()), |counts| counts(s, f, file)),
-            &|header| {
-                let (pm, pg) = (get_mut.clone(), get.clone());
-                header.on_press(move |s: &mut S, tx: &mut Tx| toggle_file_collapsed((pm)(s), f, tx))
-                    .drag_out(move |s: &S| state_ops::files(&(pg)(s).state).get(f).and_then(patch_drag))
-            },
-        )
+        let Some(file) = (get)(s).files().get(f) else { return el() };
+        let (pm, pg) = (get_mut.clone(), get.clone());
+        let (adds, dels) = file_counts.as_ref().map_or_else(|| original_file(s, source.as_ref(), file).map_or((0, 0), |f| (f.additions(), f.deletions())), |counts| counts(s, f, file));
+        let lbl = file_header_label(file.path(), file.status, adds, dels, collapsed);
+        let source = source.clone();
+        let header = notes.as_ref().and_then(|n| n.file_header(&pal, file.path(), collapsed))
+            .unwrap_or_else(|| default_file_header(&pal, file.path(), file.status, adds, dels))
+            .role("button").label(lbl).expanded(!collapsed)
+            .on_press(move |s: &mut S, tx: &mut Tx| toggle_file_collapsed((pm)(s), f, tx))
+            .drag_out(move |s: &S| patch_drag(original_file(s, source.as_ref(), (pg)(s).files().get(f)?)?));
+        match notes.as_ref().and_then(|n| n.file_action(s, &pal, f)) {
+            Some(action) => row().w_full().h_full().fill(pal.bg_base).child(header.grow(1.0).min_w(0.0)).child(action),
+            None => header,
+        }
     })
 }
 
@@ -300,7 +309,7 @@ fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, s: &S, pal: Pal, get: Get<S>, n
         .marked_line(move |s: &S, f, side, line| state_ops::files(&(mg)(s).state).get(f).is_some_and(|file| mn.commented(s, file.path(), side, line)))
         .decorate_row(move |s: &S, meta: DiffRowMeta, row_el: El| {
             let doc = (get)(s);
-            let gutter = gutters.width(meta.file);
+            let gutter = gutters.width(&doc.state, meta.file);
             let line = if quiet { row_el } else { drag.decorate(doc, meta, gutter, pal.interactive, row_el) };
             let line = decorate_notes_row::<S>(s, &pal, doc, notes.as_ref(), meta, gutter, line);
             notes.decorate_diff(s, &pal, doc, meta, line)
@@ -316,26 +325,13 @@ fn select_event_handoff(ev: DiffSelectEvent) -> Handoff {
     }
 }
 
-#[inline(never)]
-fn wrap_notes_row(pal: &Pal, doc: &DiffDocState, file: usize, gutters: &NoteGutters, items: (Vec<El>, Vec<El>), row_el: El) -> El {
-    let ((old, new), gutter) = (items, gutters.width(&doc.state, file));
-    let ann = match (state_ops::mode(&doc.state), state_ops::single_column(&doc.state, file)) {
-        (DiffMode::Split, None) => {
-            let half = |k: &str, list: Vec<El>| row().key(k).w_frac(0.5).min_w(0.0).items_stretch().child(el().key("buffer").w(gutter)).child(crate::notes::annotation_slots(list));
-            row().key("annotation").w_full().items_stretch().fill(crate::notes::comment_bg(pal)).child(half("old", old)).child(half("new", new))
-        }
-        _ => crate::notes::annotation_row(pal, gutter, old.into_iter().chain(new).collect()),
-    };
-    col().w_full().child(row_el.key("line")).child(DiffView::<DiffState>::sticky_annotation(&doc.state, ann))
-}
-
 fn decorate_notes_row<S: 'static>(s: &S, pal: &Pal, doc: &DiffDocState, notes: &dyn LineNotes<S>, meta: DiffRowMeta, gutters: &NoteGutters, row_el: El) -> El {
     let Some(file) = state_ops::files(&doc.state).get(meta.file) else { return row_el };
     let path = file.path();
     if meta.kind == DiffRowKind::FileHeader && !doc.collapsed(meta.file) {
         let items = notes.file_annotations(s, pal, path);
         if !items.is_empty() {
-            let inset = if file.hunks.is_empty() { 0. } else { gutters.width(&doc.state, meta.file) };
+            let inset = if file.hunks.is_empty() { 0. } else { annotations::inset(doc.mode(), gutters.width(&doc.state, meta.file)) };
             return col().w_full().child(row_el).child(crate::notes::annotation_row(pal, inset, items));
         }
     }
@@ -346,7 +342,8 @@ fn decorate_notes_row<S: 'static>(s: &S, pal: &Pal, doc: &DiffDocState, notes: &
     let old = old_line.map_or_else(Vec::new, |n| notes.annotations(s, pal, path, Side::Old, n));
     let new = new_line.map_or_else(Vec::new, |n| notes.annotations(s, pal, path, Side::New, n));
     if old.is_empty() && new.is_empty() { return row_el; }
-    wrap_notes_row(pal, doc, meta.file, gutters, (old, new), row_el)
+    let ann = annotations::line(pal, doc, meta, gutter, old, new);
+    col().w_full().child(row_el.key("line")).child(DiffView::<S>::sticky_annotation(&doc.state, ann))
 }
 
 fn extract_selection(doc: &DiffDocState, change: &rune::SelectionChange) -> Option<(String, crate::notes::LineRange, bool)> {

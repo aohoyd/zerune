@@ -25,3 +25,6 @@ name = "branch-bases"
 [[stores]]
 name = "reading"
 scope = "session"
+
+[[stores]]
+name = "request-reading"

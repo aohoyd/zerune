@@ -96,6 +96,7 @@ impl SpanRecorder {
 /// Narrow classification of the window's active route for first-screen slot planning.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::plugin_host::runtime) enum ActiveRoute<'a> {
+    Requests,
     Other,
     Draft,
     Session { server: &'a str, id: &'a str },

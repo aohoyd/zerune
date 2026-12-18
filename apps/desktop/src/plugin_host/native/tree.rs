@@ -8,15 +8,12 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
-
 use rustc_hash::FxHashMap;
-
 use opencode_plugin_runtime::js::{HostCtx, JsError, JsResult, Val, arg_str, method};
 use rune::{Color, El, GrowthSpec, Tx, col, el, icon, row, text};
 use rune_kit::diff::FileStatus;
 use rune_psychoscript::{Data, NodeArgs};
 use rune_theme_opencode::tree_icons;
-
 use super::super::cx::{self, Dep};
 use super::super::services::with_app;
 use super::diff::{session_review, with_review_mut};
@@ -26,10 +23,8 @@ use crate::palette::Pal;
 use crate::review::chrome;
 use crate::review::data::filter_review_files;
 use crate::view::UI_SMALL;
-
 mod request_inventory;
 mod discussions;
-
 const ROW_H: f32 = chrome::ROW_H;
 const LIST_ROW_H: f32 = 28.0;
 const MONO_COUNT: rune::TextStyle = rune::TextStyle::new(11.0, 450.0).mono().lh(15.0).features("'tnum' 1");
@@ -473,11 +468,7 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
                 as crate::files::split::TreePickAttach
         });
         let comments = string_map(a.data("commentCounts"));
-        let allowed = a.data("allowed").and_then(|data| match data {
-            Data::List(paths) => Some(paths.iter().filter_map(|p| p.as_str().map(str::to_owned)).collect()),
-            Data::Map(paths) if paths.is_empty() => Some(Vec::new()),
-            _ => None,
-        });
+        let allowed = request_inventory::allowed(a);
         let args = crate::files::split::FileTreeArgs {
             comments, allowed,
             sid: sid.clone(),

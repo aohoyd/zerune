@@ -384,6 +384,7 @@ fn files_drag_width(app: &App, ctx: &PanelViewCtx, surface: &str) -> f32 {
 
 /// A tab's content.
 pub fn render(app: &App, p: &Pal, ctx: &PanelViewCtx) -> El {
+    if super::slots::request_page::waiting_for_provider(app, ctx) { return rune::el(); }
     let Some((i, spec_id, is_instance, f)) = find_panel_fn(app, ctx.plugin, &ctx.tab.id, "render") else {
         return rune::el();
     };

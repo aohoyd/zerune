@@ -89,9 +89,25 @@ pub fn forget_server(app: &App, server: &ServerKey) {
 struct CommentsHost {
     plugin: Rc<str>,
     server: Option<std::sync::Arc<str>>,
+    request_provider: bool,
 }
 
 impl binding::Service for CommentsHost {
+    fn review_bookmark(&self, _: &mut HostCtx<'_>, session_id: Option<String>) -> JsResult<Option<String>> {
+        reviews::handoff::read(self.request_provider, session_id)
+    }
+
+    fn review_path_hash(&self, _: &mut HostCtx<'_>, path: String) -> JsResult<Encoded<String>> {
+        reviews::drafts::path_hash(self.request_provider, &path).map(Into::into)
+    }
+
+    fn review_drafts_async(
+        &self, _: &mut HostCtx<'_>, url: String, account_id: String, expected: Option<String>,
+        value: Option<String>, done: opencode_plugin_runtime::bindings::TypedCompleter<String>,
+    ) -> JsResult<()> {
+        reviews::drafts::access(self.request_provider, url, account_id, expected, value, done.into_raw())
+    }
+
     fn review_local_version(&self, _: &mut HostCtx<'_>, session_id: String) -> JsResult<f64> {
         cx::read(Dep::Comments(session_id));
         with_app("Comments.ReviewLocalVersion", |app| {
@@ -257,7 +273,7 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
         ctx,
         obj,
         spec_half(vmx.half.kind),
-        Rc::new(CommentsHost { plugin: vmx.half.id.clone(), server: vmx.half.server.clone() }),
+        Rc::new(CommentsHost { plugin: vmx.half.id.clone(), server: vmx.half.server.clone(), request_provider: vmx.half.is_builtin("change-request") }),
     )?;
     lazy_signals(ctx, vmx, obj, binding::SERVICE, binding::SIGNALS)
 }

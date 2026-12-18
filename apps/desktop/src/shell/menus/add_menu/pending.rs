@@ -60,7 +60,7 @@ impl App {
     pub(super) fn promote_draft_only(&mut self, session: &str, directory: &str, tx: &mut rune::Tx) {
         if let Some(draft) = self.promote_draft(session, directory, tx) {
             self.promote_draft_composer(&draft, session);
-            self.composer_ext.pickers.promote_draft(&draft, session);
+            crate::tabs::actions::promote_picks(self, &draft, session);
             crate::pickers::saved::save(self, &draft);
             crate::pickers::saved::save(self, session);
         }
@@ -106,6 +106,7 @@ impl App {
                 .get(&crate::restore::RESTORE)
                 .shown_server()
                 .is_none_or(|sv| crate::servers::runtime::same_peer_key(sv, &active));
+        crate::plugin_host::services::comments::reviews::promote(self, &draft, session);
         self.tabs[idx] = crate::tabs::Tab::session_on(session, active, "", directory);
         if was_shown {
             crate::view::sidebar::rows::start_at_top(self, tx);
@@ -115,9 +116,7 @@ impl App {
         crate::view::forget_editor_scroll(self, &draft);
         self.save_tabs();
         self.promote_draft_composer(&draft, session);
-        self.composer_ext.pickers.promote_draft(&draft, session);
-        crate::pickers::saved::save(self, &draft);
-        crate::pickers::saved::save(self, session);
+        crate::tabs::actions::promote_picks(self, &draft, session);
         was_shown
     }
 

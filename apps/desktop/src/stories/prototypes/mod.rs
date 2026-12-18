@@ -1,6 +1,7 @@
 //! Prototypes: motion stories for smooth timeline streaming, status rollovers, and activity labels.
 //! The scripted-event helpers below are shared with the timeline stories that replay server events.
 
+mod pull_requests;
 pub mod status_activity;
 pub mod readability;
 pub mod tables;

@@ -486,7 +486,7 @@ fn answer_offline(cmd: Cmd) {
         Cmd::Outbox { op, done } => crate::outbox::offline(op, done),
         Cmd::LoadState { done: Some(done), .. } | Cmd::LoadDocs { done: Some(done), .. } | Cmd::LoadOutbox { done: Some(done) } => done(),
         Cmd::GetState { done, .. } => done(crate::ColdRead::Unavailable),
-        Cmd::ClaimState { done, .. } => done(crate::StateClaim::Unavailable),
+        Cmd::ClaimState { done, .. } | Cmd::PrivatePluginValue { done, .. } => done(crate::StateClaim::Unavailable),
         Cmd::ReleaseStateClaim { done, .. } => done(false),
         Cmd::GetBlob { done, .. } => done(None),
         Cmd::GetPreview { done, .. } => done(None),

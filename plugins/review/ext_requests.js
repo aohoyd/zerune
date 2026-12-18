@@ -2,22 +2,26 @@ const ui = require("@opencode/ui"),
     reviewComments = require("./ext_comments");
 function attach(ctx, panel, localEnv) {
     const live = ctx.GetService("Contracts").Use("change-request.review");
+    const changes = ctx.GetService("Contracts").Use("change-request.changes");
     const localFor = ctx.GetService("Store").SessionValue("request-source", { generation: -1 });
     const system = ctx.GetService("System");
-    const views = new Map(), bookmarks = new Map();
+    const views = new Map(), bookmarks = require("./request_document").bookmarks(ctx.GetService("App").Platform === "web");
     let handle;
     const redraw = () => handle?.Refresh();
     const renderComments = reviewComments.attach(ctx, redraw);
-    function release(key) {
+    function release(key, retain) {
         const e = views.get(key);
         if (e) {
-            e.preview?.Close();
-            e.inventory.Close();
             views.delete(key);
+            if (retain && e.kind === "ready") {
+                const surface = key === "board" ? boardFilter : sessionFilter;
+                bookmarks.keep(key, e, surface.key === key ? surface.editor.Text() : e.query || "");
+            }
+            e.close();
         }
     }
     function detach(key) {
-        bookmarks.delete(key);
+        bookmarks.forget(key);
         release(key);
         live.Get()?.release(key);
     }
@@ -25,7 +29,7 @@ function attach(ctx, panel, localEnv) {
         const surface = { editor: ctx.CreateEditor("") };
         surface.editor.Submitted.Connect((query) => {
             const e = views.get(surface.key);
-            const path = e?.paths.find((p) => p.toLowerCase().includes(query.toLowerCase()));
+            const path = (e?.order || e?.paths)?.find((p) => p.toLowerCase().includes(query.trim().toLowerCase()));
             if (path) e.focus(path);
         });
         return surface;
@@ -49,6 +53,24 @@ function attach(ctx, panel, localEnv) {
         live.Get()?.selectSource(key, "local");
         redraw();
     }
+    // Match packages/desktop/plugins/review/panel.js file order. The tree
+    // and arrows cover the whole inventory even when the viewer pages it.
+    function groups(files, paths) {
+        const sizes = new Map(files.map(f => [f.path, f.bytes]));
+        const windows = new Map();
+        let group = [], total = 0;
+        for (const path of paths) {
+            const size = sizes.get(path);
+            if (group.length === 64 || total + size > 2 * 1024 * 1024) {
+                group = [];
+                total = 0;
+            }
+            group.push(path);
+            total += size;
+            windows.set(path, group);
+        }
+        return windows;
+    }
     function prepare(key, r, api) {
         let e = views.get(key);
         const surface = key === "board" ? boardFilter : sessionFilter;
@@ -58,84 +80,186 @@ function attach(ctx, panel, localEnv) {
             surface.key = key;
             surface.editor.SetText(e?.query || "");
         }
-        const same = e && e.kind === r.kind && e.generation === r.generation && e.url === r.url && e.directory === r.directory;
-        if (same && e.inventory.Version() && e.preview?.Version()) return e;
-        const mark = bookmarks.get(key);
-        const restore = mark && mark.url === r.url && mark.generation === r.generation;
-        const selected = same ? e.active : restore ? mark.path : null;
-        const query = same ? surface.editor.Text() : restore ? mark.query : "";
-        bookmarks.delete(key);
-        release(key);
+        const same = e && e.kind === r.kind && e.generation === r.generation && e.url === r.url &&
+            e.directory === r.directory && e.reference === r.reference;
+        if (same && e.preview.Version()) {
+            const active = e.preview.Active();
+            if (active && active !== e.active) e.visible(active);
+            return e;
+        }
+        if (same) e.remember();
+        const mark = same ? {thread: e.threads?.picked?.id, offset: e.resumeOffset, disclosure: e.disclosure} :
+            r.kind === "ready" && bookmarks.take(key, r);
         const files = api.files(key),
-            paths = files.map((f) => f.path);
-        const added = files.reduce((a, f) => a + f.added, 0),
-            removed = files.reduce((a, f) => a + f.removed, 0);
-        const env = { ...localEnv, filter: surface.editor, docOrder: [], docs: {}, cache: {}, kindsCache: {} };
+            paths = require("./kinds").sorted(files.map(f => f.path));
+        const update = key === "board" && e && r.previous?.reference === e.reference &&
+            r.previous?.generation === e.generation ? require("./request_document").updatedBookmark(e, files, paths) : null;
+        const selected = same ? e.active : update?.path || (key === "board" && r.origin?.path) || mark?.path || r.origin?.path;
+        const viewed = same ? e.viewed : update?.viewed || mark?.viewed || new Set();
+        const query = same || update ? surface.editor.Text() : mark?.query || "";
+        release(key, key === "board" && !same && !update);
+        const added = r.additions ?? files.reduce((a, f) => a + f.added, 0),
+            removed = r.deletions ?? files.reduce((a, f) => a + f.removed, 0);
+        const env = { ...localEnv, reading: localEnv.requestReading, filter: surface.editor, docOrder: [], docs: {}, cache: {}, kindsCache: {} };
         env.filter.SetText(query);
         e = {
             kind: r.kind,
             url: r.url,
             directory: r.directory,
             generation: r.generation,
+            reference: r.reference,
             paths,
+            viewed,
+            disclosure: new Map(mark?.disclosure || []),
             env,
-            inventory: env.Diff.FromPatch(""),
-            drawer: reviewComments.collapsed,
+            groupPaths: [],
             fileRefs: Object.create(null),
         };
+        require("./request_document").attach(e, key, files, live, redraw,
+            () => views.get(key) === e && (key !== "board" || !!changes.Get()));
         const snapshot = api.snapshot(key);
         snapshot?.files.forEach((f, i) => {
             e.fileRefs[files[i].path] = f;
         });
-        function loadFile(path) {
-            if (e.active === path) return;
-            const patch = live.Get()?.patch(key, path);
-            if (patch == null) return;
-            e.preview?.Close();
+        const windows = groups(files, paths);
+        const reasons = new Map(files.filter(f => f.reason).map(f => [f.path, f.reason]));
+        e.previewable = path => windows.has(path) && !reasons.has(path);
+        function message(path, reason) {
+            return env.I18n.T("request." + reason, { path, old: e.fileRefs[path]?.oldPath });
+        }
+        e.notices = order => {
+            const notes = [];
+            for (const path of order) {
+                const reason = reasons.get(path);
+                if (reason) notes.push({path, text: message(path, reason),
+                    incomplete: reason === "oversized" || reason === "truncated"});
+            }
+            return notes.length ? notes : undefined;
+        };
+        function openGroup(path) {
+            const group = windows.get(path);
+            const patch = live.Get()?.group(key, r.reference, group);
+            if (!patch) throw new Error(env.I18n.T("request.unavailable"));
+            let doc;
+            try {
+                doc = env.Diff.FromPatch(patch);
+                const parsed = doc.Files();
+                if (parsed.length !== group.length || parsed.some((f, i) => f.path !== group[i]))
+                    throw new Error(env.I18n.T("request.unavailable"));
+                e.preview = doc;
+                e.groupPaths = group;
+                for (const p of group) if (e.viewed.has(p)) doc.RestoreViewed(p);
+            } catch (error) {
+                doc?.Close();
+                if (group.length < 2) throw error;
+                // Dense patches can exceed the native retained-memory budget
+                // before reaching the input byte limit. Isolate that range.
+                const mid = Math.floor(group.length / 2);
+                for (const half of [group.slice(0, mid), group.slice(mid)])
+                    for (const item of half) windows.set(item, half);
+                openGroup(path);
+            }
+        }
+        e.visible = path => {
+            e.resetThread?.();
             e.revealLine = undefined;
             e.active = path;
-            e.message = null;
-            try {
-                e.preview = env.Diff.FromPatch(patch);
-                if (!patch.includes("\n@@ ")) e.message = "This change has no text hunks.";
-            } catch (err) {
-                e.message = String(err);
-                e.preview = env.Diff.FromPatch("");
+            const reason = reasons.get(path);
+            e.message = reason ? message(path, reason) : null;
+        };
+        function loadFile(path) {
+            if (require("./discussion_cards").virtual(path)) {
+                e.visible(path);
+                e.preview.Focus(path);
+                return true;
             }
+            if (!windows.has(path)) return;
+            e.visible(path);
+            if (windows.get(path) !== e.groupPaths || !e.preview?.Version()) {
+                e.remember();
+                e.close();
+                try {
+                    openGroup(path);
+                } catch (error) {
+                    e.groupPaths = [];
+                    e.preview = env.Diff.FromFiles([{ path }]);
+                    e.message = String(error);
+                    return true;
+                }
+            }
+            e.preview.Focus(path);
             return true;
         }
+        e.loadFile = loadFile;
         e.focus = (path) => {
-            if (loadFile(path)) redraw();
+            if (views.get(key) === e && loadFile(path)) redraw();
         };
-        if (paths.length) loadFile(paths.includes(selected) ? selected : paths[0]);
-        else e.preview = env.Diff.FromPatch("");
-        e.localSources = () => key === "board" ? [] : panel.doc(localEnv, key).Sources();
+        if (mark?.preview && selected === mark.path && windows.has(selected)) {
+            e.preview = mark.preview;
+            e.groupPaths = mark.preview.Files().map(f => f.path);
+            e.groupPaths.forEach((path, i) => {
+                windows.set(path, e.groupPaths);
+                if (mark.ready[i]) e.context.set(path, "ready");
+            });
+            e.visible(selected);
+        } else {
+            mark?.preview?.Close();
+            if (paths.length) loadFile(paths.includes(selected) ? selected : paths[0]);
+            else e.preview = env.Diff.FromFiles([]);
+        }
+        if (update) {
+            e.targetToken = update.token;
+            e.resumeThread = update.thread;
+        } else if (mark) {
+            e.selectedThread = mark.thread;
+            e.resumeOffset = r.resumeOffset ?? mark.offset;
+        } else if (r.origin && r.origin.reference === r.reference) {
+            e.resumeThread = r.origin.thread;
+            if (r.origin.line && e.active === r.origin.path) {
+                e.revealLine = r.origin.line;
+                e.revealSide = r.origin.side;
+                e.revealToken = 1;
+            }
+        }
+        e.localSources = () => key === "board" || r.draft || r.kind === "pinned" ? [] : panel.doc(localEnv, key).Sources();
         e.selectLocal = () => localSource(key);
-        e.viewKey = "request:" + key + ":" + r.generation + ":" + r.kind;
+        e.viewKey = "request:" + key + ":" + r.generation + ":" + r.kind + ":" + (r.reference || r.url);
         env.docs[e.viewKey] = {
             Files: () => files,
-            Tree: () => e.inventory.Tree(),
+            Tree: () => e.preview.Tree(),
+            Focus: e.focus,
             Active: () => e.active,
             Status: () => r.kind === "ready" || r.kind === "failed" ? "ready" : "loading",
             Source: () => "custom",
             Sources: () => [],
-            Version: () => r.generation,
-            Totals: () => ({ files: files.length, added, removed }),
+            Version: () => e.preview.customDiffId,
+            Totals: () => ({ files: Math.max(r.changedFiles || 0, files.length + (r.unavailableFiles || 0)), added, removed }),
         };
         views.set(key, e);
         return e;
     }
-    const iconAction = (key, icon, label, onPress) =>
-        ui.iconButton({ key, icon, label, help: label, size: "small", variant: "ghost-muted", onPress });
-    function boardBack() {
-        return iconAction("board-back", "arrow-left", "Back to requests", () =>
-            localEnv.Layout.ClosePanel("review:changes", { sessionId: "board" }));
-    }
+    live.Changed.Connect(() => {
+        for (const e of views.values()) e.contextChanged();
+        if (views.has("board") && !live.Get()?.info("board")) release("board", true);
+    });
+    changes.Changed.Connect(() => {
+        if (!changes.Get()) {
+            const board = views.get("board");
+            board?.pause();
+            if (board) {
+                board.remember();
+                board.resumeOffset = board.preview.SuspendReview() ?? board.resumeOffset;
+            }
+        }
+    });
     function source(view, props) {
         const key = props.sessionId,
             api = live.Get(),
             r = api?.info(key);
-        if (!r || (key !== "board" && showsLocal(key, r))) return null;
+        if (!r || (key !== "board" && showsLocal(key, r))) {
+            release(key, !!r);
+            return null;
+        }
         if (key !== "board" && localEnv.Sessions.Routed()?.id === key) localEnv.bases.reset();
         if (r.kind === "pinned" && props.active !== false)
             task.defer(() => {
@@ -143,48 +267,53 @@ function attach(ctx, panel, localEnv) {
                 if (current?.info(key)?.kind === "pinned" && !showsLocal(key, current.info(key))) current.acquire(key);
             });
         const e = prepare(key, r, api);
-        const headerActions = props.placement === "mobile" && key === "board" ? [boardBack()] : [];
-        const requestHeading = r.kind === "ready" ? ui.row({
+        const requestHeading = key !== "board" && r.kind === "ready" ? ui.row({
             key: "review-request-title", role: "link", label: r.title, focusable: true, minW: 0, shrink: true,
             help: [label(r), r.headBranch + " → " + r.baseBranch, r.author && "@" + r.author].filter(Boolean).join("\n"),
             onPress: () => system.OpenExternal(r.url),
         }, [ui.text(r.title, { size: 13, weight: "medium", color: "text-base", fadeOut: true, minW: 0, shrink: true })]) : null;
-        const notice = r.unavailableFiles ? localEnv.I18n.T("request.unavailableFiles", { count: r.unavailableFiles }) : null;
+        const notice = [
+            r.incomplete && localEnv.I18n.T("request.incomplete", { shown: e.paths.length, total: r.changedFiles ?? "?" }),
+            r.unavailableFiles && localEnv.I18n.T("request.unavailableFiles", { count: r.unavailableFiles }),
+        ].filter(Boolean).join(" ");
+        if (!e.paths.length && notice) e.message = localEnv.I18n.T("request.unavailable");
         if (r.kind === "failed") e.message = r.message;
         const footer = renderComments(view, key, r, e, api);
-        return { ...e.env, request: e, requestHeading, headerActions, footer, notice };
+        const back = r.origin && key !== "board" ? ui.row({
+            w: "full", align: "center", h: 36, px: 8, gap: 8,
+        }, [
+            ui.button({key: "review-back-pr", icon: "arrow-left", text: localEnv.I18n.T("request.back"),
+                size: "small", variant: "ghost", onPress: () => live.Get()?.back(key)}),
+            ui.text(r.origin.reference, {size: 12, grow: 1, minW: 0, truncate: true, color: "text-weak"}),
+        ]) : null;
+        return { ...e.env, request: e, requestHeading, footer, notice, back };
     }
     ctx.Disposing.Connect(() => {
         for (const key of views.keys()) release(key);
+        bookmarks.forget();
     });
     const servers = ctx.GetService("Servers");
     let viewServer = servers.Current();
     ctx.GetService("Sessions").RoutedChanged.Connect((session) => {
         const current = servers.Current();
         if (current === viewServer) {
-            for (const [key, e] of views) {
+            for (const key of views.keys()) {
                 if (key === "board" || key === session?.id) continue;
-                if (bookmarks.size >= 32) bookmarks.delete(bookmarks.keys().next().value);
-                bookmarks.set(key, { url: e.url, generation: e.generation, path: e.active,
-                    query: sessionFilter.key === key ? sessionFilter.editor.Text() : e.query || "" });
-                release(key);
+                release(key, true);
             }
             return;
         }
-        bookmarks.clear();
+        bookmarks.forget();
         viewServer = current;
         for (const key of views.keys()) release(key);
     });
     return {
         source,
-        emptyBoard(placement) {
-            const message = ui.text("Select a pull or merge request.");
-            return placement === "mobile" ? ui.row({ align: "center", gap: 8 }, [boardBack(), message]) : message;
-        },
         count(key) {
             const api = live.Get(), info = api?.info(key);
-            if (key === "board") return api?.files(key).length || 0;
-            return info?.kind === "ready" && !showsLocal(key, info) ? api.files(key).length : null;
+            if (info?.kind !== "ready") return key === "board" ? 0 : null;
+            if (key !== "board" && showsLocal(key, info)) return null;
+            return info.changedFiles ?? (api.files(key).length + (info.unavailableFiles || 0));
         },
         release(key) {
             if (key === "board") live.Get()?.closedBoard();

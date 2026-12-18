@@ -110,6 +110,7 @@ impl DiffPayloads {
 
 pub struct SessionReview {
     pub git: crate::reading::Workflow,
+    pub(crate) retention: crate::retention::State,
     pub mode: ChangeMode,
     pub(crate) server_base: String,
     pub payloads: DiffPayloads,
@@ -167,7 +168,8 @@ impl Default for SessionReview {
     fn default() -> Self {
         Self {
             git: Default::default(),
-            mode: ChangeMode::Git, payloads: DiffPayloads::Empty, diffs: DiffDocState::default(),
+            retention: Default::default(),
+            mode: ChangeMode::Git, server_base: String::new(), payloads: DiffPayloads::Empty, diffs: DiffDocState::default(),
             diff_width: DiffWidthMode::Wide, deferred_pane_width: std::cell::Cell::new(None),
             seeded_pane_width: std::cell::Cell::new(None),
             meta: SharedSlice::default(), root_count: 0,
@@ -390,13 +392,7 @@ impl SessionReview {
             self.diffs.trim_inactive_full_texts(ACTIVE_FULL_TEXT_BYTES);
         }
     }
-
-    pub(crate) fn retained_bytes(&self) -> usize {
-        self.git.bytes().saturating_add(diff_bytes(self.diffs.files())).saturating_add(self.diffs.full_text_bytes()).saturating_add(self.narrow.retained_bytes())
-    }
-
     pub(crate) fn has_full_texts(&self) -> bool { self.diffs.full_text_bytes() > 0 || self.narrow.has_full_texts() }
-
     pub(crate) fn clear_full_texts(&mut self) {
         if (self.diffs.clear_full_texts() | self.narrow.clear_full_texts())
             && let Load::Ready { revision, .. } | Load::NoVcs { revision, .. } = &mut self.load
@@ -405,7 +401,8 @@ impl SessionReview {
         }
     }
 
-    pub(crate) fn drop_heavy_off_ui(self) {
+    pub(crate) fn drop_heavy_off_ui(mut self) {
+        self.git.release();
         drop_review_parts_off_ui(self.diffs, self.meta, self.listed, self.tree, self.folders, self.narrow);
     }
 
@@ -554,6 +551,9 @@ impl SessionReview {
         }
         next_diffs.set_can_reload_working_tree(can_reload);
         next_diffs.trim_inactive_full_texts(ACTIVE_FULL_TEXT_BYTES);
+        if let Some(anchors) = &mut self.git.anchors {
+            anchors.carry_unchanged(self.generation, &self.diffs, &next_diffs);
+        }
         let bytes = if lines_ok { diff_bytes(next_diffs.files()) } else { usize::MAX };
         let within_budget = lines_ok && bytes <= REVIEW_CACHE_MAX_BYTES;
         let folders_list = if within_budget { prepared.folders.clone() } else { Vec::new() };
@@ -567,6 +567,7 @@ impl SessionReview {
         let old_narrow = std::mem::replace(&mut self.narrow, next_narrow);
         self.active_path = resolved_active;
         self.payloads.step(DiffPayloadsEvent::LandFull);
+        self.document_ready();
         self.bump_meta_rev();
         self.bump_tree_rev();
         self.stamp += 1;
@@ -589,9 +590,7 @@ impl SessionReview {
         no_git: bool,
         branches: (Option<String>, Option<String>),
     ) -> AppliedPrepared {
-        if self.payloads.is_full()
-            && matches!(self.load, Load::Ready { mode: m, revision: r } | Load::NoVcs { mode: m, revision: r } if m == mode && r >= revision)
-        {
+        if self.payloads.is_full() {
             drop_off_ui(prepared);
             return AppliedPrepared { changed: false, within_budget: true, reopen: Vec::new(), cache: None, focus: None };
         }
@@ -783,6 +782,7 @@ impl SessionReview {
             drop_off_ui((old_meta, old_listed, old_tree, old_narrow.into_send_drop()));
         }
         self.payloads.step(DiffPayloadsEvent::LandFull);
+        self.document_ready();
         self.bump_meta_rev();
         self.bump_tree_rev();
         let next = prev.filter(|p| self.tree.get(p).is_some_and(|n| !n.dir)).or_else(|| self.listed.first().cloned());

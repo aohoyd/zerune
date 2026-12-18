@@ -188,10 +188,10 @@ pub(super) fn collect(app: &App, now: Instant, has_rune_rewind: bool) -> Breakdo
     push("app.tab_preview.popup_host", crate::view::tab_preview::estimated_bytes(app));
     caches::collect(app, ws_bytes.map_or((0, 0), |b| (b[6], b[7])), &mut push);
     stores::collect(app, has_rune_rewind, &mut seen_bytes, &mut push);
-
-    BreakdownReport { rows: out, diagnostics: srv.diagnostics }
+    let mut diagnostics = srv.diagnostics;
+    diagnostics.review_retention = caches::review_retention(app);
+    BreakdownReport { rows: out, diagnostics }
 }
-
 /// Collects the exporting window's per-owner CPU/GPU residency snapshot (`memory.residency`),
 /// kept strictly separate from `memory.breakdown` (`heapLive`) and OS process memory columns.
 pub(super) use super::residency::export_snapshot as collect_residency;

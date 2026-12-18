@@ -16,11 +16,41 @@ use serde_json::Value;
 use super::{data_bytes, sat_sum, string_set_bytes, table_bytes, vec_bytes};
 use crate::App;
 
+// These are subsets of app.review and app.plugins.custom_diffs. Keep them out
+// of the additive heap rows, as with the transcript partition.
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::shell::perf) struct ReviewRetention {
+    local_suspended_bytes: usize,
+    local_pressure_releases: u64,
+    custom_suspended_bytes: usize,
+    custom_pressure_releases: u64,
+    custom_admission_evictions: u64,
+}
+
+pub(super) fn review_retention(app: &App) -> ReviewRetention {
+    let slots = &app.kernel.slots;
+    let mut snapshot = ReviewRetention::default();
+    if let Some(local) = slots.try_untracked(&crate::review::REVIEW) {
+        snapshot.local_suspended_bytes = local.suspended_bytes();
+        snapshot.local_pressure_releases = local.pressure_releases;
+    }
+    if let Some(custom) = slots.try_untracked(&crate::plugin_host::native::custom_diff::CUSTOM_DIFFS) {
+        snapshot.custom_suspended_bytes = custom.suspended_bytes();
+        snapshot.custom_pressure_releases = custom.pressure_releases;
+        snapshot.custom_admission_evictions = custom.admission_evictions;
+    }
+    snapshot
+}
+
 /// Appends disjoint, non-zero byte rows for remaining plugin, annotation, Files TLS, and
 /// prompt-history static caches.
 #[inline(never)]
 pub(super) fn collect(app: &App, (custom_diff_bytes, tree_tls_bytes): (usize, usize), push: &mut dyn FnMut(&'static str, usize)) {
     let slots = &app.kernel.slots;
+    push("app.plugins.request_bookmarks", slots
+        .try_untracked(&crate::plugin_host::services::comments::reviews::handoff::BOOKMARKS)
+        .map_or(0, |s| s.estimated_bytes()));
     push("app.session.reply_media", slots.try_untracked(&crate::session::media::INDEX).map_or(0, |s| s.estimated_bytes()));
     push(
         "app.plugins.custom_diffs",
@@ -75,6 +105,10 @@ pub(super) fn collect(app: &App, (custom_diff_bytes, tree_tls_bytes): (usize, us
             .map_or(0, |m| m.estimated_bytes()),
     );
     push("app.files.tree_tls", tree_tls_bytes);
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(watches) = slots.try_untracked(&crate::session::inbox::branches::requests::WATCHES) {
+        push("app.sidebar.idle_checkouts", watches.borrow().idle_bytes());
+    }
     let view_tls = crate::view::sidebar::list_stamp::estimated_bytes()
         .saturating_add(crate::view::tab_strip::cache::estimated_bytes())
         .saturating_add(crate::view::stamps::estimated_bytes());

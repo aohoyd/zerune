@@ -32,11 +32,6 @@ pub(crate) fn retained_dirs(s: &crate::App) -> HashSet<String> {
     if local_tab(s, active) {
         dirs.extend(s.sessions.iter().filter(|i| i.archived().is_none()).map(|i| i.directory.clone()));
     }
-    for (server, rows) in &s.sidebar_inbox.servers {
-        if server != active && local_tab(s, server) {
-            dirs.extend(rows.iter().filter(|row| row.session.archived().is_none()).map(|row| row.session.directory.clone()));
-        }
-    }
     dirs
 }
 
@@ -57,7 +52,7 @@ pub(crate) struct Watches {
     inputs: Option<SubscriptionInputs>,
     revision: u64,
     // Last published values for directories without a fresh live subscription.
-    idle: HashMap<String, (String, Option<Request>)>,
+    idle: Idle,
     wanted: BTreeMap<String, u64>,
     generation: u64,
     // Sidecar resolves aliases and session subdirectories to the same checkout.
@@ -66,6 +61,62 @@ pub(crate) struct Watches {
     entries: HashMap<String, Watch>,
     // Outlive hidden or invalidated watches until their worker actually exits.
     workers: HashMap<String, Arc<()>>,
+}
+
+#[derive(Default)]
+struct Idle {
+    displays: HashMap<String, Display>,
+    bytes: usize,
+}
+
+impl Idle {
+    fn insert(&mut self, dir: &str, display: Display) {
+        let bytes = display.bytes(dir);
+        if self.displays.len() < 512 && self.bytes + bytes <= 2 * 1024 * 1024
+            && let std::collections::hash_map::Entry::Vacant(slot) = self.displays.entry(dir.to_owned())
+        {
+            slot.insert(display);
+            self.bytes += bytes;
+        }
+    }
+
+    fn remove(&mut self, dir: &str) -> Option<Display> {
+        let display = self.displays.remove(dir)?;
+        self.bytes -= display.bytes(dir);
+        Some(display)
+    }
+
+    fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        self.displays.retain(|dir, display| {
+            if keep(dir) { return true; }
+            self.bytes -= display.bytes(dir);
+            false
+        });
+        if self.displays.capacity() > 4 * self.displays.len().max(16) {
+            self.displays.shrink_to(2 * self.displays.len());
+        }
+    }
+}
+
+// Keep only presentation data. A resumed lookup owns a new channel and search cursor.
+struct Display {
+    label: String,
+    request: Option<Box<(Identity, Request)>>,
+}
+
+impl Display {
+    fn bytes(&self, dir: &str) -> usize {
+        let mut bytes = size_of::<(String, Self)>() + dir.len() + self.label.capacity();
+        if let Some((id, request)) = self.request.as_deref() {
+            bytes += size_of::<(Identity, Request)>() + id.heap_bytes()
+                + request.title.capacity() + request.url.capacity();
+            if let Some(t) = &request.target {
+                bytes += size_of_val(t.as_ref()) + t.source.capacity() + t.repository.capacity()
+                    + t.head.capacity() + t.base.capacity();
+            }
+        }
+        bytes
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -81,12 +132,15 @@ enum Watch {
     Due,
     NextPage(Search, Option<Box<Request>>),
     Loading(mpsc::Receiver<Event>, Option<Box<Request>>),
+    Stale(Box<Request>),
     Settled(Option<Request>),
 }
 
 enum Event {
+    Resume(Box<Request>),
     Recheck,
     Start(mpsc::Receiver<Event>),
+    Failed,
     Finished(Option<Request>),
     NextPage(Search),
 }
@@ -96,18 +150,32 @@ impl Watch {
         match self {
             Self::Settled(request) => request.as_ref(),
             Self::Loading(_, previous) | Self::NextPage(_, previous) => previous.as_deref(),
+            Self::Stale(request) => Some(request),
             Self::Due => None,
         }
     }
 
     fn step(&mut self, event: Event) -> bool {
         match (&mut *self, event) {
+            (Self::Due, Event::Resume(request)) => *self = Self::NextPage(Search::default(), Some(request)),
+            (Self::Loading(_, previous) | Self::NextPage(_, previous), Event::Resume(request)) if previous.is_none() => {
+                *previous = Some(request);
+            }
+            (Self::Stale(_), Event::Recheck) => {
+                if let Self::Stale(request) = std::mem::take(self) {
+                    *self = Self::NextPage(Search::default(), Some(request));
+                }
+            }
             (Self::Settled(request), Event::Recheck) => {
                 *self = Self::NextPage(Search::default(), request.take().map(Box::new));
             }
             (Self::Due, Event::Start(replies)) => *self = Self::Loading(replies, None),
             (Self::NextPage(_, previous), Event::Start(replies)) => *self = Self::Loading(replies, previous.take()),
             (Self::Loading(_, previous), Event::NextPage(search)) => *self = Self::NextPage(search, previous.take()),
+            (Self::Loading(_, previous), Event::Failed) => {
+                // A failed read cannot confirm a target for publishing or prove it disappeared.
+                *self = previous.take().map_or(Self::Settled(None), Self::Stale);
+            }
             (Self::Loading(_, previous), Event::Finished(request)) => {
                 let changed = request.as_ref() != previous.as_deref();
                 // Preserve the published target identity across an unchanged recheck.
@@ -123,12 +191,12 @@ impl Watch {
 
 impl Watches {
     pub(crate) fn request(&self, dir: &str) -> Option<&Request> {
-        if let Some((_, request)) = self.idle.get(dir) { return request.as_ref(); }
+        if let Some(display) = self.idle.displays.get(dir) { return display.request.as_deref().map(|(_, r)| r); }
         self.entries.get(self.roots.get(dir)?)?.request()
     }
 
     pub(crate) fn request_pending(&self, dir: &str) -> bool {
-        self.idle.contains_key(dir) || self.roots.get(dir).is_some_and(|root| {
+        self.idle.displays.contains_key(dir) || self.roots.get(dir).is_some_and(|root| {
             self.snapshots.get(root).is_some_and(|(_, id)| id.is_some())
                 && !matches!(self.entries.get(root), Some(Watch::Settled(_)))
         })
@@ -144,8 +212,22 @@ impl Watches {
     }
 
     pub(crate) fn label(&self, dir: &str) -> Option<&str> {
-        if let Some((label, _)) = self.idle.get(dir) { return Some(label); }
+        if let Some(display) = self.idle.displays.get(dir) { return Some(&display.label); }
         Some(self.snapshots.get(self.roots.get(dir)?)?.0.as_str())
+    }
+
+    #[cfg(feature = "perf-monitor")]
+    pub(crate) fn idle_bytes(&self) -> usize {
+        self.idle.bytes
+    }
+
+    fn display(&self, dir: &str) -> Option<Display> {
+        if self.idle.displays.contains_key(dir) { return None; }
+        let root = self.roots.get(dir)?;
+        let (label, id) = self.snapshots.get(root)?;
+        let request = id.as_ref().zip(self.entries.get(root).and_then(Watch::request))
+            .map(|(id, request)| Box::new((id.clone(), request.clone())));
+        Some(Display { label: label.clone(), request })
     }
 
     pub(crate) fn subscribe(
@@ -158,22 +240,21 @@ impl Watches {
         self.inputs = Some(inputs);
         let dirs = live_dirs();
         for dir in self.wanted.keys().filter(|dir| !dirs.contains(*dir)) {
-            if let Some(label) = self.label(dir) {
-                let display = (label.to_owned(), self.request(dir).cloned());
-                self.idle.insert(dir.clone(), display);
+            if let Some(display) = self.display(dir) {
+                self.idle.insert(dir, display);
             }
         }
-        if !self.idle.is_empty() {
+        if !self.idle.displays.is_empty() {
             let retained = retained_dirs();
-            self.idle.retain(|dir, _| dirs.contains(dir) || retained.contains(dir));
+            self.idle.retain(|dir| dirs.contains(dir) || retained.contains(dir));
         }
         let before = (self.generation, self.wanted.len());
         self.wanted.retain(|d, _| dirs.contains(d));
         self.startup.waiting_for_live.retain(|dir| dirs.contains(dir));
         for dir in &dirs {
-            if self.startup.dirs.remove(dir).is_some() && let Some(label) = self.label(dir) {
+            if self.startup.dirs.remove(dir).is_some() && let Some(display) = self.display(dir) {
                 // Keep the published value until the live snapshot confirms the current identity.
-                self.idle.insert(dir.clone(), (label.to_owned(), self.request(dir).cloned()));
+                self.idle.insert(dir, display);
             }
         }
         self.roots.retain(|d, _| dirs.contains(d) || self.startup.dirs.contains_key(d));
@@ -197,6 +278,11 @@ impl Watches {
     }
 
     pub(crate) fn disconnected(&mut self) {
+        for dir in self.wanted.keys() {
+            if let Some(display) = self.display(dir) {
+                self.idle.insert(dir, display);
+            }
+        }
         self.roots.retain(|dir, _| self.startup.dirs.contains_key(dir));
         self.prune();
     }
@@ -204,9 +290,20 @@ impl Watches {
     pub(crate) fn received(&mut self, message: &Value) -> bool {
         let (Some(dir), Some(generation)) = (message["directory"].as_str(), message["generation"].as_u64()) else { return false };
         if self.wanted.get(dir) != Some(&generation) { return false; }
-        let was_idle = self.idle.remove(dir).is_some();
+        let idle = self.idle.remove(dir);
         let first = self.startup.waiting_for_live.remove(dir);
-        self.observe(dir, &message["checkout"], if first { Source::RestoredLive } else { Source::Live }) || was_idle
+        let changed = self.observe(dir, &message["checkout"], if first { Source::RestoredLive } else { Source::Live });
+        let Some(display) = idle else { return changed };
+        // Projects and Review share this value while the forge revalidates it. Never
+        // seed a different repository, branch or revision from a matching label alone.
+        if let Some(cached) = display.request
+            && let Some(root) = self.roots.get(dir)
+            && let Some((label, Some(id))) = self.snapshots.get(root)
+            && label == &display.label && id == &cached.0
+        {
+            self.entries.entry(root.clone()).or_default().step(Event::Resume(Box::new(cached.1)));
+        }
+        true
     }
 
     fn observe(&mut self, dir: &str, snapshot: &Value, source: Source) -> bool {
@@ -253,7 +350,7 @@ impl Watches {
                 let event = match replies.try_recv() {
                     Ok(event) => event,
                     Err(mpsc::TryRecvError::Empty) => continue,
-                    Err(mpsc::TryRecvError::Disconnected) => Event::Finished(None),
+                    Err(mpsc::TryRecvError::Disconnected) => Event::Failed,
                 };
                 changed |= watch.step(event);
             }
@@ -273,7 +370,7 @@ impl Watches {
                 let reply = match search.page(&id) {
                     Ok(Page::Done(request)) => Event::Finished(request),
                     Ok(Page::More) => Event::NextPage(search),
-                    Err(()) => Event::Finished(None),
+                    Err(()) => Event::Failed,
                 };
                 drop(send.send(reply));
                 drop(worker);
@@ -281,7 +378,7 @@ impl Watches {
             }).is_ok() {
                 self.workers.insert(key.clone(), token);
             } else {
-                changed |= watch.step(Event::Finished(None));
+                changed |= watch.step(Event::Failed);
             }
         }
         changed

@@ -75,6 +75,11 @@ fn command(program: &str, args: &[&str]) -> Result<String, ()> {
 }
 
 impl Identity {
+    pub(super) fn heap_bytes(&self) -> usize {
+        self.host.capacity() + self.repo.capacity() + self.head.capacity()
+            + self.revision.as_ref().map_or(0, String::capacity)
+    }
+
     pub(super) fn from_snapshot(source: &Value) -> Option<Self> {
         Some(Self {
             host: source["host"].as_str()?.into(),

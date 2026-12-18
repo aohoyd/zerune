@@ -16,6 +16,7 @@ pub(super) struct Card {
     forge: String,
     time: Option<String>,
     actions: String,
+    attach: Option<bool>,
     reply: Option<String>,
     toggle: Option<String>,
     expanded: Option<bool>,
@@ -111,11 +112,11 @@ impl Card {
                     .as_ref()
                     .map(|label| tool("reply", label, &card::REPLY)),
             )
-            .child(tool(
+            .children(self.attach.unwrap_or(true).then(|| tool(
                 "attach",
                 opencode_i18n::t!("rune.review.attachToChat"),
-                &icons::PLUS,
-            ))
+                &opencode_ui::ask_ai::STARS,
+            )))
             .child(tool("menu", &self.actions, &icons::OUTLINE_DOTS));
         let ink = if self.outdated.is_some() || missing {
             p.warning

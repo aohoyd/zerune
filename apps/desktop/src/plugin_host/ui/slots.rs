@@ -303,7 +303,7 @@ pub fn slot_with_orders(
 }
 
 /// Project inventory comes from the server captured when the page opened.
-mod request_page;
+pub(crate) mod request_page;
 pub use request_page::pull_requests_page;
 
 /// Plugins' `home.main` slot content on the Home view.

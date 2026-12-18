@@ -35,6 +35,25 @@ pub struct PluginStore<'a> {
 }
 
 impl PluginStore<'_> {
+    /// Read one host-owned row, or replace it if the committed bytes still match.
+    /// A separate namespace keeps private collections out of plugin hydration and
+    /// write-behind. The empty expected string means the row must be absent.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn private_value(
+        &self,
+        id: &str,
+        key: &str,
+        replacement: Option<(String, String)>,
+        done: Box<dyn FnOnce(crate::StateClaim) + Send>,
+    ) {
+        self.storage.send(Cmd::PrivatePluginValue {
+            name: format!("plugin.{id}/private"),
+            key: format!("{HOST_KEY_PREFIX}{key}"),
+            replacement,
+            done,
+        });
+    }
+
     /// The override for plugin `id`; none when it never changed (built-ins are on).
     pub fn enabled(&self, id: &str) -> Option<bool> {
         self.storage.cache().plugins.get(id).copied()

@@ -209,11 +209,13 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
         _ => Vec::new(),
     };
     let after = crate::plugin_host::draft_composer_after_slots(s, p);
+    let review = crate::plugin_host::ui::slots::request_page::draft_review(s, p, panel_sz);
+    let ordinary = review.is_none();
     let content = col()
         .key("draft-content")
         .w_full()
         .max_w(880.0)
-        .child(crate::egg::view::wordmark(s, p, width, above_h.map(|a| 48.0 + a), p.dark))
+        .children(ordinary.then(|| crate::egg::view::wordmark(s, p, width, above_h.map(|a| 48.0 + a), p.dark)))
         .children((!draft_pills.is_empty()).then(|| {
             row().key("activity-lane").w_full().mt(16.0).mb(-24.0).gap(6.0).center_y().children(draft_pills)
         }))
@@ -240,10 +242,10 @@ pub(crate) fn draft_page(s: &App, p: &Pal, panel_sz: (f32, f32)) -> El {
     let header = if chrome().sidebar_header() { header.window_drag_thresholded() } else { header };
     let root = root
         .child(header)
-        .child(above)
+        .child(review.unwrap_or(above))
         .child(col().key("draft-column").w_full().px(24.0).center().child(content))
-        .child(el().key("below").grow(0.7))
-        .children(super::home::tip::new_session(s, p));
+        .children(ordinary.then(|| el().key("below").grow(0.7)))
+        .children(ordinary.then(|| super::home::tip::new_session(s, p)).into_iter().flatten());
     #[cfg(not(target_arch = "wasm32"))]
     let root = root.children(crate::egg::view::over(s, p));
     root

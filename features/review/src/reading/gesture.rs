@@ -103,25 +103,7 @@ fn dispatch(host: &mut dyn ReviewHost, event: Event, tx: &mut Tx) -> bool {
     if doc.files_ptr() != projection || doc.only().is_some_and(|f| f != file) || doc.collapsed(file) {
         return false;
     }
-    let fetch = match gap {
-        Gap::Context(i) => {
-            let how = if all {
-                Expand::All
-            } else if i == 0 {
-                Expand::Up
-            } else {
-                Expand::Down
-            };
-            sr.display_mut().reveal_review_gap(file, i, how)
-        }
-        Gap::Comments(index) => {
-            let fetch = sr.reveal_comment(file, index, all);
-            if fetch && let super::State::Continuous { work, .. } = &mut sr.git.reading {
-                *work = TextWork::Reveal { file, index, all };
-            }
-            fetch
-        }
-    };
+    let fetch = sr.expand_gap(file, gap, all);
     if fetch {
         crate::request_file_text(host, file);
     }
@@ -130,7 +112,30 @@ fn dispatch(host: &mut dyn ReviewHost, event: Event, tx: &mut Tx) -> bool {
 }
 
 impl SessionReview {
-    pub(crate) fn finish_reveal(&mut self, path: &str) {
+    /// Returns whether the owner needs to supply file text.
+    pub fn expand_gap(&mut self, file: usize, gap: Gap, all: bool) -> bool {
+        match gap {
+            Gap::Context(i) => {
+                let how = if all {
+                    Expand::All
+                } else if i == 0 {
+                    Expand::Up
+                } else {
+                    Expand::Down
+                };
+                self.display_mut().reveal_review_gap(file, i, how)
+            }
+            Gap::Comments(index) => {
+                let fetch = self.reveal_comment(file, index, all);
+                if fetch && let super::State::Continuous { work, .. } = &mut self.git.reading {
+                    *work = TextWork::Reveal { file, index, all };
+                }
+                fetch
+            }
+        }
+    }
+
+    pub fn finish_reveal(&mut self, path: &str) {
         let super::State::Continuous { work, doc, .. } = &mut self.git.reading else { return };
         let TextWork::Reveal { file, index, all } = *work else { return };
         if doc.files()[file].path() != path {

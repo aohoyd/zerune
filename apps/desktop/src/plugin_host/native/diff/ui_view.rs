@@ -31,44 +31,81 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
         }
         let pal = p(a);
         let sid = handle_field(a, "diff", "sessionId").ok_or("ui.diffView needs a diff from Diff:Open")?;
-        super::continuous::sync(app, a, &sid)?;
+        let (notes, stamp) = super::super::custom_diff::annotations::session(app, a, &sid)?;
+        super::continuous::sync(app, a, &sid, stamp)?;
         let continuous = a.flag("continuous");
-        let notes = super::super::custom_diff::annotations::session(a, &sid)?;
         let mode = if a.string("mode") == Some("unified") { DiffMode::Unified } else { DiffMode::Split };
         let expand = if a.flag("expand") { ExpandMode::Expand } else { ExpandMode::Collapse };
         let file = a.string("file").map(str::to_owned);
-        if a.flag("list") {
-            // Its rows are built here, not as they lay out: what they show is read here.
-            cx::read(Dep::NarrowReview(sid.clone()));
-            let title = std::mem::take(&mut a.children).into_iter().next().unwrap_or_else(rune::el);
-            return Ok(crate::review::mobile::view(app, &pal, &sid, title, Some(notes)));
-        }
-        cx::read(Dep::DiffView(sid.clone()));
+        let list = a.flag("list");
+        let title = if list { std::mem::take(&mut a.children).into_iter().next().unwrap_or_else(rune::el) } else { rune::el() };
+        if list { cx::read(Dep::NarrowReview(sid.clone())); } else { cx::read(Dep::DiffView(sid.clone())); }
+        let is_bundled_review = cx::rendering().as_deref() == Some("review");
+        let key = if list { format!("review-narrow-split-{sid}") } else { format!("review-diff-pane-{sid}") };
+        let args = crate::files::split::DiffViewArgs { notes, continuous, sid, mode, expand, file, list, title, is_bundled_review };
+        crate::files::split::request_load_from_render(app, false);
+        Ok(crate::files::split::render_lazy(app, &pal, &key, "Review", false, |m| (m.diff_view)(app, &pal, args)))
+    })
+    .ok_or_else(|| "ui.diffView draws only in a render".to_owned())?
+}
+
+pub(crate) fn view_impl(app: &App, pal: &crate::palette::Pal, args: crate::files::split::DiffViewArgs) -> El {
+    let crate::files::split::DiffViewArgs { notes, continuous, sid, mode, expand, file, list, title, is_bundled_review } = args;
+    let pal = *pal;
+    if list {
+        let server = app.comment_server_for_session(&sid);
+        let notes = crate::line_comments::host::Notes::new(server, &sid, crate::line_comments::Surface::Narrow)
+            as std::rc::Rc<dyn crate::code_view::notes::LineNotes<App>>;
+        return crate::review::mobile::view(app, &pal, &sid, title, Some(notes));
+    }
         let review = app.kernel.slots.get(&crate::review::REVIEW);
-        let sr = review.sessions.get(&sid);
-        let shown = sr.and_then(|sr| sr.diffs.only().and_then(|f| sr.diffs.files().get(f)).map(|f| f.path().to_owned()));
-        let stale_file = !continuous && file.is_some() && file != shown && sr.is_some_and(|sr| file.as_deref().and_then(|f| sr.diffs.file_index(f)).is_some());
-        if mode != review.diff_mode || (!continuous && expand != review.expand_mode) || stale_file {
-            let id = sid.clone();
-            let known_w = (!app.review_width_flight_active()
-                && cx::rendering().as_deref() == Some("review"))
-            .then(|| {
-                let panel_w = crate::plugin_host::native::sidebar::current_panel_width(app);
-                crate::plugin_host::native::sidebar::review_diff_pane_width(app, panel_w)
-            })
-            .filter(|&w| w > 0.0);
-            app.later(Box::new(move |s: &mut App, tx: &mut Tx| {
-                tx.instant();
-                if let Some(w) = known_w {
-                    let _ = s.seed_review_pane_width(&id, w);
-                }
-                s.set_review_diff_mode(mode);
-                if !continuous { s.set_review_expand_mode(expand); }
-                if let Some(path) = file.filter(|_| !continuous) {
-                    with_review_mut(s, &id, |sr| sr.show(&path));
-                    crate::review::request_missing_file_texts(s, &id);
-                }
-            }));
+        let sr = review.session_for(&sid, live_review_base_of(&app.source));
+        let stale_file = file.as_deref().is_some_and(|path| {
+            sr.is_some_and(|sr| sr.diffs.file_index(path).is_some_and(|idx| sr.diffs.only() != Some(idx)))
+        });
+        if is_bundled_review && !continuous {
+            let sr_stale_mode = sr.is_some_and(|sr| sr.diffs.mode() != sr.effective_diff_mode(mode));
+            let sr_stale_expand = sr.is_some_and(|sr| sr.diffs.expand_mode() != expand);
+            if mode != review.diff_mode || expand != review.expand_mode || sr_stale_mode || sr_stale_expand || stale_file {
+                let id = sid.clone();
+                let origin = ServerOrigin::capture(app);
+                let known_w = (!app.review_width_flight_active())
+                    .then(|| {
+                        let panel_w = crate::plugin_host::native::sidebar::current_panel_width(app);
+                        crate::plugin_host::native::sidebar::review_diff_pane_width(app, panel_w)
+                    })
+                    .filter(|&w| w > 0.0);
+                app.later(Box::new(move |s: &mut App, tx: &mut Tx| {
+                    if !origin.matches(s) {
+                        return;
+                    }
+                    tx.instant();
+                    if let Some(w) = known_w {
+                        let _ = s.seed_review_pane_width(&id, w);
+                    }
+                    s.set_review_diff_mode(mode);
+                    s.set_review_expand_mode(expand);
+                    sync_session_diff(s, &id, mode, expand, file.as_deref(), false);
+                }));
+            }
+        } else if !is_bundled_review && !builtin_review_shown(app, &sid)
+            && let Some(sr) = sr
+        {
+            let stale_mode = sr.diffs.mode() != sr.effective_diff_mode(mode);
+            let stale_expand = sr.diffs.expand_mode() != expand;
+            let clear_only = file.is_none() && sr.diffs.only().is_some();
+            if stale_mode || stale_expand || stale_file || clear_only {
+                let id = sid.clone();
+                let origin = ServerOrigin::capture(app);
+                app.later(Box::new(move |s: &mut App, tx: &mut Tx| {
+                    if !origin.matches(s) || builtin_review_shown(s, &id) {
+                        return;
+                    }
+                    if sync_session_diff(s, &id, mode, expand, file.as_deref(), true) {
+                        tx.instant();
+                    }
+                }));
+            }
         }
         let (get, get_mut, counts_sid) = (sid.clone(), sid.clone(), sid.clone());
         let source = sid.clone();
@@ -76,7 +113,7 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
             format!("review-diff-{sid}"),
             move |s: &App| {
                 let review = s.kernel.slots.get(&crate::review::REVIEW);
-                review.session_for(&get, live_review_base_of(&s.source)).map_or(&review.empty_diffs, |r| &r.diffs)
+                review.session_for(&get, live_review_base_of(&s.source)).map_or(&review.empty_diffs, |r| r.display())
             },
             move |s: &mut App| {
                 let live_base = live_review_base_of(&s.source);
@@ -85,7 +122,7 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
         )
         .source(move |s: &App| {
             let review = s.kernel.slots.get(&crate::review::REVIEW);
-            review.sessions.get(&source).map_or(&review.empty_diffs, |r| &r.diffs)
+            review.session_for(&source, live_review_base_of(&s.source)).map_or(&review.empty_diffs, |r| &r.diffs)
         })
         .file_counts(move |s: &App, _, file| {
             session_review(s, &counts_sid)
@@ -98,8 +135,9 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
         })
         .overview(true)
         .on_fetch_text(|s: &mut App, f: usize| s.request_review_file_text(f))
-        .notes(crate::line_comments::host::Notes::new(app.comment_server_for_session(&sid), &sid, crate::line_comments::Surface::Review))
+        .notes(notes)
         .build(app, &pal);
+        let viewer = super::continuous::mount(viewer, sr, super::gaps::Owner::Session(&sid));
         let bar = sr.filter(|sr| sr.display().find_open()).map(|sr| {
             let d = sr.display();
             let bar = FindBar {

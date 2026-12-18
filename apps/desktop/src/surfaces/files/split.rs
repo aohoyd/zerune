@@ -93,6 +93,8 @@ pub(crate) struct CodeNodeArgs<'a> {
 
 /// Decoupled `ui.diffView` session render arguments parsed in `plugin_host/native/diff/ui_view.rs`.
 pub(crate) struct DiffViewArgs {
+    pub(crate) notes: Rc<dyn crate::code_view::notes::LineNotes<App>>,
+    pub(crate) continuous: bool,
     pub(crate) sid: String,
     pub(crate) mode: DiffMode,
     pub(crate) expand: ExpandMode,
@@ -104,6 +106,9 @@ pub(crate) struct DiffViewArgs {
 
 /// Decoupled `ui.diffView` custom-diff render arguments.
 pub(crate) struct CustomDiffViewArgs {
+    pub(crate) reveal: Option<(rune_kit::diff::LineRef, u64)>,
+    pub(crate) notes: Option<(Rc<dyn crate::code_view::notes::LineNotes<App>>, u64)>,
+    pub(crate) reading: Option<crate::review::Reading>,
     pub(crate) id: u64,
     pub(crate) plugin: String,
     pub(crate) mode: Option<DiffMode>,
@@ -116,6 +121,8 @@ pub(crate) type TreePickAttach = Rc<dyn Fn(El, String) -> El>;
 
 /// Decoupled `ui.fileTree` render arguments parsed in `plugin_host/native/tree.rs`.
 pub(crate) struct FileTreeArgs {
+    pub(crate) comments: HashMap<String, String>,
+    pub(crate) allowed: Option<Vec<String>>,
     pub(crate) sid: String,
     pub(crate) workspace: bool,
     pub(crate) narrow: bool,

@@ -42,6 +42,7 @@ pub fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
 }
 
 pub(crate) fn key_impl(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    if let Some(handled) = super::super::custom_diff::key(app, ev, tx) { return handled; }
     let stage = app.fixture_run.stage.is_some();
     let visible = if stage {
         app.is_review_active()

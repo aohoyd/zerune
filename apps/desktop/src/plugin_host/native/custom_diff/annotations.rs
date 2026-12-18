@@ -14,6 +14,15 @@ use rune_kit::diff::Side;
 use rune_psychoscript::{Data, NodeArgs, Press};
 
 mod discussion;
+use super::super::diff::gaps::Owner;
+impl Origin {
+    fn owner(&self) -> Owner<&str> {
+        match self {
+            Self::Session(sid, _) => Owner::Session(sid),
+            Self::Custom(id) => Owner::Custom(*id),
+        }
+    }
+}
 
 #[derive(serde::Deserialize, Hash)]
 #[serde(rename_all = "camelCase")]
@@ -38,6 +47,7 @@ pub(in crate::plugin_host::native) enum Origin {
 
 struct Notes {
     document: Origin,
+    notices: super::request::Notices,
     annotations: Vec<Annotation>,
     focused_draft: Option<String>,
     stamp: u64,
@@ -45,10 +55,12 @@ struct Notes {
     hunk_label: Option<String>,
 }
 
+type StampedNotes = (Rc<dyn LineNotes<App>>, u64);
+
 pub(in crate::plugin_host::native) fn from_props(
     a: &NodeArgs,
     document: Origin,
-) -> Result<Option<Rc<dyn LineNotes<App>>>, String> {
+) -> Result<Option<StampedNotes>, String> {
     let Some(press) = a.press_later("onAnnotation") else {
         return Ok(None);
     };
@@ -61,16 +73,20 @@ pub(in crate::plugin_host::native) fn from_props(
         .unwrap_or_default();
     let mut hash = DefaultHasher::new();
     annotations.hash(&mut hash);
+    let notices = super::request::Notices::read(a)?;
+    notices.hash(&mut hash);
     let focused_draft = a.string("focusedDraft").map(str::to_owned);
     focused_draft.hash(&mut hash);
-    Ok(Some(Rc::new(Notes {
+    let stamp = hash.finish();
+    Ok(Some((Rc::new(Notes {
         document,
+        notices,
         annotations,
         focused_draft,
-        stamp: hash.finish(),
+        stamp,
         hunk_label: a.string("attachHunkLabel").map(str::to_owned),
         press,
-    })))
+    }), stamp)))
 }
 
 impl Annotation {
@@ -92,21 +108,35 @@ impl Annotation {
     }
 }
 
-pub(in crate::plugin_host::native) fn session(a: &NodeArgs, sid: &str) -> Result<Rc<dyn LineNotes<App>>, String> {
+pub(in crate::plugin_host::native) fn session(app: &App, a: &NodeArgs, sid: &str) -> Result<StampedNotes, String> {
     use crate::line_comments::{Surface, host};
     let surface = if a.flag("list") { Surface::Narrow } else { Surface::Review };
-    let drafts = host::Notes::new(sid, surface) as Rc<dyn LineNotes<App>>;
-    Ok(from_props(a, Origin::Session(sid.into(), drafts.clone()))?.unwrap_or(drafts))
+    let drafts = host::Notes::new(app.comment_server_for_session(sid), sid, surface) as Rc<dyn LineNotes<App>>;
+    Ok(from_props(a, Origin::Session(sid.into(), drafts.clone()))?.unwrap_or((drafts, 0)))
 }
 
 impl Notes {
+    // packages/desktop/crates/opencode-code-view/src/diff/view/gesture.rs
+    // hands off the completed gutter drag. Preserve both ends even after
+    // the viewer has cleared the transient selection.
+    fn press_range(&self, s: &mut App, path: &str, selected: LineRange, tx: &mut Tx) {
+        let (start, end) = selected.ordered();
+        let side = if selected.anchor_side() == Side::Old { "old" } else { "new" };
+        self.press.run(s, tx, vec![
+            ("path", Data::String(path.into())),
+            ("side", Data::String(side.into())),
+            ("first", Data::Integer(start.into())),
+            ("last", Data::Integer(end.into())),
+        ]);
+    }
+
     fn draft_rows(&self, app: &App, p: &Pal, path: &str, side: Side, line: u32) -> Vec<El> {
         let Origin::Session(sid, drafts) = &self.document else { return Vec::new() };
         let mut rows = drafts.annotations(app, p, path, side, line);
         // The native renderer emits saved drafts in session order before the editor.
         if !rows.is_empty()
             && let Some(id) = &self.focused_draft
-            && let Some(session) = app.kernel.slots.get(&crate::line_comments::LINE_COMMENTS).session(sid)
+            && let Some(session) = app.kernel.slots.get(&crate::line_comments::LINE_COMMENTS).session(&app.comment_server_for_session(sid), sid)
             && let Some(i) = session.on_file(path)
                 .filter(|c| c.selection.anchor_side() == side && c.selection.anchor_line() == line)
                 .position(|c| c.id == *id)
@@ -144,7 +174,8 @@ impl LineNotes<App> for Notes {
     fn plus_range(&self, s: &mut App, path: &str, range: LineRange, tx: &mut Tx) {
         match &self.document {
             Origin::Session(_, drafts) => drafts.plus_range(s, path, range, tx),
-            Origin::Custom(_) => self.plus(s, path, range.side, range.start, tx),
+            Origin::Custom(_) if range.crosses_sides() => self.plus(s, path, range.side, range.start, tx),
+            Origin::Custom(_) => self.press_range(s, path, range, tx),
         }
     }
 
@@ -160,42 +191,71 @@ impl LineNotes<App> for Notes {
     }
 
     fn file_annotations(&self, app: &App, p: &Pal, path: &str) -> Vec<El> {
-        match self.document {
-            Origin::Session(..) => self.annotations(app, p, path, Side::New, 0),
-            Origin::Custom(_) => Vec::new(),
-        }
+        self.annotations(app, p, path, Side::New, 0)
     }
 
     fn file_header(&self, p: &Pal, path: &str, collapsed: bool) -> Option<El> {
-        let Origin::Session(_, _) = &self.document else { return None };
         let title = path.strip_prefix("./")?;
         let count = self.annotations.iter().filter(|a| a.path == path).count();
         Some(discussion::header(p, title, count, collapsed))
     }
 
     fn file_action(&self, app: &App, pal: &Pal, file: usize) -> Option<El> {
-        let Origin::Session(sid, _) = &self.document else { return None };
-        super::super::diff::viewed::action(app, sid, *pal, file)
+        if let Origin::Custom(id) = self.document && self.notices.incomplete(app, id, file) {
+            return None;
+        }
+        super::super::diff::viewed::action(app, self.document.owner(), *pal, file)
     }
 
     fn visible_file(&self, app: &mut App, file: usize) {
         if let Origin::Session(sid, _) = &self.document {
             super::super::diff::continuous::visible(app, sid, file);
+        } else if let Origin::Custom(id) = self.document
+            && let Some(e) = app.kernel.slots.untracked(&super::CUSTOM_DIFFS).entries.get(&id)
+            && e.review.git.continuous()
+            && let Some(path) = e.review.display().files().get(file).map(|f| f.path())
+            && e.review.active_path.as_deref() != Some(path)
+        {
+            let path = path.to_owned();
+            if let Some(e) = app.kernel.slots.get_mut(&super::CUSTOM_DIFFS).entries.get_mut(&id) {
+                e.review.active_path = Some(path);
+                e.review.stamp += 1;
+            }
         }
     }
 
     fn decorate_diff(&self, app: &App, pal: &Pal, doc: &crate::code_view::DiffDocState, meta: rune_kit::diff::DiffRowMeta, el: El) -> El {
         use rune_kit::diff::DiffRowKind;
-        let Origin::Session(sid, _) = &self.document else { return el };
         // The general section deliberately has no patch. Rune's empty-file
         // placeholder would say "No changes" immediately below the discussion.
-        if meta.kind == DiffRowKind::FileNote && doc.files()[meta.file].path().starts_with("./") {
-            return rune::el().h(0.);
+        if meta.kind == DiffRowKind::FileNote {
+            let path = doc.files()[meta.file].path();
+            if path.starts_with("./") { return rune::el().h(0.); }
+            if let Some(note) = self.notices.note(path, pal) { return note; }
         }
+        // File-level cards and orphaned line notes are laid out under the header
+        // (packages/desktop/crates/opencode-code-view/src/diff/view.rs).
+        let annotated = || {
+            let path = doc.files()[meta.file].path();
+            meta.kind == DiffRowKind::FileHeader
+                || meta.old_line.is_some_and(|n| self.commented(app, path, Side::Old, n))
+                || meta.new_line.is_some_and(|n| self.commented(app, path, Side::New, n))
+        };
+        let Origin::Session(sid, _) = &self.document else {
+            if let Origin::Custom(id) = self.document
+                && let Some(e) = app.kernel.slots.get(&super::CUSTOM_DIFFS).entries.get(&id)
+                && e.navigation.borrow().owner().is_some()
+            {
+                let el = super::super::diff::gaps::decorate(Owner::Custom(id), pal, &e.review, meta, el);
+                return e.review.mark_review_row(meta.index, el, annotated);
+            }
+            return el;
+        };
         let Some(sr) = app.kernel.slots.get(&crate::review::REVIEW).sessions.get(sid) else { return el };
         let el = if sr.git.continuous() {
-            super::super::diff::gaps::decorate(sid, pal, sr, meta, el)
+            super::super::diff::gaps::decorate(Owner::Session(sid), pal, sr, meta, el)
         } else { el };
+        let el = sr.mark_review_row(meta.index, el, annotated);
         if meta.kind == DiffRowKind::Line && self.hunk_label.is_some() {
             let path = doc.files()[meta.file].path();
             if let Some(i) = sr.diffs.file_index(path) {
@@ -228,6 +288,8 @@ impl LineNotes<App> for Notes {
     fn annotations(&self, app: &App, p: &Pal, path: &str, side: Side, line: u32) -> Vec<El> {
         let mut rows = self.draft_rows(app, p, path, side, line);
         let fallback = match &self.document {
+            Origin::Custom(id) if line == 0 => app.kernel.slots.get(&super::CUSTOM_DIFFS).entries.get(id)
+                .map(|e| e.review.display()),
             Origin::Session(sid, _) if line == 0 => {
                 let doc = app
                     .kernel
@@ -241,7 +303,7 @@ impl LineNotes<App> for Notes {
                         .kernel
                         .slots
                         .get(&crate::line_comments::LINE_COMMENTS)
-                        .session(sid)
+                        .session(&app.comment_server_for_session(sid), sid)
                 {
                     // drafts.annotations returns every note on a line, so visit each missing
                     // line once even when several drafts refer to it.
@@ -371,28 +433,15 @@ impl LineNotes<App> for Notes {
             .entries
             .get(document)
             .and_then(|e| {
-                e.diffs
+                e.review.display()
                     .selection()
-                    .filter(|r| e.diffs.file_index(path) == Some(r.file))
+                    .filter(|r| e.review.display().file_index(path) == Some(r.file))
             })
             .filter(|r| r.start.side == side && r.end.side == side)
             .map(crate::code_view::notes::diff_range)
             .filter(|r| r.contains(line, Some(side)))
             .unwrap_or(LineRange::line(line, Some(side)));
-        let (start, end) = selected.ordered();
-        self.press.run(
-            s,
-            tx,
-            vec![
-                ("path", Data::String(path.into())),
-                (
-                    "side",
-                    Data::String(if side == Side::Old { "old" } else { "new" }.into()),
-                ),
-                ("first", Data::Integer(start.into())),
-                ("last", Data::Integer(end.into())),
-            ],
-        );
+        self.press_range(s, path, selected, tx);
     }
     fn handoff(&self, s: &mut App, path: &str, h: Handoff, tx: &mut Tx) {
         if let Origin::Session(_, drafts) = &self.document {

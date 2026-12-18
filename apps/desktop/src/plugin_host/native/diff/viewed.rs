@@ -5,8 +5,14 @@ use rune::El;
 use rune::{Tx, row};
 use rune_kit::Checkbox;
 
-pub(in crate::plugin_host::native) fn action(app: &App, sid: &str, pal: Pal, file: usize) -> Option<El> {
-    let sr = app.kernel.slots.get(&REVIEW).sessions.get(sid)?;
+use super::super::custom_diff::CUSTOM_DIFFS;
+use super::gaps::Owner;
+
+pub(in crate::plugin_host::native) fn action(app: &App, owner: Owner<&str>, pal: Pal, file: usize) -> Option<El> {
+    let sr = match owner {
+        Owner::Session(sid) => app.kernel.slots.get(&REVIEW).sessions.get(sid)?,
+        Owner::Custom(id) => &app.kernel.slots.get(&CUSTOM_DIFFS).entries.get(&id)?.review,
+    };
     if !sr.git.continuous() {
         return None;
     }
@@ -15,13 +21,17 @@ pub(in crate::plugin_host::native) fn action(app: &App, sid: &str, pal: Pal, fil
     let path = fd.path().to_owned();
     let enabled = sr.diffs.file_index(&path).is_some() || !fd.hunks.is_empty();
     let checked = enabled && sr.file_viewed(&path);
-    let owner = sid.to_owned();
+    let owner = owner.owned();
     let key = format!("review-viewed-{path}");
     let checkbox = Checkbox::new(checked)
         .label(opencode_i18n::t!("rune.review.viewed"))
         .disabled(!enabled)
         .on_toggle_tx(move |app: &mut App, tx: &mut Tx| {
-            if let Some(sr) = app.kernel.slots.get_mut(&REVIEW).sessions.get_mut(&owner) {
+            let target = match &owner {
+                Owner::Session(sid) => app.kernel.slots.get_mut(&REVIEW).sessions.get_mut(&**sid),
+                Owner::Custom(id) => app.kernel.slots.get_mut(&CUSTOM_DIFFS).entries.get_mut(id).map(|e| &mut *e.review),
+            };
+            if let Some(sr) = target {
                 sr.toggle_viewed(&path);
                 tx.instant();
             }

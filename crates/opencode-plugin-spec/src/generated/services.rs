@@ -226,7 +226,7 @@ pub static LAYOUT_SERVICE: ServiceSpec = ServiceSpec {
         MethodSpec { name: "ScrollGet", yields: false, halves: &[], params: &[ParamSpec { name: "key", ty: "string", optional: false }], ret: "number?" },
         MethodSpec { name: "ScrollSet", yields: false, halves: &[], params: &[ParamSpec { name: "key", ty: "string", optional: false }, ParamSpec { name: "offset", ty: "number", optional: false }], ret: "()" },
         MethodSpec { name: "OpenSettings", yields: false, halves: &[], params: &[ParamSpec { name: "pageId", ty: "string", optional: true }], ret: "()" },
-        MethodSpec { name: "NewDraft", yields: false, halves: &[], params: &[ParamSpec { name: "directory", ty: "string", optional: false }, ParamSpec { name: "prompt", ty: "string", optional: true }, ParamSpec { name: "review", ty: "ReviewSnapshotSpec", optional: true }], ret: "()" },
+        MethodSpec { name: "NewDraft", yields: false, halves: &[], params: &[ParamSpec { name: "directory", ty: "string", optional: false }, ParamSpec { name: "prompt", ty: "string", optional: true }, ParamSpec { name: "review", ty: "ReviewSnapshotSpec", optional: true }, ParamSpec { name: "bookmark", ty: "string", optional: true }], ret: "()" },
         MethodSpec { name: "OpenDraft", yields: false, halves: &[], params: &[ParamSpec { name: "spec", ty: "DraftSpec", optional: false }], ret: "()" },
         MethodSpec { name: "OpenProject", yields: false, halves: &[], params: &[ParamSpec { name: "serverKey", ty: "string", optional: false }, ParamSpec { name: "title", ty: "string", optional: true }], ret: "()" },
         MethodSpec { name: "Narrow", yields: false, halves: &[], params: &[], ret: "boolean" },
@@ -717,6 +717,9 @@ pub static COMMENTS_SERVICE: ServiceSpec = ServiceSpec {
     halves: &[Half::Window],
     fields: &[],
     methods: &[
+        MethodSpec { name: "ReviewBookmark", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: true }], ret: "string?" },
+        MethodSpec { name: "ReviewPathHash", yields: false, halves: &[], params: &[ParamSpec { name: "path", ty: "string", optional: false }], ret: "string" },
+        MethodSpec { name: "ReviewDraftsAsync", yields: true, halves: &[], params: &[ParamSpec { name: "url", ty: "string", optional: false }, ParamSpec { name: "accountId", ty: "string", optional: false }, ParamSpec { name: "expected", ty: "string", optional: true }, ParamSpec { name: "value", ty: "string", optional: true }], ret: "string" },
         MethodSpec { name: "ReviewLocalContext", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }], ret: "{ repository: string, reference: string }?" },
         MethodSpec { name: "ReviewLocalSelection", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }, ParamSpec { name: "file", ty: "string", optional: false }], ret: "{ kind: string, path: string, side: string, startLine: number, endLine: number, excerpt: string? }?" },
         MethodSpec { name: "ReviewLocalVersion", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }], ret: "number" },

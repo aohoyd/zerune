@@ -4,8 +4,8 @@
 //!
 //! The view draws a line's annotations as Pierre does: a row under it on `--diffs-comment-bg`
 //! (the accent at 6%) across the number column and the code, each annotation 12 in
-//! (`[data-annotation-slot] { padding: 12px }`); in a split diff the other half gets the same
-//! row, empty. The `+` sits 10 right of a hovered line's number cell, 20 square, centred on
+//! (`[data-annotation-slot] { padding: 12px }`). Split diffs stack both sides at unified width.
+//! The `+` sits 10 right of a hovered line's number cell, 20 square, centred on
 //! the row (`[data-gutter-utility-slot]`, `comment-hover.ts`).
 
 use rune::{El, Icon, Tx, col, el, icon, row};

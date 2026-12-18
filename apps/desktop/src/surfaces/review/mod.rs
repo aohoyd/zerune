@@ -18,6 +18,9 @@ use crate::{App, Route};
 pub(crate) static REVIEW: Slot<ReviewPane> = Slot::new();
 
 impl ReviewHost for App {
+    fn visible_diff_sessions(&self) -> Vec<String> {
+        crate::plugin_host::native::diff::visible_diff_session_ids(self)
+    }
     fn local_branch_review(&self, sid: &str) -> bool { self.supports_checkout_review(sid) }
     fn loaded_working_text(&self, sid: &str, path: &str) -> Option<&str> {
         crate::plugin_host::services::comments::reviews::local::capture::working_text(self, sid, path)
@@ -25,7 +28,7 @@ impl ReviewHost for App {
     fn reveal_local_review(&mut self, sid: &str, path: &str, clear: bool) -> bool {
         self.route_local_review(sid, path, clear)
     }
-    crate::kernel::impl_app_slot_methods!(REVIEW => get: review, mut: review_mut -> ReviewPane);
+    crate::kernel::impl_app_slot_methods!(REVIEW => get: review, untracked: review_untracked, mut: review_mut -> ReviewPane);
     crate::kernel::delegate_app_host_methods!(
         session_directory, live_server_ref, server_label_active, format_wire_error_user,
     );

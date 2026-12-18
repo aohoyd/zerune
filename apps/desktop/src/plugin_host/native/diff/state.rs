@@ -90,7 +90,14 @@ pub(crate) fn prepare_route(app: &mut App, sid: &str) {
 }
 
 pub(crate) fn prepare_route_impl(app: &mut App, sid: &str) {
-    if !app.review_shown() { return; }
+    super::super::custom_diff::trim_review(app);
+    let visible = super::visible_diff_session_ids(app);
+    if app.kernel.slots.try_untracked(&crate::review::REVIEW).is_some_and(|r| r.needs_suspend(Some(sid), &visible)) {
+        app.kernel.slots.get_mut(&crate::review::REVIEW).suspend_except(Some(sid), &visible);
+    }
+    if !app.review_shown() {
+        return;
+    }
     if !bundled_review_running(app) {
         if app.side_open() {
             app.kernel.slots.get_mut(&crate::review::REVIEW).refresh.step(crate::review::RefreshEvent::Immediate);

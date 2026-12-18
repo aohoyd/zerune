@@ -3,7 +3,7 @@ const ui = require("@opencode/ui"),
     list = require("./list"),
     machine = require("./board_state");
 const filters = ["Authored", "Reviewing", "All"];
-function register(ctx, selectRequest) {
+function register(ctx, load, release) {
     const process = ctx.GetService("Process"),
         server = ctx.GetService("Server"),
         menu = ctx.GetService("Menu");
@@ -12,14 +12,21 @@ function register(ctx, selectRequest) {
         cache = new Map();
     let handle,
         current,
-        visit,
-        detail = { kind: "list" };
+        visit;
     const refresh = () => handle?.Refresh();
+    const detail = require("./detail").attach(ctx, load, () => {
+        release();
+        if (current?.scroll > 0) ctx.GetService("Layout").ScrollSet("board-list", current.scroll);
+    }, refresh, () => {
+        const {server, filter, scroll} = current;
+        const snapshot = machine.snapshot(current.state);
+        const mark = {server, filter, scroll, query: search.Text()};
+        // Keep ordinary paginated lists intact, without retaining unbounded
+        // provider responses for every chat in the window.
+        if (snapshot && JSON.stringify(snapshot).length <= 48000) mark.snapshot = snapshot;
+        return mark;
+    });
     search.Changed.Connect(refresh);
-    function close() {
-        detail = { kind: "list" };
-        selectRequest(null, null);
-    }
     const key = (repo, board) => [board.server, repo.host + "/" + repo.path, board.filter].join("|");
     function dispatch(board, event) {
         if (board !== current) return;
@@ -35,7 +42,7 @@ function register(ctx, selectRequest) {
                     const repo = await list.repository(process, board.directory);
                     if (stale()) return;
                     const old = machine.snapshot(state);
-                    if (old && key(repo, board) !== key(old.repository, board)) close();
+                    if (old && key(repo, board) !== key(old.repository, board)) detail.close();
                     const hit = cache.get(key(repo, board));
                     dispatch(board, {
                         kind: "resolved",
@@ -57,9 +64,9 @@ function register(ctx, selectRequest) {
         });
     }
     function choose(server, directory, filter, save) {
-        close();
+        detail.close();
         search.SetText("");
-        current = { server, directory, filter, state: { kind: "idle" } };
+        current = { server, directory, filter, scroll: 0, state: { kind: "idle" } };
         if (save) preferences.Set({ server, directory, filter });
         if (directory) dispatch(current, { kind: "select" });
         else refresh();
@@ -106,6 +113,8 @@ function register(ctx, selectRequest) {
                 return message("Loading projects…");
             }
             if (!options.length) return message("Open a project to see its requests.");
+            const page = detail.render(props);
+            if (page) return page;
             const state = board.state,
                 snapshot = machine.snapshot(state);
             if (visit !== props.focusToken) {
@@ -206,10 +215,8 @@ function register(ctx, selectRequest) {
                     if (rows.length) rows.push(divider());
                     shown++;
                     rows.push(
-                        row(item, detail.url === item.url, () => {
-                            detail = { kind: "request", url: item.url };
-                            selectRequest(board.directory, item.url);
-                            refresh();
+                        row(item, false, () => {
+                            if (current === board) detail.open(board.directory, item);
                         }),
                     );
                 }
@@ -254,10 +261,13 @@ function register(ctx, selectRequest) {
                         divider(),
                         ui.col(
                             {
-                                key: "board-list-" + board.directory + board.filter,
+                                key: "board-list",
                                 minH: 0,
                                 shrink: true,
                                 scrollY: true,
+                                onScroll: view.Handler((event) => {
+                                    board.scroll = event.y;
+                                }),
                             },
                             rows,
                         ),
@@ -272,7 +282,7 @@ function register(ctx, selectRequest) {
                         color: "text-weak",
                     }),
                 );
-            const gutter = narrow || detail.kind === "request" ? 16 : Math.max(32, ((props.width || 800) - 1000) / 2);
+            const gutter = narrow ? 16 : Math.max(32, ((props.width || 800) - 1000) / 2);
             return ui.col(
                 {
                     key: "board-master",
@@ -288,9 +298,19 @@ function register(ctx, selectRequest) {
             );
         },
     });
-    return () => {
-        detail = { kind: "list" };
+    function resume(mark) {
+        const {server, filter, scroll, query, snapshot} = mark.list;
+        if (!detail.resume(mark)) return false;
+        if (snapshot || current?.server !== server || current?.directory !== mark.directory || current?.filter !== filter) {
+            current = {server, directory: mark.directory, filter, scroll,
+                state: snapshot ? {kind: "ready", snapshot} : {kind: "idle"}};
+            if (!snapshot) dispatch(current, {kind: "select"});
+        }
+        current.scroll = scroll;
+        search.SetText(query);
         refresh();
-    };
+        return true;
+    }
+    return {close: detail.close, resume};
 }
 module.exports = { register };

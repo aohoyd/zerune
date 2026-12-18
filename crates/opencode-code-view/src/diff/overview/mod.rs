@@ -311,6 +311,11 @@ impl DiffOverview {
         { *self.cache.borrow_mut() = Some(Box::new(idx)); }
     }
 
+    /// Vertical position last painted by a diff with its overview enabled.
+    pub fn scroll_offset(&self) -> Option<f32> {
+        self.viewport.last_scroll().map(|pos| pos.0)
+    }
+
     /// Drops the cached overview buckets and resets interaction state.
     pub fn clear(&mut self) {
         #[cfg(target_arch = "wasm32")]

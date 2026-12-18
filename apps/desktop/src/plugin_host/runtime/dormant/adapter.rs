@@ -434,7 +434,7 @@ fn eval_query(app: &App, query: Q<'_>) -> bool {
         Q::ShowsLaunchers(s) => shows_launchers(app, s),
         Q::LauncherNeeds { id, bundled, record } => command_flags::launcher_needs_wake(id, bundled, record),
         Q::RecordNeedsWake { id, bundled, kind, record, fns } => command_flags::record_needs_wake(id, bundled, kind, record, fns),
-        Q::RecordSlotShown { id, record } => first_screen::record_slot_shown(app, id, record),
+        Q::RecordSlotShown { id, record } => first_screen::record_slot_shown(app, id, record) || crate::plugin_host::ui::slots::request_page::keep_awake(app, id, |session| first_screen::shown_panel_tabs(app, session)),
         Q::RecordSlotShownForSession { id, session, record } => first_screen::record_slot_shown_for_session(app, id, session, record),
         Q::NeedsFileViewer { record, file_instances } => first_screen::needs_file_viewer(record, file_instances),
         Q::PrecompileNeeds(id) => precompile::needs(app, id),
@@ -532,7 +532,7 @@ impl PluginDormancyHost for App {
             HostText::ActiveRouteServerKey => match Tracked::untracked(&self.route) {
                 crate::Route::Session { server, .. } => Some(server.as_str()),
                 crate::Route::Draft(tab_id) => Tracked::untracked(&self.tabs).iter().find(|t| t.id == *tab_id).map(|t| t.server.as_str()),
-                crate::Route::Home | crate::Route::Automations => None,
+                crate::Route::Home | crate::Route::Automations | crate::Route::PullRequests { .. } => None,
             },
         }
     }
@@ -641,7 +641,7 @@ impl PluginDormancyHost for App {
 
     fn active_route_untracked(&self) -> ActiveRoute<'_> {
         match Tracked::untracked(&self.route) {
-            crate::Route::Home => ActiveRoute::Home,
+            crate::Route::Home | crate::Route::PullRequests { .. } => ActiveRoute::Home,
             crate::Route::Automations => ActiveRoute::Automations,
             crate::Route::Draft(id) => ActiveRoute::Draft(id.as_str()),
             crate::Route::Session { id, .. } => ActiveRoute::Session(id.as_str()),

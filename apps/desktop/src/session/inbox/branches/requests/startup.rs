@@ -77,7 +77,7 @@ impl Watches {
         for dir in self.startup.candidates.poll(s) {
             if self.wanted.contains_key(&dir) {
                 if !self.roots.contains_key(&dir) { self.startup.waiting_for_live.insert(dir); }
-            } else if !self.idle.contains_key(&dir) {
+            } else if !self.idle.displays.contains_key(&dir) {
                 self.startup.dirs.entry(dir).or_insert(Read::Queued);
             }
         }
@@ -107,17 +107,19 @@ impl Watches {
         for (dir, read) in &self.startup.dirs {
             if !matches!(read, Read::AwaitingForge) { continue; }
             let root = &self.roots[dir];
-            let (label, id) = &self.snapshots[root];
-            let request = match (id, self.entries.get(root)) {
-                (Some(_), Some(Watch::Settled(request))) => request.clone(),
-                (Some(_), _) => continue,
-                (None, _) => None,
-            };
-            if relevant().contains(dir) {
-                if let Some(id) = id {
-                    self.startup.settled.insert(root.clone(), (id.clone(), request.clone()));
+            if let Some(id) = &self.snapshots[root].1 {
+                match self.entries.get(root) {
+                    Some(Watch::Settled(request)) => {
+                        if relevant().contains(dir) {
+                            self.startup.settled.insert(root.clone(), (id.clone(), request.clone()));
+                        }
+                    }
+                    Some(Watch::Stale(_)) => {}
+                    _ => continue,
                 }
-                self.idle.insert(dir.clone(), (label.clone(), request));
+            }
+            if relevant().contains(dir) && let Some(display) = self.display(dir) {
+                self.idle.insert(dir, display);
             }
             done.push(dir.clone());
         }

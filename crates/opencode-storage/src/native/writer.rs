@@ -461,6 +461,17 @@ impl Writer {
                 };
                 done(res);
             }
+            Cmd::PrivatePluginValue { name, key, replacement, done } => {
+                let result = match replacement {
+                    Some((expected, value)) => self.durable(false, |c, now| {
+                        sql::claim_state_cas(c, &name, &key, &value, now, |old| {
+                            old == (!expected.is_empty()).then_some(expected.as_str())
+                        })
+                    }).ok(),
+                    None => sql::read_state_row(&self.conn, &name, &key).ok().map(crate::StateClaim::Rejected),
+                };
+                done(result.unwrap_or(crate::StateClaim::Unavailable));
+            }
             Cmd::ClaimState { name, key, value, can_claim, gate, done } => {
                 done(self.claim_state(name, key, value, can_claim, &gate));
             }

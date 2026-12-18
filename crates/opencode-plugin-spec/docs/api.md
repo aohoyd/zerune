@@ -328,7 +328,7 @@ Panels, settings and drafts in this window. Halves: window.
 | `.ScrollGet` | `(key: string) => number \| null` | Returns the in-memory per-window scroll offset stored under `key` (not persisted across app restarts), or `null \| undefined` if unset. Since 1.15. |
 | `.ScrollSet` | `(key: string, offset: number) => void` | Stores an in-memory per-window scroll offset `offset` (>= 0) under `key` (not persisted across app restarts). Since 1.15. |
 | `.OpenSettings` | `(pageId?: string) => void` | Opens Settings at one of this plugin's pages, or at the top. |
-| `.NewDraft` | `(directory: string, prompt?: string, review?: ReviewSnapshotSpec) => void` | Opens a new session draft with optional prompt text and a review snapshot that follows its first submission. |
+| `.NewDraft` | `(directory: string, prompt?: string, review?: ReviewSnapshotSpec, bookmark?: string) => void` | Opens an unsent session draft. The review snapshot follows its first submission. Only change-request may supply a window-local return bookmark. |
 | `.OpenDraft` | `(spec: DraftSpec) => void` | Opens a new session's draft in a folder on a listed server, with a prompt typed in. Does nothing while the server is not listed. |
 | `.OpenProject` | `(serverKey: string, title?: string) => void` | Asks for a folder on a server and opens a draft there, as Add project does: the system's folder picker for this machine's server, the server's own folder browser for another. A server that is not listed yet (one the plugin just started) gets 30 seconds to be listed; a newer request replaces a waiting one. |
 | `.Narrow` | `() => boolean` | The window is narrow-screen sized. |
@@ -769,6 +769,9 @@ Inline draft line comments unified with the host's code and diff comment store. 
 
 | Member | Type | Description |
 |---|---|---|
+| `.ReviewBookmark` | `(sessionId?: string) => string \| null` | Only change-request may read the current request viewport or the return bookmark for the displayed chat, encoded as JSON. |
+| `.ReviewPathHash` | `(path: string) => string` | Only the bundled `change-request` plugin may call this method. Returns the GitLab discussion line-code prefix for a UTF-8 repository path. |
+| `.ReviewDraftsAsync` | `(url: string, accountId: string, expected?: string, value?: string) => Promise<string>` | Only change-request may read its private collection for the active server, canonical request URL and provider account ID. Pass the exact previous text and replacement JSON to compare and save atomically. Returns saved after durable commit, or the current text on read or conflict. Empty text denotes an absent row. Async (`Promise`). |
 | `.ReviewLocalContext` | `(sessionId: string) => { repository: string, reference: string } \| null` | Reads the routed session review owner and the reference used to create local comments. |
 | `.ReviewLocalSelection` | `(sessionId: string, file: string) => { kind: string, path: string, side: string, startLine: number, endLine: number, excerpt?: string } \| null` | Reads the selected line range in the routed review preview as a local placement. |
 | `.ReviewLocalVersion` | `(sessionId: string) => number` | Invalidates local thread projections when the review store changes. Combine with the active diff version. |
@@ -3341,11 +3344,14 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 | `diff` | `DiffDocument` | The changes, from `Diff.Open`. |
 | `mode` | `DiffMode` | Split or unified. |
 | `annotations` | `DiffAnnotation[] \| undefined` | Inline cards in a custom document, in display order. |
-| `continuous` | `boolean \| undefined` | Use the multi-file session review viewport. |
-| `commentsOnly` | `boolean \| undefined` | Limit a continuous session diff to discussions and their anchored ranges. |
+| `continuous` | `boolean \| undefined` | Use the multi-file Review viewport. |
+| `reviewOwner` | `string \| undefined` | Display owner of a custom document in the bundled Review plugin. Routes previous, next and context actions to onAnnotation. |
+| `reviewPath` | `string \| undefined` | Path of revealLine in a continuous custom document. |
+| `reviewNotices` | `{ path: string, text: string, incomplete: boolean }[] \| undefined` | File notes for published changes without text hunks. Incomplete patches cannot be marked Viewed. |
+| `commentsOnly` | `boolean \| undefined` | Limit a continuous diff to discussions and their anchored ranges. |
 | `reviewOrder` | `string[] \| undefined` | File order shared by the continuous viewport and its navigation controls. |
 | `focusedDraft` | `string \| undefined` | In session Review, draws a ring around the draft with this ID and shows it first among drafts on its line. |
-| `reviewRanges` | `{ path: string, side?: CommentSide, startLine?: number, endLine?: number, firstLine?: number, totalLines?: number, text?: string, draft?: boolean, pending?: boolean }[] \| undefined` | Session-owned review ranges and verified source windows for the continuous viewport. |
+| `reviewRanges` | `{ path: string, side?: CommentSide, startLine?: number, endLine?: number, firstLine?: number, totalLines?: number, text?: string, draft?: boolean, pending?: boolean }[] \| undefined` | Review ranges and verified source windows for the continuous viewport. |
 | `attachHunkLabel` | `string \| undefined` | Accessible hunk-header action label for session review attachments. |
 | `onAnnotation` | `UiHandler \| undefined` | Custom diff gutter presses carry path, side, first and last line. Card presses carry the annotation ID in value. |
 | `expand` | `boolean \| undefined` | Shows unchanged lines in full. |
@@ -4155,6 +4161,11 @@ A set of changes for `ui.diffView`.
 | `.BranchRefsRevision` | `() => number` | Changes when the visible local checkout HEAD, branch refs, remote configuration or resolved request change. |
 | `.HasBranchBases` | `() => boolean` | Whether this session supports choosing a local checkout comparison base. |
 | `.Selection` | `() => any` | Compact descriptor of the last completed user selection in the owning session, or null. Read after Diff.SelectionChanged. |
+| `.Viewed` | `() => string[]` | For custom documents in the bundled Review plugin, returns the paths marked Viewed. |
+| `.SuspendReview` | `() => number \| null` | For custom documents in the bundled Review plugin, detaches navigation and returns the last visible scroll offset, if available. Check Version before reuse. |
+| `.EvictedReview` | `() => { file?: number, offset?: number, viewed: number[] } \| null` | For the bundled Review plugin, returns the evicted preview's scroll offset and zero-based active and Viewed indices in the original group, or null. |
+| `.RestoreViewed` | `(path: string) => void` | Restores a Viewed mark when the bundled Review plugin reopens a group of the same published comparison. |
+| `.AttachReviewText` | `(path: string, text: string) => boolean` | For custom documents in the bundled Review plugin, queues verified head text for context expansion within the document budget. |
 | `.CaptureSelection` | `(selection: any) => string` | Freeze a verified hunk or physical source range into bounded text with its comparison reference. Throws when stale or unavailable. |
 | `.RevealAsync` | `(target: any) => Promise<any>` | Reveal a verified local session file or side-aware range. Returns exact, stale or unavailable. Leaves the draft selection alone. Async (`Promise`). |
 | `.BranchBase` | `() => string \| null` | The fully qualified selected comparison branch, if any. |

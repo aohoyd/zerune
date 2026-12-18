@@ -20,6 +20,7 @@ mod focus;
 mod folders;
 pub mod mobile;
 mod reclaim;
+mod retention;
 mod session;
 
 use std::collections::{HashMap, HashSet};
@@ -271,12 +272,6 @@ pub(crate) const REVIEW_CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
 pub(crate) const VCS_CACHE_CAP: usize = 64;
 /// Resident `SessionReview` entries kept hot; older inactive sessions drop off the UI thread.
 pub(crate) const REVIEW_SESSIONS_CAP: usize = 4;
-/// Total retained bytes allowed across inactive background `SessionReview` entries (`16 MiB` native / `2 MiB` wasm32).
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) const REVIEW_SESSIONS_MAX_INACTIVE_BYTES: usize = 16 * 1024 * 1024;
-#[cfg(target_arch = "wasm32")]
-pub(crate) const REVIEW_SESSIONS_MAX_INACTIVE_BYTES: usize = 2 * 1024 * 1024;
-
 pub(crate) fn meta_lines(meta: &[Arc<ReviewFileMeta>]) -> usize {
     meta.iter().fold(0usize, |acc, m| acc.saturating_add(m.additions as usize).saturating_add(m.deletions as usize))
 }
@@ -298,11 +293,11 @@ pub struct ReviewPane {
     pub expand_mode: ExpandMode,
     pub refresh: Refresh,
     pub revision: u64,
-    pub(crate) diff_fetch: Latest<branch::Reply>,
+    pub(crate) diff_fetch: AsyncLatest<branch::Reply>,
     pub(crate) contexts: context::Reader,
     pub(crate) gesture: reading::gesture::State,
-    pub(crate) vcs_fetch: Latest<(String, String, Option<FetchedVcs>)>,
-    pub(crate) file_fetch: Latest<file_text::Reply>,
+    pub(crate) vcs_fetch: AsyncLatest<(String, String, Option<FetchedVcs>)>,
+    pub(crate) file_fetch: AsyncLatest<FetchedFileText>,
     pub(crate) file_fetch_session: Option<String>,
     pub(crate) asked: Option<(String, ChangeMode, u64, ReviewFetchScope)>,
     /// Desktop's `waiting` (`packages/gui-plugins/src/review/machine.ts:22-28, 50, 92`): sessions
@@ -315,6 +310,7 @@ pub struct ReviewPane {
     pub(crate) cache: HashMap<ReviewCacheKey, CachedReview>,
     pub(crate) cache_seq: u64,
     pub(crate) session_seq: u64,
+    pub pressure_releases: u64,
     /// Last armed debounce wake `(due_instant, due_clock)` so repeated polls do not re-push the
     /// same `tx.wake_after` deadline (kept in a `Cell` to avoid dirtying the `Slot`).
     pub(crate) wake_due: std::cell::Cell<Option<(Instant, f64)>>,
@@ -327,9 +323,9 @@ impl Default for ReviewPane {
             // Desktop's `review.diffStyle` starts split; `FILESYSTEM_DEBOUNCE` runs in `Refresh`.
             diff_mode: DiffMode::Split, expand_mode: ExpandMode::Collapse, refresh: Refresh::Idle, revision: 1,
             gesture: Default::default(),
-            contexts: Default::default(), diff_fetch: Latest::default(), vcs_fetch: Latest::default(), file_fetch: Latest::default(),
+            contexts: Default::default(), diff_fetch: AsyncLatest::default(), vcs_fetch: AsyncLatest::default(), file_fetch: AsyncLatest::default(),
             file_fetch_session: None, asked: None, waiting: HashSet::new(), vcs_asked: None,
-            vcs_cache: HashMap::new(), cache: HashMap::new(), cache_seq: 0, session_seq: 0,
+            vcs_cache: HashMap::new(), cache: HashMap::new(), cache_seq: 0, session_seq: 0, pressure_releases: 0,
             wake_due: std::cell::Cell::new(None),
         }
     }
@@ -353,7 +349,7 @@ impl ReviewPane {
     pub fn diffs_for_mut(&mut self, sid: &str, live_base: Option<&str>) -> &mut DiffDocState {
         let base = live_base.unwrap_or("");
         match self.sessions.get_mut(sid).filter(|sr| sr.server_base == base) {
-            Some(sr) => &mut sr.diffs,
+            Some(sr) => sr.display_mut(),
             None => &mut self.empty_diffs,
         }
     }
@@ -515,6 +511,7 @@ pub trait ReviewHost: opencode_kernel::AppEnv {
     fn review_mut(&mut self) -> &mut ReviewPane;
     /// Whether the currently routed session targets the currently checked-out server.
     fn route_matches_server(&self) -> bool { true }
+    fn visible_diff_sessions(&self) -> Vec<String> { Vec::new() }
 
     fn reveal_local_review(&mut self, _sid: &str, _path: &str, _clear: bool) -> bool { false }
     fn local_branch_review(&self, _sid: &str) -> bool { false }

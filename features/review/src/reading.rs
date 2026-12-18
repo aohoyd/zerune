@@ -1,5 +1,6 @@
 //! Fork session workflow. Keep the provider's canonical diff, totals and tree independent
 //! of the rows mounted by Rune Kit (packages/desktop/features/review/src/session/mod.rs).
+mod position;
 mod projection;
 mod folds;
 pub(crate) mod gesture;
@@ -18,7 +19,10 @@ pub struct Workflow {
     pub comparison_revision: Option<String>,
     pub branch_refs_revision: u64,
     pub(crate) viewed: Viewed,
+    pub(crate) anchors: Option<Box<crate::context::Anchors>>,
+    marker: std::cell::OnceCell<std::rc::Rc<position::Marker>>,
     pub(crate) reading: State,
+    pub(crate) context_scan: std::cell::Cell<crate::file_text::ContextScan>,
 }
 
 #[derive(Default)]
@@ -27,6 +31,7 @@ pub(crate) enum State {
     Single,
     Continuous {
         key: u64,
+        annotations: Option<u64>,
         filter: Filter,
         doc: Box<DiffDocState>,
         work: TextWork,
@@ -54,12 +59,18 @@ pub struct Excerpt {
 /// A plugin render supplies a complete desired document, scoped to a session generation.
 pub enum Reading {
     Single,
-    Continuous { key: u64, filtered: bool, expanded: bool, order: Vec<String>, ranges: Vec<Excerpt>, only: Option<String> },
+    Annotations { key: u64, stamp: u64, anchor: Option<Box<position::Position>> },
+    Continuous { key: u64, stamp: u64, filtered: bool, expanded: bool, order: Vec<String>, ranges: Vec<Excerpt>, only: Option<String>, anchor: Option<Box<position::Position>> },
 }
 
 struct Effects {
     retired: State,
-    scroll: Option<(usize, Option<LineRef>)>,
+    scroll: Option<Scroll>,
+}
+
+enum Scroll {
+    Reveal(usize, Option<LineRef>),
+    Restore(String, f32),
 }
 
 impl State {
@@ -87,6 +98,12 @@ impl Workflow {
     pub fn matches(&self, stamp: u64) -> bool {
         matches!(&self.reading, State::Continuous { key, .. } if *key == stamp)
     }
+    pub fn annotation_stamp(&self) -> Option<u64> {
+        match self.reading {
+            State::Continuous { annotations, .. } => annotations,
+            State::Single => None,
+        }
+    }
     pub(crate) fn next_text(&self) -> Option<usize> {
         let State::Continuous { work: TextWork::ExpandFrom(start), doc, .. } = &self.reading else { return None };
         (*start..doc.files().len()).find(|&i| {
@@ -102,6 +119,7 @@ impl Workflow {
     }
 
     pub fn release(&mut self) {
+        self.anchors = None;
         std::mem::take(&mut self.reading).dispose();
     }
     pub(crate) fn reset_comparison(&mut self) {
@@ -109,11 +127,10 @@ impl Workflow {
         self.viewed = Viewed::default();
         self.comparison_revision = None;
     }
-    pub(crate) fn bytes(&self) -> usize {
-        self.estimated_bytes(&mut HashSet::new())
-    }
-    pub(crate) fn estimated_bytes(&self, seen: &mut HashSet<usize>) -> usize {
+    pub fn estimated_bytes(&self, seen: &mut HashSet<usize>) -> usize {
         self.viewed.bytes()
+            + self.anchors.as_deref().map_or(0, crate::context::Anchors::retained_bytes)
+            + self.marker.get().map_or(0, |_| std::mem::size_of::<position::Marker>())
             + self.branch_base.as_ref().map_or(0, String::capacity)
             + self.comparison_revision.as_ref().map_or(0, String::capacity)
             + match &self.reading {
@@ -163,17 +180,19 @@ impl SessionReview {
         self.stamp = self.stamp.wrapping_add(1);
     }
 
+    pub fn reading_position(&self, scope: String) -> Option<Box<position::Position>> {
+        position::Position::capture(self, scope)
+    }
+
     pub fn set_reading(&mut self, event: Reading, tx: &mut Tx) {
         let Some(effects) = self.step(event) else { return };
         effects.retired.dispose();
         tx.instant();
-        if let Some((file, at)) = effects.scroll {
-            let doc = self.display_mut();
-            if let Some(line) = at {
-                doc.state.scroll_to_line(file, line, tx);
-            } else {
-                doc.state.scroll_to_file(file, tx);
-            }
+        match effects.scroll {
+            Some(Scroll::Restore(key, y)) => tx.scroll_key_to(key, y),
+            Some(Scroll::Reveal(file, Some(line))) => self.display_mut().state.scroll_to_line(file, line, tx),
+            Some(Scroll::Reveal(file, None)) => self.display_mut().state.scroll_to_file(file, tx),
+            None => (),
         }
     }
 
@@ -187,17 +206,30 @@ impl SessionReview {
                 self.diffs.show_only(file.or_else(|| (!self.diffs.files().is_empty()).then_some(0)));
                 State::Single
             }
-            Reading::Continuous { key, filtered, expanded, order, ranges, only } => {
+            Reading::Annotations { key, stamp, anchor } => {
+                let State::Continuous { key: current, annotations, doc, .. } = &mut self.git.reading else { return None };
+                if key != *current || annotations.replace(stamp).is_none_or(|old| old == stamp) {
+                    return None;
+                }
+                let anchor = anchor?;
+                let file = doc.file_index(anchor.path())?;
+                let (key, y) = anchor.resolve(doc, file)?;
+                return Some(Effects { retired: State::Single, scroll: Some(Scroll::Restore(key, y)) });
+            }
+            Reading::Continuous { key, stamp, filtered, expanded, order, ranges, only, anchor } => {
                 // A width change only reflows the current document. Rebuilding the projection
                 // would throw away expanded gaps and any text still loading for them.
                 if self.git.matches(key) {
+                    if let State::Continuous { annotations, .. } = &mut self.git.reading {
+                        *annotations = Some(stamp);
+                    }
                     let mode = self.diffs.mode();
                     let wrap = self.diffs.wrap();
                     let doc = self.display_mut();
                     let file = only.as_deref().and_then(|path| doc.file_index(path));
                     if doc.only() != file {
                         doc.show_only(file);
-                        scroll = file.map(|i| (i, None));
+                        scroll = file.map(|i| Scroll::Reveal(i, None));
                         if let Some(path) = only {
                             self.active_path = Some(path);
                         }
@@ -205,6 +237,12 @@ impl SessionReview {
                     let doc = self.display_mut();
                     doc.set_mode(mode);
                     doc.set_wrap(wrap);
+                    if scroll.is_none() && let Some(anchor) = anchor
+                        && let Some(file) = doc.file_index(anchor.path())
+                        && let Some((key, y)) = anchor.resolve(doc, file)
+                    {
+                        scroll = Some(Scroll::Restore(key, y));
+                    }
                     self.stamp = self.stamp.wrapping_add(1);
                     return Some(Effects { retired: State::Single, scroll });
                 }
@@ -226,14 +264,6 @@ impl SessionReview {
                     selection.file = index;
                     doc.state.set_selection(Some(selection));
                 }
-                let anchor = previous.visible_rows().find_map(|i| {
-                    let row = previous.row_meta(i)?;
-                    let line = row
-                        .new_line
-                        .map(|n| LineRef::new(Side::New, n))
-                        .or_else(|| row.old_line.map(|n| LineRef::new(Side::Old, n)))?;
-                    Some((previous.files().get(row.file)?.path().to_owned(), line))
-                });
                 if self.git.continuous() {
                     let folded: HashSet<_> = previous
                         .files()
@@ -250,22 +280,19 @@ impl SessionReview {
                 }
                 let selected = doc.selection().filter(|_| !self.git.continuous());
                 let target = only.or_else(|| selected.map(|s| s.file))
-                    .or_else(|| anchor.as_ref().and_then(|(p, _)| doc.file_index(p)))
+                    .or_else(|| anchor.as_ref()?.file(previous, &doc))
                     .or_else(|| self.active_path.as_deref().and_then(|path| doc.file_index(path)))
                     .unwrap_or(0);
                 if let Some(file) = doc.files().get(target) {
                     self.active_path = Some(file.path().to_owned());
-                    let at = selected.filter(|s| s.file == target).map(|s| s.start).or_else(|| {
-                        let (path, line) = anchor?;
-                        (path == file.path()
-                            && !doc.collapsed(target)
-                            && doc.row_of_line(target, line.side, line.line).is_some())
-                        .then_some(line)
+                    let at = selected.filter(|s| s.file == target).map(|s| s.start);
+                    scroll = Some(match anchor.filter(|_| at.is_none()).and_then(|a| a.resolve(&doc, target)) {
+                        Some((key, y)) => Scroll::Restore(key, y),
+                        None => Scroll::Reveal(target, at),
                     });
-                    scroll = Some((target, at));
                 }
                 let work = if expanded { TextWork::ExpandFrom(0) } else { TextWork::Idle };
-                State::Continuous { key, filter, doc: Box::new(doc), work }
+                State::Continuous { key, annotations: Some(stamp), filter, doc: Box::new(doc), work }
             }
         };
         let retired = std::mem::replace(&mut self.git.reading, next);
@@ -289,7 +316,9 @@ impl SessionReview {
 
     pub fn navigate(&mut self, path: &str, at: Option<LineRef>, tx: &mut Tx) -> bool {
         let Some(file) = self.display().file_index(path) else { return false };
-        if self.git.continuous() {
+        if let State::Continuous { annotations, .. } = &mut self.git.reading {
+            // The next render belongs to this explicit reveal, not the old card.
+            *annotations = None;
             self.active_path = Some(path.to_owned());
             self.tree.select(path);
             self.stamp += 1;

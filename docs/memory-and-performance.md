@@ -75,6 +75,30 @@ Packing, sharing & collection rules:
   - Route hover prefetches through `HoverPrefetch` (`120 ms` untracked debounce) + `tx.live_only()` scroll-hover suppression.
   - Reconnect the active tab first and stagger background tabs via `BgPacer`.
 
+## Review retention
+
+Hiding Review suspends the document and cancels local full-diff and file-text reads. Hosted session reads can continue until the entry is discarded. A matching view can resume before refresh. Explicit close releases local diff buffers for live sessions unless another visible view still uses them. Offline sessions skip that release. Evicting a diff leaves the sidebar tab open.
+
+Local documents belong to a server, session, checkout directory, change source and comparison base. Hosted reviews match the server, session or PR page, directory, request URL and exact base and head revisions. The shared `board` key identifies the page only. A list row without revisions can reuse a saved comparison only while the same row object survives.
+
+Each local document keeps up to 256 comment excerpts with a 4 MiB payload limit. These count toward the local document budget. A Git refresh rechecks the excerpts in the background. Review can display a previous result for the same interval on an unchanged patch. Actions that need source evidence use the current revision. Continuous mode shares the original files when the order matches and the comments fit inside existing hunks.
+
+The retention budget is 16 MiB per window on native and 2 MiB on web. Each store enforces its own share using estimated bytes. Visible native documents stay pinned outside the inactive budget. Saved copies of forge discussions count toward the plugin limit even for the active session.
+
+| Store | Native | Web | Eviction order and limits |
+| --- | ---: | ---: | --- |
+| Local documents and snapshots | 8 MiB | 1 MiB | Oldest snapshots first, then least recently used unpinned sessions. Keep up to four resident sessions. |
+| Suspended native PR previews | 4 MiB | 512 KiB | Oldest suspension first. The per-plugin limit of 64 custom documents and 16 MiB still applies. |
+| Immutable provider snapshots of hosted requests and discussions | 2,816 KiB | 352 KiB | Oldest saved first, up to eight comparisons. |
+| Hosted bookmarks | 256 KiB | 32 KiB | Oldest saved first, up to 32. Drop Viewed marks if a bookmark is too large. |
+| Local forge discussions and bookmarks | 1 MiB | 128 KiB | Oldest saved first. Keep discussions for up to eight sessions and reserve 32 KiB for eight filter and selection bookmarks. |
+
+Active and idle sweeps use the same local budget. Maintenance keeps at most one snapshot, limited to 512 KiB in `ClosedRelease`. Under pressure, release hunks and attached text off the UI thread. If the tree still exceeds the budget, keep the active path and saved scroll offset. Removing the entire session also drops its in-memory offset.
+
+On return, reload missing local hunks and restore the saved offset once the full document is ready. Rebuild an evicted hosted preview from the matching prepared provider snapshot or fetch the comparison again. Restore the path, thread, filter and offset when the bookmark survives. Only session bookmarks can reuse a live native preview. Check its `Version()` first.
+
+The performance export reports native suspended bytes and eviction counts under `diagnostics.reviewRetention`. The bytes already appear in `app.review` and `app.plugins.custom_diffs`. Count shared buffers once.
+
 ## `MediaStore`, `MdStore` & animated media
 
 - **Maintenance vs active/rest budgets:**
@@ -109,8 +133,6 @@ Packing, sharing & collection rules:
   - Pair every `net_trust::agent_config*()` with `net_trust::build_agent()` / `connector_for()` so default native TLS clients share one `Arc<rustls::ClientConfig>` (enforced by `scripts/guardrails/net-trust.mjs`; explicit exceptions are browser requests using browser trust and the updater's compiled-in roots retry fallback in `features/updater/src/engine.rs`).
 - **`terminal-surface` (`features/terminal-surface`):**
   - Keep the active workspace plus 4 MRU background workspaces (`MAX_MOUNTED_BG_WORKSPACES`) mounted, idle-detach older hidden server-backed PTYs after `90 s` (`IDLE_DETACH_SECS`), and keep `persist::CACHE` hash-only (`BatchRow::Keep`).
-- **`ReviewPane` (`features/review`):**
-  - On maintenance/rest (and closed-panel `!review_visible` 30 s active sweeps with `MAINTENANCE_SESSIONS_CLOSED_CAP = 0`), drop inactive heavy diffs off the UI thread (`bg-drop`) while pinning active `full_texts`, 1 `CachedReview` snapshot, and pending fetches, sharing `Arc<[ReviewFileMeta]>` / `Arc<[String]>` (`SharedSlice`), and preserving open-tab navigation state (`active_path`, tree expansion, narrow open files).
 - **Office (`crates/office-preview` / `features/office`):**
   - `crates/office-preview`: lazy `16 MiB` decoded-RGBA media LRU (`DECODED_IMAGE_CACHE_BYTES`) and process-wide `WeakBlob` shared fonts.
   - `features/office`: `32 MiB` global host bitmap cap (`MAX_TOTAL_BITMAP_BYTES`) and `Doc::bytes` retained for sidecar crash recovery.

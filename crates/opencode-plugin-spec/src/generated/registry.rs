@@ -304,7 +304,7 @@ impl ServiceName {
             Self::System => &["CopyText", "ClipboardImageAsync", "ClipboardTextAsync", "OpenExternal", "Reveal", "Now", "UtcOffset", "FreePort", "RandomId", "OpenPath"],
             Self::Notifications => &["Notify"],
             Self::Workspace => &["ReadFileAsync", "SaveDownloadAsync", "OpenDocument", "OpenTree", "OpenInApps", "OpenIn", "Relative", "OpenFile", "WriteFileAsync", "ListDirAsync", "StatAsync", "SearchFilesAsync", "PickFileAsync", "PickDirectoryAsync", "WatchPath", "CreateDirAsync", "DeleteFileAsync", "RenameFileAsync", "ReadBytesAsync", "SaveFileAsAsync", "FileChanged", "Removed"],
-            Self::Diff => &["Open", "Mode", "SetMode", "Summary", "Files", "FromFiles", "FromPatch", "Changed"],
+            Self::Diff => &["RevealLocal", "SelectionChanged", "Open", "Mode", "SetMode", "Summary", "Files", "FromFiles", "FromPatch", "Changed"],
             Self::Terminal => &["Create", "Attach", "List", "Available", "New", "Toggle", "Select", "OpenAsync"],
             Self::Browser => &["OpenAsync", "Tabs", "Get", "List", "Active", "Selected", "Focused", "Available", "Engine", "NormalizeUrl", "Prepare", "Changed", "Picked"],
             Self::Composer => &["InsertPill", "Active", "Directory", "Model", "Picker", "PickerChanged", "Text", "SetText", "InsertText", "Focus", "SetModel", "Quotable", "AttachQuote", "TextChanged", "SetGhostText", "ClearGhostText", "Focused", "Composing", "FocusChanged", "SetVariant", "Delivery", "AttachFile", "AttachNote", "UpdateAttachment", "DetachAttachment", "SendAttachment", "IsEmpty", "Agent", "SetAgent", "Selection", "SetSelection", "RevealCaret", "Submitted"],
@@ -323,7 +323,7 @@ impl ServiceName {
             Self::Embeds => &["Available", "CreateAsync", "Navigate", "Reload", "Back", "Forward", "Close", "State", "EvalAsync", "InsertCss", "RemoveCss", "PostMessage", "CaptureAsync", "Changed", "Message"],
             Self::Windows => &["Open", "Close", "IsOpen", "SetTitle", "SetAlwaysOnTop", "Focus", "List", "Displays", "ParentBounds", "Changed"],
             Self::Timeline => &["Turns", "ActiveMessage", "ScrollToMessage", "Changed", "ActiveMessageChanged"],
-            Self::Comments => &["List", "Add", "Update", "Remove", "Focused", "SetFocused", "Changed"],
+            Self::Comments => &["ReviewBookmark", "ReviewPathHash", "ReviewDraftsAsync", "ReviewLocalContext", "ReviewLocalSelection", "ReviewLocalVersion", "ReviewLocalDrafts", "ReviewPromotions", "ReviewPromoteAsync", "ReviewLocalList", "ReviewForgePrepareAsync", "ReviewForgeProject", "ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewAction", "List", "Add", "Update", "Remove", "Focused", "SetFocused", "Changed"],
             Self::Shaders => &["Create", "Load", "Release", "Status", "Uniforms", "SetUniforms", "ReleaseUniforms", "SetWindowShader", "SetWindowFilter"],
             Self::Secrets => &["Available", "GetAsync", "SetAsync", "DeleteAsync"],
         }

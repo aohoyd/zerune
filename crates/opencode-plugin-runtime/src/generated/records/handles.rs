@@ -109,6 +109,11 @@ pub mod diff_document {
     pub const KEY_BRANCH_REFS_REVISION: Key = Key::new("BranchRefsRevision");
     pub const KEY_HAS_BRANCH_BASES: Key = Key::new("HasBranchBases");
     pub const KEY_SELECTION: Key = Key::new("Selection");
+    pub const KEY_VIEWED: Key = Key::new("Viewed");
+    pub const KEY_SUSPEND_REVIEW: Key = Key::new("SuspendReview");
+    pub const KEY_EVICTED_REVIEW: Key = Key::new("EvictedReview");
+    pub const KEY_RESTORE_VIEWED: Key = Key::new("RestoreViewed");
+    pub const KEY_ATTACH_REVIEW_TEXT: Key = Key::new("AttachReviewText");
     pub const KEY_CAPTURE_SELECTION: Key = Key::new("CaptureSelection");
     pub const KEY_REVEAL_ASYNC: Key = Key::new("RevealAsync");
     pub const KEY_BRANCH_BASE: Key = Key::new("BranchBase");

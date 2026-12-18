@@ -1,51 +1,90 @@
-//! An expanded hunk uses the same checkout and comparison that requested its file text.
+//! Folded and expanded context use the checkout and comparison that requested the text.
 use crate::{ChangeMode, ReviewHost};
-use opencode_kit::client::Server;
+use opencode_code_view::{DiffDocState, ExpandMode};
+use rune_kit::diff::FileStatus;
 
-pub(crate) struct Reply {
-    pub sid: String,
-    pub path: String,
-    server: String,
-    directory: String,
+// A patch gives the first gap's length, but only whole-file context tells Rune
+// where the last gap ends (packages/desktop/crates/opencode-code-view/src/data/review.rs).
+// Visit each visible file once, including failed reads and files evicted by the
+// text budget. Never cycle through evictions while the viewport is stationary.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Viewport {
     generation: u64,
     projection: usize,
-    pub content: Option<String>,
+    first: usize,
+    last: usize,
 }
 
-impl Reply {
-    pub fn applies(&self, host: &dyn ReviewHost) -> bool {
-        host.live_server().is_some_and(|s| s.base == self.server)
-            && host.session_directory(&self.sid) == Some(self.directory.as_str())
-            && host
-                .review()
-                .sessions
-                .get(&self.sid)
-                .is_some_and(|sr| sr.generation == self.generation && sr.display().files_ptr() == self.projection)
+#[derive(Clone, Copy, Default)]
+pub(crate) enum ContextScan {
+    #[default]
+    Idle,
+    Scanning { view: Viewport, next: usize },
+    Done { view: Viewport, rows: u64 },
+}
+
+impl ContextScan {
+    fn step(&mut self, view: Viewport, doc: &DiffDocState) -> Option<usize> {
+        let start = match *self {
+            Self::Scanning { view: prev, next } if prev == view => next,
+            _ => view.first,
+        };
+        let file = (start..=view.last).find(|&i| {
+            let f = &doc.files()[i];
+            !doc.collapsed(i)
+                && !f.binary
+                && !f.hunks.is_empty()
+                && !matches!(f.status, FileStatus::Added | FileStatus::Deleted)
+                && !doc.can_expand(i)
+                && doc.hidden(i, f.hunks.len()).is_none()
+        });
+        // Record the row revision only after the last reply has rebuilt the gaps.
+        // Reopening a folded file or reclaiming its text can then restart the scan.
+        *self = match file {
+            Some(i) => Self::Scanning { view, next: i + 1 },
+            None => Self::Done { view, rows: doc.keys_rev() },
+        };
+        file
     }
 }
 
-pub(crate) fn request(host: &mut dyn ReviewHost, server: Server, sid: &str, path: String) {
-    let Some(sr) = host.review().sessions.get(sid) else {
+pub(crate) fn load_visible_context(host: &mut dyn ReviewHost) {
+    let Some(sid) = host.active_session_id() else { return };
+    let review = host.review();
+    let Some(sr) = review.sessions.get(sid) else { return };
+    let doc = sr.display();
+    if doc.expand_mode() != ExpandMode::Collapse || !sr.load.ready() || doc.files().is_empty() {
         return;
+    }
+    let (first, last) = if let Some(i) = doc.only() {
+        (i, i)
+    } else {
+        let mut rows = doc.visible_rows();
+        let Some(first) = rows.next().and_then(|i| doc.row_meta(i)) else { return };
+        let last = rows.next_back().and_then(|i| doc.row_meta(i)).unwrap_or(first);
+        (first.file, last.file)
     };
-    let generation = sr.generation;
-    let projection = sr.display().files_ptr();
-    let historical = sr.mode == ChangeMode::Turn;
-    let local = sr.mode == ChangeMode::Branch && host.local_branch_review(sid);
-    let Some(directory) = host.session_directory(sid).map(str::to_owned) else {
+    let view = Viewport { generation: sr.generation, projection: doc.files_ptr(), first, last };
+    let mut scan = sr.git.context_scan.get();
+    if matches!(scan, ContextScan::Done { view: prev, rows } if prev == view && rows == doc.keys_rev()) {
         return;
-    };
-    let sid = sid.to_owned();
-    host.review_mut().file_fetch.request(path, move |path| {
-        let content = if historical {
-            None
-        } else if local {
-            local_text(&directory, &path)
-        } else {
-            crate::data::fetch_live_file_text(&server, &directory, &path)
-        };
-        Reply { sid, path, server: server.base, directory, generation, projection, content }
-    });
+    }
+    // Keep historical snapshots independent of the current working tree. Explicit
+    // reveals and Show all have priority on the shared file reader.
+    if sr.mode == ChangeMode::Turn
+        || (sr.mode == ChangeMode::Branch && !host.local_branch_review(sid))
+        || review.file_fetch.is_busy()
+        || host.live_server().is_none()
+        || host.session_directory(sid).is_none_or(str::is_empty)
+        || !host.review_surface_visible()
+    {
+        return;
+    }
+    let file = scan.step(view, doc);
+    sr.git.context_scan.set(scan);
+    if let Some(file) = file {
+        crate::request_file_text(host, file);
+    }
 }
 
 pub(crate) fn local_text(directory: &str, path: &str) -> Option<String> {
@@ -91,41 +130,5 @@ pub fn advance(host: &mut dyn ReviewHost) {
     if host.live_server().is_none() || !host.review_surface_visible() {
         return;
     }
-    let sid = sid.to_owned();
-    if let Some(sr) = host.review_mut().sessions.get_mut(&sid) {
-        sr.git.advance(file);
-    }
     crate::request_file_text(host, file);
-}
-
-pub(crate) fn poll(host: &mut dyn ReviewHost, tx: &mut rune::Tx) -> bool {
-    let mut changed = false;
-    if let Some(reply) = host.review().file_fetch.take() {
-        if host.review().file_fetch_session.as_deref() == Some(&reply.sid) {
-            host.review_mut().file_fetch_session = None;
-        }
-        if reply.applies(host) {
-            let Reply { sid: session_id, path, content, .. } = reply;
-            let review = host.review_mut();
-            let updated = review.sessions.get_mut(&session_id).is_some_and(|sr| {
-                tx.instant();
-                // The ranges waiting on this file's text open as asked, or fold again without it.
-                match content {
-                    Some(text) => {
-                        sr.display_mut().attach_file_text(&path, &text);
-                    }
-                    None => sr.display_mut().text_failed(&path),
-                }
-                sr.finish_reveal(&path);
-                sr.stamp += 1;
-                true
-            });
-            if updated {
-                host.on_review_changed(&session_id);
-                changed = true;
-            }
-        }
-        advance(host);
-    }
-    changed
 }

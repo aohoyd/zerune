@@ -20,7 +20,8 @@ function step(state, event) {
                 info: event.info, base: event.base, missing: event.missing }, "apply"];
         }
         case "failed":
-            return state === event.pending ? [{ kind: "failed", key: state.key, message: event.message }, "clear"] : [state];
+            return state === event.pending ? [{ kind: "failed", key: state.key, message: event.message,
+                previous: state.previous }] : [state];
         case "opening":
             return [{ ...state, owner: {} }];
         case "choose": {
@@ -82,7 +83,7 @@ function attach(ctx, refresh, onRequest, onClose) {
             const base = (missing ? null : prior) || active || info.defaultRef || info.branch || null;
             if (dispatch({ kind: "ready", pending, info, base, missing }) && doc.BranchBase() !== base) doc.SetBranchBase(base);
         } catch (e) {
-            if (current(sid, doc, pending) && dispatch({ kind: "failed", pending, message: String(e.message || e) })) doc.SetBranchBase(null);
+            if (current(sid, doc, pending)) dispatch({ kind: "failed", pending, message: String(e.message || e) });
         }
         refresh();
     }
@@ -165,7 +166,8 @@ function attach(ctx, refresh, onRequest, onClose) {
                 if (current(sid, doc, ready) && doc.BranchBase() === ready.base) onRequest?.(sid, doc, ready.info);
             });
         }
-        const shown = state.kind === "loading" && state.previous ? state.previous : state;
+        // The native document still owns the last confirmed base during discovery and retry.
+        const shown = state.info ? state : { ...state, base: doc.BranchBase() };
         const label = shown.base ? tr("selected", { ref: short(shown.base) }) :
             shown.kind === "loading" ? tr("loading") : shown.kind === "failed" ? tr("retry") :
             shown.missing ? tr("missing", { ref: short(shown.missing) }) : tr("choose");
@@ -174,12 +176,13 @@ function attach(ctx, refresh, onRequest, onClose) {
         const compact = bar.opened && bar.width < 300;
         const caption = compact && shown.base ? short(shown.base) : label;
         const spacing = compact ? { end: 8, gap: 4 } : null;
-        return { version: `${version}:${compact}`, info: state.info, selectedRef: state.base, spacing, button: () => ui.row({
-            key: "review-base", role: "button", focusable: true, label, help: state.message || (state.missing ? tr("missing", { ref: short(state.missing) }) : label),
+        return { version: `${version}:${compact}`, info: state.info, selectedRef: shown.base, spacing,
+            discovery: state.kind, button: () => ui.row({
+            key: "review-base", role: "button", focusable: true, label, help: state.message ? tr("retry") + "\n" + state.message : (state.missing ? tr("missing", { ref: short(state.missing) }) : label),
             h: 24, px: 4, align: "center", radius: 4, minW: 0, shrink: true,
             hover: "surface-hover", press: "surface-press", onPress: () => choose(sid, doc),
         }, [ui.text(caption, { size: 12, color: "text-base", fadeOut: true, minW: 0, shrink: true }),
-            ui.icon("select-chevron", { size: 14, color: "icon-weak" })]) };
+            ui.icon(state.kind === "failed" ? "refresh" : "select-chevron", { size: 14, color: "icon-weak" })]) };
     }
     return { control, reset() { dispatch({ kind: "reset" }); onClose?.(); } };
 }

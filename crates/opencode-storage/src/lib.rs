@@ -264,6 +264,13 @@ pub(crate) enum Cmd {
     #[cfg(not(target_arch = "wasm32"))]
     GetState { name: String, key: String, done: Box<dyn FnOnce(ColdRead) + Send> },
     #[cfg(not(target_arch = "wasm32"))]
+    PrivatePluginValue {
+        name: String,
+        key: String,
+        replacement: Option<(String, String)>,
+        done: Box<dyn FnOnce(StateClaim) + Send>,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
     ClaimState {
         name: String,
         key: String,

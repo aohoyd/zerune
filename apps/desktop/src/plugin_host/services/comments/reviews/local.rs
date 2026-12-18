@@ -223,7 +223,10 @@ pub(super) fn project(app: &App, sid: &str, placement: &review::Placement, value
     let status = if excerpt.is_empty() && source_version.is_none() {
         Status::Unavailable("No saved excerpt to verify this location")
     } else {
-        read_anchor(app, sid, source, side, *start_line, *end_line, Some(excerpt), 3, source_version.as_deref())
+        let read = if context && cx::rendering().as_deref() == Some("review") {
+            crate::review::context::display_anchor
+        } else { read_anchor };
+        read(app, sid, source, side, *start_line, *end_line, Some(excerpt), 3, source_version.as_deref())
     };
     let range = |start: u32, end: u32| {
         json!({"path":display, "side":original, "startLine":start, "endLine":end})
@@ -356,13 +359,13 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
                 return Ok(json_to_val(ctx, &json!([])));
             }
             cx::read(Dep::Comments(sid.clone()));
-            let Some(session) = app.kernel.slots.get(&LINE_COMMENTS).session(&sid) else {
+            let Some(session) = app.kernel.slots.get(&LINE_COMMENTS).session(&app.comment_server_for_session(&sid), &sid) else {
                 return Ok(json_to_val(ctx, &json!([])));
             };
             cx::read(Dep::Diff(sid.clone()));
             let review = app.kernel.slots.get(&crate::review::REVIEW).sessions.get(&sid);
             let doc = review.map(|sr| sr.display());
-            let mut rows = session.list.iter()
+            let mut rows = session.list().iter()
                 .filter(|c| id.as_ref().is_none_or(|id| id == &c.id))
                 .map(|c| {
                     let side = c.selection.anchor_side();

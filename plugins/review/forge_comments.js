@@ -3,26 +3,56 @@ const discussion = require("./ext_comments");
 const cards = require("./discussion_cards");
 const unavailable = { kind: "unavailable" };
 
+function start(owner, ticket, data) {
+    if (owner.requestPending) return [{ kind: "checking", attempt: 0, owner, ticket, data }, "read"];
+    return [{ kind: "loading", owner, ticket, data }, "read"];
+}
+
+function reading(state) {
+    return state.kind === "loading" || state.kind === "checking" || state.kind === "waiting";
+}
+
 function step(state, event) {
     switch (event.kind) {
+        case "preview":
+            if (state.kind === "preview" && state.owner.key === event.owner.key && state.owner.doc === event.owner.doc) return [state];
+            return [{ kind: "preview", owner: event.owner, data: event.data }];
+        case "discovering":
+            if (state.kind === "discovering" && state.sid === event.sid && state.label === event.label) return [state];
+            return [{ kind: "discovering", sid: event.sid, label: event.label }];
         case "owner":
             if (!event.owner) return [unavailable];
-            if (state.owner?.key === event.owner.key && state.owner.doc === event.owner.doc) return [state];
-            if (event.restore) return [{ kind: "loading", owner: event.owner, ticket: event.ticket }, "read"];
+            if (state.kind !== "preview" && state.owner?.key === event.owner.key && state.owner.doc === event.owner.doc) {
+                if (state.kind === "hidden" && state.owner.requestPending && !event.owner.requestPending)
+                    return [{ kind: "hidden", owner: event.owner }];
+                return [state];
+            }
+            if (event.restore) return start(event.owner, event.ticket, event.owner.key === state.owner?.key ? state.data : undefined);
             return [{ kind: "hidden", owner: event.owner }];
         case "toggle":
             if (state.owner && state.kind !== "hidden") return [{ kind: "hidden", owner: state.owner }];
             break;
         case "select":
         case "refresh":
-            if (state.kind === "loading") return [state];
+            if (reading(state)) return [state];
             break;
+        case "pending":
+            if (state.kind !== "checking" || event.ticket !== state.ticket) return [state];
+            if (state.attempt === 7) return [state, "changed"];
+            return [{ ...state, kind: "waiting", attempt: state.attempt + 1 }, "wait"];
+        case "timeout":
+            if (state.kind !== "waiting" || event.ticket !== state.ticket) return [state];
+            return [{ ...state, kind: "checking" }, "retry"];
+        case "checked":
+            if (state.kind !== "checking" || event.ticket !== state.ticket) return [state];
+            if (event.owner?.key !== state.owner.key) return [state, "changed"];
+            return [{ kind: "loading", owner: event.owner, ticket: state.ticket, data: state.data }, "read"];
         case "result":
-            if (state.kind !== "loading" || event.ticket !== state.ticket) return [state];
-            return [{ ...event.result, owner: state.owner, ticket: state.ticket }];
+            if ((state.kind !== "loading" && state.kind !== "checking") || event.ticket !== state.ticket) return [state];
+            return [{ data: state.data, ...event.result, owner: state.owner, ticket: state.ticket }];
         default: return [state];
     }
-    return state.owner ? [{ kind: "loading", owner: state.owner, ticket: event.ticket }, "read"] : [state];
+    return state.owner ? start(state.owner, event.ticket, state.data) : [state];
 }
 
 function attach(ctx, env, redraw) {
@@ -30,9 +60,40 @@ function attach(ctx, env, redraw) {
     const system = ctx.GetService("System");
     const tr = (key, vars) => env.I18n.T("forge." + key, vars);
     let state = unavailable, version = 0;
-    // Keep only opt-ins across routing and checkout reloads. Discussion data stays with the routed document.
-    const enabled = new Map();
+    // Reserve 32 KiB of the local allowance for filter and selection bookmarks.
+    const budget = (ctx.GetService("App").Platform === "web" ? 128 : 1024) * 1024 - 32768;
+    const cache = new Map();
     const scope = session => JSON.stringify([session.serverId, session.id]);
+    function remember(o, data, kind = "selected") {
+        const { sessionKey, sid, base, target, revision, request } = o;
+        cache.delete(sessionKey);
+        const bytes = 384 + 3 * (sessionKey.length + sid.length + base.length + target.length);
+        if (target.length > 16384 || bytes > budget) return;
+        const entry = { sid, base, target, revision, bytes, kind };
+        // Retain plain data only. Rebind the native document after routing.
+        // The badge survives even with comments off or too large to retain.
+        const { overlay, ...metadata } = request;
+        const info = JSON.stringify({ ...o.checkout, request: { ...metadata, refs: [base] }, requestPending: true });
+        if (bytes + 3 * info.length <= budget) {
+            entry.info = info;
+            entry.bytes += 3 * info.length;
+        }
+        if (data && entry.info) {
+            const text = JSON.stringify(data);
+            if (entry.bytes + 3 * text.length <= budget) {
+                entry.text = text;
+                entry.bytes += 3 * text.length;
+            }
+        }
+        let total = entry.bytes;
+        for (const saved of cache.values()) total += saved.bytes;
+        for (const [key, saved] of cache) {
+            if (cache.size < 8 && total <= budget) break;
+            total -= saved.bytes;
+            cache.delete(key);
+        }
+        cache.set(sessionKey, entry);
+    }
     function owner(sid, doc, info) {
         const session = env.Sessions.Routed(), request = info?.request;
         const base = doc.BranchBase();
@@ -45,7 +106,9 @@ function attach(ctx, env, redraw) {
         const key = revision + ":" + target;
         // A hot plugin may still be running against the pre-flag fixture host, where
         // the synthetic repository and checkout root are the same folder.
-        return { sid, doc, key, sessionKey, target, revision, request, base, fixture: !!info.fixture || info.repository === info.root,
+        const checkout = { root: info.root, repository: info.repository, branch: info.branch, refs: [base], fixture: info.fixture };
+        return { sid, doc, key, sessionKey, target, revision, request, base, checkout, requestPending: info.requestPending,
+            fixture: !!info.fixture || info.repository === info.root,
             serverId: session.serverId, directory: session.directory };
     }
     function current(sid, doc) {
@@ -57,24 +120,39 @@ function attach(ctx, env, redraw) {
     function dispatch(event) {
         const old = state;
         const [next, effect] = step(old, event);
+        if (effect === "changed") throw new Error(tr("changed"));
         if (old === next) return;
         state = next;
+        if (effect === "wait") {
+            task.delay(Math.min(0.1 * (1 << next.attempt), 1), () => {
+                if (state === next && current(next.owner.sid, next.owner.doc)) dispatch({ kind: "timeout", ticket: next.ticket });
+            });
+            return;
+        }
+        if (effect === "retry") return read(next);
         version++;
-        if (next.kind === "hidden") enabled.delete(next.owner.sessionKey);
-        if (effect === "read") {
-            const { sessionKey, base, target } = next.owner;
-            enabled.delete(sessionKey);
-            if (target.length <= 16384) {
-                if (enabled.size >= 8) enabled.delete(enabled.keys().next().value);
-                enabled.set(sessionKey, { target, base });
+        if (next.kind === "hidden") remember(next.owner, null, "hidden");
+        if (effect === "read" && !next.data) remember(next.owner);
+        if (event.kind === "result" && next.kind === "visible") {
+            if (old.data) {
+                const disclosures = new Map();
+                for (const r of old.data.records) if (r.disclosure) disclosures.set(r.threadId || r.id, r.disclosure);
+                for (const r of next.data.records) {
+                    const saved = disclosures.get(r.threadId || r.id);
+                    if (saved) r.disclosure = saved;
+                }
             }
+            remember(next.owner, next.data);
         }
         if ((old.kind === "loading" || old.kind === "visible") && event.kind !== "result" && !old.owner.fixture) {
             task.defer(() => live.Get()?.releaseOverlay?.(old.ticket));
         }
-        if (effect === "read") task.defer(() => read(next));
+        if (effect === "read") {
+            const retry = event.kind === "refresh" && old.kind === "failed";
+            task.defer(() => read(next, retry));
+        }
     }
-    function read(pending) {
+    async function read(pending, retry = false) {
         const { owner: o, ticket } = pending;
         if (state !== pending || !current(o.sid, o.doc)) return;
         let result;
@@ -83,9 +161,17 @@ function attach(ctx, env, redraw) {
             result = { kind: "visible", data: { ...data, fixture: true } };
         } else {
             try {
+                // An unchanged checkout recheck doesn't bump BranchRefsRevision.
+                if (pending.kind === "checking") {
+                    const info = await o.doc.CheckoutAsync(true, undefined, retry);
+                    if (state !== pending || !current(o.sid, o.doc)) return;
+                    if (info?.requestPending) return dispatch({ kind: "pending", ticket });
+                    return dispatch({ kind: "checked", ticket, owner: owner(o.sid, o.doc, info) });
+                }
                 if (live.Get()?.readOverlay?.(o.sid, o.request, ticket)) return;
                 result = { kind: "failed", message: tr("unavailable") };
             } catch (error) {
+                if (state !== pending || !current(o.sid, o.doc)) return;
                 result = { kind: "failed", message: String(error) };
             }
         }
@@ -112,16 +198,27 @@ function attach(ctx, env, redraw) {
     }
     function reset() { dispatch({ kind: "owner", owner: null }); }
     env.Sessions.RoutedChanged.Connect(reset);
-    ctx.Disposing.Connect(reset);
+    ctx.Disposing.Connect(() => { reset(); cache.clear(); });
+    function forget(sid) {
+        if (state.owner?.sid === sid || state.sid === sid) reset();
+        for (const [key, saved] of cache) if (saved.sid === sid) cache.delete(key);
+    }
 
     function visible(sid, doc) {
         return state.kind === "visible" && current(sid, doc) ? state.data : null;
+    }
+    function pendingLabel(sid, doc) {
+        if (state.kind === "discovering" && state.sid === sid) return state.label;
+        if (current(sid, doc)) {
+            if (state.kind === "failed") return tr("unavailable");
+            if (reading(state) || state.kind === "preview") return env.I18n.T("request.loadingDiscussions");
+        }
     }
     function canPublish(data) {
         return !!(data?.fixture || (data?.request.head && data.request.base));
     }
     function rows(sid, doc, changed) {
-        const data = visible(sid, doc);
+        const data = current(sid, doc) && state.data;
         if (!data?.records.length) return [];
         const request = state.owner.request;
         // A marker in the remote text is untrusted. Only a receipt for this
@@ -136,7 +233,7 @@ function attach(ctx, env, redraw) {
             const replies = record.replies || [];
             const sourceIds = [record, ...replies].map(note => receipts.get(note.url)).filter(Boolean);
             const row = { ...record, index, id, version, forge: request.forge, replies, sourceIds };
-            row.canReply = !!record.threadId && canPublish(data) &&
+            row.canReply = state.kind === "visible" && !!record.threadId && canPublish(data) &&
                 (request.forge === "github" ?
                 /^[1-9]\d*$/.test(record.threadId) && Number.isSafeInteger(Number(record.threadId)) :
                 request.forge === "gitlab" && /^[a-f\d]{1,128}$/i.test(record.threadId));
@@ -196,6 +293,7 @@ function attach(ctx, env, redraw) {
             if (!record) return;
             const current = record.disclosure || {};
             record.disclosure = {...current, [kind]: cards.step(current[kind], kind)};
+            remember(state.owner, data);
             redraw();
             return;
         }
@@ -269,7 +367,7 @@ function attach(ctx, env, redraw) {
                 if (!sourceId || !fresh()) return;
                 if (!o.fixture) {
                     const checkout = await doc.CheckoutAsync(true);
-                    if (!fresh() || owner(sid, doc, checkout)?.key !== o.key) throw new Error(tr("changed"));
+                    if (!fresh() || checkout?.requestPending || owner(sid, doc, checkout)?.key !== o.key) throw new Error(tr("changed"));
                 }
                 const origin = { reference, sourceId, branchBase: o.base, revision: o.revision };
                 let parent = null;
@@ -293,12 +391,32 @@ function attach(ctx, env, redraw) {
         const session = env.Sessions.Routed();
         if (session?.id !== sid) return base;
         const sessionKey = scope(session);
-        const saved = enabled.get(sessionKey);
-        if (saved && base?.info && saved.base !== base.selectedRef) enabled.delete(sessionKey);
-        const o = base?.info && base.selectedRef === doc.BranchBase() ? owner(sid, doc, base.info) : null;
-        const restore = o && o.target === enabled.get(sessionKey)?.target &&
-            (o.key !== state.owner?.key || o.doc !== state.owner.doc);
-        dispatch({ kind: "owner", owner: o, restore, ticket: restore ? system.RandomId() : null });
+        const saved = cache.get(sessionKey);
+        const pending = base?.discovery === "loading" || base?.discovery === "failed";
+        if (saved && pending && saved.base === doc.BranchBase()) {
+            if (state.kind === "visible" && current(sid, doc)) {
+                dispatch({ kind: "preview", owner: state.owner, data: state.data });
+            } else if (!current(sid, doc) && saved.info && saved.revision === doc.BranchRefsRevision()) {
+                const restored = owner(sid, doc, JSON.parse(saved.info));
+                if (restored?.target === saved.target) {
+                    if (saved.kind === "hidden") dispatch({ kind: "owner", owner: restored });
+                    else dispatch({ kind: "preview", owner: restored, data: saved.text && JSON.parse(saved.text) });
+                }
+            }
+            if (!current(sid, doc)) {
+                if (saved.kind === "hidden") return base;
+                dispatch({ kind: "discovering", sid, label: base.discovery === "failed" ?
+                    tr("unavailable") : env.I18n.T("request.loadingDiscussions") });
+                return base;
+            }
+        } else {
+            const o = base?.info && base.selectedRef === doc.BranchBase() ? owner(sid, doc, base.info) : null;
+            if (saved && base?.info && !base.info.requestPending && saved.target !== o?.target) cache.delete(sessionKey);
+            const restore = o && saved?.kind === "selected" && o.target === saved.target &&
+                (state.kind === "preview" || o.key !== state.owner?.key || o.doc !== state.owner.doc);
+            dispatch({ kind: "owner", owner: o, restore, ticket: restore ? system.RandomId() : null });
+        }
+        const o = state.owner;
         if (!o) return base;
         const request = o.request;
         const gitlab = request.forge === "gitlab";
@@ -322,21 +440,22 @@ function attach(ctx, env, redraw) {
             return ui.row({ align: "center", shrink: true, minW: 0 }, [base.button(), badge]);
         }
         return { ...base, button, version: base.version + ":" + version, omitTitle: !!base.spacing,
-            status: selected ? status(o, id) : null };
+            status: selected ? status(o, id, base) : null };
     }
-    function status(o, id) {
-        const failed = state.kind === "failed";
-        const loading = state.kind === "loading";
+    function status(o, id, base) {
+        const failed = state.kind === "failed" || base.discovery === "failed";
+        const loading = reading(state) || state.kind === "preview";
         const key = failed ? "failed" : loading ? "loading" : state.data.records.length ? "visible" : "empty";
         const items = [ui.text(tr(key, { id }), {
             size: 12, color: failed ? "status-danger" : "text-muted", shrink: true, minW: 0, fadeOut: true,
             help: failed ? state.message : undefined,
         })];
+        const selected = state;
         const post = postLabel(o.sid, o.doc);
         if (post) {
             items.push(ui.row({ key: "review-forge-post", role: "button", label: post, focusable: true,
                 h: 24, px: 6, radius: 4, align: "center", hover: "surface-hover", press: "surface-press",
-                onPress: () => publish(o.sid, o.doc),
+                onPress: () => { if (state === selected) publish(o.sid, o.doc); },
             }, [ui.text(post, { size: 12, color: "text-base" })]));
         }
         if (!loading) {
@@ -349,7 +468,7 @@ function attach(ctx, env, redraw) {
         return ui.row({ key: "review-forge-status", role: "status", align: "center", px: 12, h: 28, gap: 6 }, items);
     }
     return {
-        decorate, reset,
+        decorate, reset, forget, pendingLabel,
         select(sid, doc, info) { act("select", sid, doc, owner(sid, doc, info)?.key); },
         refresh(sid, doc) { act("refresh", sid, doc, state.owner?.key); },
         visible, rows, heading, body, action, publish, postLabel,

@@ -296,6 +296,7 @@ impl TranscriptAccumulator {
         );
         let total = usize::try_from(p.total_bytes).unwrap_or(usize::MAX);
         let diag = ExportDiagnostics {
+            review_retention: Default::default(),
             pose_scroll: rune::present::PoseTelemetry::default(),
             timeline_veto: None,
             allocator: None,

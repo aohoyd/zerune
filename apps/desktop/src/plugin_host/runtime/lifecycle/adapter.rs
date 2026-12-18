@@ -529,7 +529,7 @@ impl PluginLifecycleHost for App {
     fn replace_last_store_gen(&self, gen_id: u64) -> u64 { self.plugins.last_store_gen.replace(gen_id) }
     fn route(&self, mode: ReadMode) -> ActiveRoute<'_> {
         let route = match mode { ReadMode::Tracked => &*self.route, ReadMode::Untracked => Tracked::untracked(&self.route) };
-        match route { Route::Home | Route::Automations => ActiveRoute::Other, Route::Draft(_) => ActiveRoute::Draft, Route::Session { server, id } => ActiveRoute::Session { server: server.as_str(), id: id.as_str() } }
+        match route { Route::Home | Route::Automations => ActiveRoute::Other, Route::PullRequests { .. } => ActiveRoute::Requests, Route::Draft(_) => ActiveRoute::Draft, Route::Session { server, id } => ActiveRoute::Session { server: server.as_str(), id: id.as_str() } }
     }
     fn visit_asleep_untracked(&self, f: &mut dyn FnMut(&str, &Record)) { for (id, a) in &plugins_untracked(self).dormant.asleep { f(id, &a.record); } }
     fn visit_plugins(&self, f: &mut dyn FnMut(&str, PluginSummary)) { for p in &self.plugins.list { f(&p.manifest.id, plugin_summary(p)); } }
@@ -659,8 +659,8 @@ impl PluginLifecycleVmHost for App {
         match action {
             VR::ReapMediaVm { id, keep_vm } => { let s = &self.plugins.shared; s.images.borrow_mut().reap_vm(id, keep_vm); s.videos.borrow_mut().reap_vm(id, keep_vm); s.audio.borrow_mut().reap_vm(id, keep_vm); }
             VR::ForgetMedia(id) => { let s = &self.plugins.shared; s.images.borrow_mut().forget(id); s.videos.borrow_mut().forget(id); s.audio.borrow_mut().forget(id); }
-            VR::WithdrawWindowStoreOwner { id, keep_vm } => services::store::withdraw_owner(id, plugin::Kind::Window, services::store::window_scope(self), keep_vm),
-            VR::WithdrawWindowStoreVm { id, vm: vm_id } => services::store::withdraw_vm(id, plugin::Kind::Window, vm_id),
+            VR::WithdrawWindowStoreOwner { id, keep_vm } => services::store::withdraw_window(self, id, keep_vm),
+            VR::WithdrawWindowStoreVm { id, vm: vm_id } => services::store::withdraw_window_vm(self, id, vm_id),
             VR::UnregisterPluginTheme(id) => {
                 opencode_ui::themes::unregister_plugin(id);
                 contrib::invalidate_themes();

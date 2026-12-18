@@ -273,6 +273,19 @@ impl DiffSyntax {
     pub(crate) fn clear_files(&self) { let mut g = self.0.borrow_mut(); g.0 = empty_shared_files(); g.1.recent = [None, None]; }
     pub(crate) fn set_files(&self, files: SharedFileDiffs) { let mut g = self.0.borrow_mut(); g.0 = files; g.1.recent = [None, None]; }
     pub(crate) fn attached_bytes(&self) -> usize { self.0.borrow().1.attached_bytes() }
+    pub(crate) fn attached_bytes_dedup(&self, seen: &mut std::collections::HashSet<usize>) -> usize {
+        let data = &self.0.borrow().1;
+        // Projections share source text but build their own line indices.
+        let mut bytes = data.attached_bytes();
+        for text in data.attached.iter().map(|(_, source)| &source.text)
+            .chain(data.deferred.iter().map(|(_, text)| text))
+        {
+            if !seen.insert(Arc::as_ptr(text).addr()) {
+                bytes = bytes.saturating_sub(text.len());
+            }
+        }
+        bytes
+    }
     #[cfg(target_arch = "wasm32")] pub(crate) fn has_pending(&self) -> bool { super::split_bridge::syntax_has_pending(self) }
     #[cfg(not(target_arch = "wasm32"))] pub(crate) fn has_pending(&self) -> bool { self.has_pending_impl() }
     pub(super) fn has_pending_impl(&self) -> bool {

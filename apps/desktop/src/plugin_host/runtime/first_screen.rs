@@ -55,7 +55,7 @@ fn slot_at(e: &Entry) -> Option<&str> {
 /// (excluding `session.panel.new*`, which are gated separately by `empty_side` / `shows_launchers`).
 fn session_slot_at_shown(host: &dyn PluginLifecycleHost, session: &str, at: Option<&str>) -> bool {
     match at {
-        Some("home.main" | "new-session.composer.after" | "session.panel.new" | "session.panel.new.list") => {
+        Some("pull-requests.main" | "home.main" | "new-session.composer.after" | "session.panel.new" | "session.panel.new.list") => {
             false
         }
         Some("session.panel.end") => host.query(Q::AnyPaneOpen(session)),
@@ -80,6 +80,7 @@ fn slot_entry_shown(host: &dyn PluginLifecycleHost, e: &Entry) -> bool {
         return false;
     }
     match host.route(ReadMode::Untracked) {
+        ActiveRoute::Requests => at == Some("pull-requests.main"),
         ActiveRoute::Other => at == Some("home.main"),
         ActiveRoute::Draft => matches!(at, Some("new-session.composer.after" | "composer.before" | "composer.toolbar")),
         ActiveRoute::Session { id: session, .. } => session_slot_at_shown(host, session, at),

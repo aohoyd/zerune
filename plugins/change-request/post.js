@@ -31,15 +31,19 @@ function endpoints(patch, placement) {
     }
     return null;
 }
-async function published(process, cwd, request, p) {
+async function oldSource(process, cwd, request) {
+    const t = target(request.url);
+    if (t.cli !== "gh") return request.base;
+    // PR diffs start at the merge base. The target tip may have advanced independently.
+    return (await provider.run(process, cwd, "gh", ["api", "--hostname", t.host,
+        t.root + "/compare/" + request.base + "..." + request.head + "?per_page=1",
+        "--jq", ".merge_base_commit.sha"])).trim();
+}
+async function published(process, cwd, request, p, mergeBase) {
     const t = target(request.url), old = p.side === "old";
-    let ref = old ? request.base : request.head;
+    const ref = old ? mergeBase || await oldSource(process, cwd, request) : request.head;
     const args = ["api", "--hostname", t.host];
     if (t.cli === "gh") {
-        // PR diffs start at the merge base. The target tip may have advanced independently.
-        if (old) ref = (await provider.run(process, cwd, "gh", [...args,
-            t.root + "/compare/" + request.base + "..." + request.head + "?per_page=1",
-            "--jq", ".merge_base_commit.sha"])).trim();
         if (!/^[a-f\d]{40}$/i.test(ref)) return null;
         const path = p.path.split("/").map(encodeURIComponent).join("/");
         args.push(t.root + "/contents/" + path + "?ref=" + ref, "-H", "Accept: application/vnd.github.raw+json");
@@ -63,6 +67,9 @@ async function locate(process, cwd, request, snapshot, source) {
     } catch (_) {
         return null;
     }
+    return matchRange(request, {oldPath, newPath}, file, p);
+}
+function matchRange(request, {oldPath, newPath}, file, p) {
     // Count matches in the complete file, including unchanged lines outside the diff.
     if (!file || /[\0\ufffd]/.test(file)) return null;
     if (p.excerpt.split("\n").length !== p.endLine - p.startLine + 1) return null;
@@ -87,6 +94,37 @@ async function locate(process, cwd, request, snapshot, source) {
         return null;
     }
     return null;
+}
+// Fetch each pinned side once and discard its text before reading the next.
+// A moved line is usable only if the complete published file has one exact
+// match and the new patch independently confirms the range on that side.
+async function reanchor(process, cwd, request, placements) {
+    const groups = new Map(), result = new Map();
+    for (const p of placements) {
+        if (!p.excerpt?.trim()) continue;
+        const path = p.side === "old" ? p.oldPath : p.newPath;
+        const key = p.side + ":" + path;
+        if (!groups.has(key)) groups.set(key, {path, side: p.side, ranges: []});
+        groups.get(key).ranges.push(p);
+    }
+    let base;
+    for (const {path, side, ranges} of groups.values()) {
+        const files = request.inventory.filter(f => (side === "old" ? f.oldPath : f.newPath) === path);
+        if (files.length !== 1 || files[0].reason) continue;
+        let text;
+        try {
+            if (side === "old" && !base) base = await oldSource(process, cwd, request);
+            text = await published(process, cwd, request, {path, side}, base);
+        } catch (_) {
+            continue;
+        }
+        for (const p of ranges) {
+            const at = matchRange(request, files[0], text, p);
+            if (at) result.set(p, {...at, excerpt: p.excerpt,
+                sourceVersion: "git:" + (side === "old" ? base : request.head)});
+        }
+    }
+    return result;
 }
 async function anchor(process, cwd, target, record, loaded) {
     const r = loaded || await provider.load(process, cwd, target.url);
@@ -159,7 +197,7 @@ function link(target, id, inline) {
     if (!Number.isSafeInteger(id) || id < 1) throw new Error("The provider returned no comment ID.");
     return target.url + (target.cli === "glab" ? "#note_" : inline ? "#discussion_r" : "#issuecomment-") + id;
 }
-async function send(process, cwd, target, record, text, at) {
+function comment(target, record, text, at) {
     const p = record.placement, reply = p.kind === "reply";
     let route = at ? target.inline : target.general;
     if (reply) {
@@ -168,6 +206,9 @@ async function send(process, cwd, target, record, text, at) {
             throw new Error("Invalid discussion target.");
         route = target.inline + "/" + p.threadId + (github ? "/replies" : "/notes");
     }
+    return {route, data: payload(record, text, target, at)};
+}
+async function write(process, cwd, target, {route, data, rejected}) {
     const out = await process.RunAsync({
         program: target.cli,
         cwd,
@@ -178,20 +219,66 @@ async function send(process, cwd, target, record, text, at) {
             target.host,
             "--method",
             "POST",
+            "--include",
             route,
             "--input",
             "-",
             "-H",
             "Content-Type: application/json",
         ],
-        stdin: JSON.stringify(payload(record, text, target, at)),
+        stdin: JSON.stringify(data),
         env: { GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0", NO_COLOR: "1" },
     });
-    if (!out.ok) throw new Error((out.error || out.stderr || "The provider did not confirm delivery.").slice(0, 1200));
-    const r = JSON.parse(out.stdout);
+    // Transport failures and unreadable responses are ambiguous. Only an
+    // explicit rejection from the API can safely release a durable intent.
+    const status = /^HTTP\/[\d.]+ (\d{3})\b/.exec(out.stdout || "");
+    const body = status ? out.stdout.replace(/^[\s\S]*?\r?\n\r?\n/, "") : out.stdout;
+    // glab may exit nonzero for a GraphQL error returned with HTTP 200.
+    if (rejected && !out.timedOut && (status ? status[1] === "200" : out.ok)) {
+        const response = JSON.parse(body);
+        if (rejected(response)) {
+            const error = new Error("GraphQL mutation rejected");
+            error.rejected = "GraphQL";
+            throw error;
+        }
+        if (out.ok) return response;
+    }
+    if (!out.ok || status && Number(status[1]) >= 300) {
+        const error = new Error((out.error || out.stderr || "The provider did not confirm delivery.").slice(0, 1200));
+        if (!out.timedOut && status && [400, 401, 403, 404, 405, 409, 413, 422, 429].includes(Number(status[1])))
+            error.rejected = "HTTP " + status[1];
+        throw error;
+    }
+    return JSON.parse(body);
+}
+function receipt(target, p, r) {
+    const reply = p.kind === "reply", at = p.kind === "inline";
     if (reply && target.cli === "gh" && String(r.in_reply_to_id) !== p.threadId)
         throw new Error("The provider did not confirm the reply target.");
     return link(target, target.cli === "glab" && at ? r.notes?.[0]?.id : r.id, !!at || reply);
+}
+async function send(process, cwd, target, record, text, at) {
+    const r = await write(process, cwd, target, comment(target, record, text, at));
+    const p = record.placement;
+    return receipt(target, p.kind === "inline" && !at ? {kind: "general"} : p, r);
+}
+async function read(entry, target, route, fields) {
+    const args = ["api", "--hostname", target.host, route];
+    if (fields) args.push(...fields);
+    return JSON.parse(await provider.run(entry.reader, entry.directory, target.cli, args));
+}
+async function find(entry, target, route, match) {
+    for (let page = 1; ; page++) {
+        const rows = await read(entry, target, route + "?per_page=100&page=" + page);
+        if (!Array.isArray(rows)) throw new Error("Missing provider records");
+        const row = rows.find(match);
+        if (row || rows.length < 100) return row;
+    }
+}
+function matches(note, owner, body, id) {
+    const expected = (body ? body.replace(/\r\n/g, "\n") + "\n\n" : "") + marker(id);
+    return String((note.user || note.author)?.id) === owner.id &&
+        note.body?.trimEnd().replace(/\r\n/g, "\n") === expected;
 }
 async function reconcile(process, cwd, target, id, inline, threadId, expectedBody) {
     // Scan the request's own discussions. A GitHub root can appear on a
@@ -225,4 +312,5 @@ async function reconcile(process, cwd, target, id, inline, threadId, expectedBod
         if (notes.length < 50) return found ? null : false;
     }
 }
-module.exports = { target, locate, anchor, send, reconcile };
+module.exports = { target, oldSource, published, locate, reanchor, anchor, send, reconcile,
+    comment, payload, receipt, read, write, find, marker, matches };

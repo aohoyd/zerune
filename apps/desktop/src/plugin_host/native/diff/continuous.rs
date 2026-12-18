@@ -4,11 +4,40 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 use crate::{
     App,
-    review::{Excerpt, REVIEW, Reading},
+    review::{Excerpt, REVIEW, Reading, SessionReview},
 };
 use rune_kit::diff::Side;
-use rune_psychoscript::{Data, NodeArgs};
+use rune_psychoscript::{Data, NodeArgs, Prop};
 use serde::Deserialize;
+use super::gaps::Owner;
+
+pub(in crate::plugin_host::native) fn mount(
+    view: rune::El, sr: Option<&SessionReview>, owner: Owner<&str>,
+) -> rune::El {
+    let Some(sr) = sr else { return view };
+    let view = sr.mark_review_view(view);
+    let owner = owner.owned();
+    view.on_mount(move |app: &mut App, tx: &mut rune::Tx| {
+        let sr = match &owner {
+            Owner::Session(sid) => app.kernel.slots.untracked(&REVIEW).sessions.get(&**sid),
+            Owner::Custom(id) => app.kernel.slots.untracked(&super::super::custom_diff::CUSTOM_DIFFS)
+                .entries.get(id).map(|e| e.review.as_ref()),
+        };
+        if let Some(sr) = sr {
+            let key = match &owner {
+                Owner::Session(sid) => format!("review-diff-{sid}"),
+                Owner::Custom(id) => format!("custom-diff-{id}"),
+            };
+            sr.resume_review_view(&key, tx);
+        }
+        if let Owner::Session(sid) = &owner
+            && app.active_session_id() == Some(&**sid)
+        {
+            crate::review::advance_file_text(app);
+        }
+        tx.live_only();
+    })
+}
 
 #[derive(Deserialize, Hash)]
 #[serde(rename_all = "camelCase")]
@@ -31,7 +60,7 @@ impl Range {
         self.path.len() + self.text.as_ref().map_or(0, String::len)
     }
 
-    fn excerpt(self, app: &App, sid: &str) -> Excerpt {
+    fn excerpt(self, app: &App, sid: Option<&str>) -> Excerpt {
         let side = match self.side {
             Some(crate::line_comments::review::Side::Old) => Side::Old,
             _ => Side::New,
@@ -41,8 +70,8 @@ impl Range {
         let window = match (input, anchor) {
             (Some((text, (first, total))), _) if first > 0 && first <= total => Some((first, text)),
             (_, Some((s, a, b))) if self.draft => {
-                match crate::review::context::read_anchor(app, sid, &self.path, s, a, b, None, 3, None) {
-                    crate::review::context::Status::Ready(w) => Some((w.first, w.text.clone())),
+                match sid.map(|id| crate::review::context::display_anchor(app, id, &self.path, s, a, b, None, 3, None)) {
+                    Some(crate::review::context::Status::Ready(w)) => Some((w.first, w.text.clone())),
                     _ => None,
                 }
             }
@@ -52,8 +81,11 @@ impl Range {
     }
 }
 
-pub(super) fn sync(app: &App, a: &NodeArgs, sid: &str) -> Result<(), String> {
-    let Some(sr) = app.kernel.slots.get(&REVIEW).sessions.get(sid) else { return Ok(()) };
+// Published comparisons supply their own context and never read a local session.
+pub(in crate::plugin_host::native) fn reading(
+    app: &App, a: &NodeArgs, sr: &SessionReview, owner: Owner<&str>, stamp: u64,
+) -> Result<Option<Reading>, String> {
+    let sid = match owner { Owner::Session(sid) => Some(sid), Owner::Custom(_) => None };
     let event = if a.flag("continuous") {
         let filtered = a.flag("commentsOnly");
         let expanded = a.flag("expand");
@@ -102,23 +134,77 @@ pub(super) fn sync(app: &App, a: &NodeArgs, sid: &str) -> Result<(), String> {
         }
         let key = h.finish();
         let doc = sr.display();
-        if sr.git.matches(key) && doc.mode() == sr.diffs.mode() && doc.wrap() == sr.diffs.wrap()
-            && doc.only() == only.as_deref().and_then(|path| doc.file_index(path)) {
-            return Ok(());
+        let unchanged = sr.git.matches(key) && doc.mode() == sr.diffs.mode() && doc.wrap() == sr.diffs.wrap()
+            && doc.only() == only.as_deref().and_then(|path| doc.file_index(path));
+        let drafts = sid.and_then(|id| app.kernel.slots.get(&crate::line_comments::LINE_COMMENTS).session(&app.comment_server_for_session(id), id));
+        let mut layout = DefaultHasher::new();
+        stamp.hash(&mut layout);
+        if let Some(session) = drafts {
+            for c in session.list() {
+                (&c.id, &c.file, c.selection, &c.comment).hash(&mut layout);
+            }
         }
-        Reading::Continuous { key, filtered, expanded, order, ranges, only }
+        let stamp = layout.finish();
+        if unchanged && sr.git.annotation_stamp() == Some(stamp) {
+            return Ok(None);
+        }
+        let scope = match owner {
+            Owner::Session(sid) => format!("review-diff-{sid}"),
+            Owner::Custom(id) => format!("custom-diff-{id}"),
+        };
+        let anchor = sr.reading_position(scope).and_then(|mut position| {
+            // A stable annotation layout keeps the card at the same offset inside
+            // its virtual row. Restore that row even before its children mount.
+            if sr.git.annotation_stamp() == Some(stamp) {
+                return Some(position);
+            }
+            if let Some(Prop::Data(Data::List(notes))) = a.get("annotations") {
+                for note in notes {
+                    if note.get("path").as_str() == Some(position.path())
+                        && let Some(id) = note.get("id").as_str()
+                        && position.keep_card(id)
+                    {
+                        return Some(position);
+                    }
+                }
+            }
+            if let Some(session) = drafts {
+                for c in session.list() {
+                    if c.file == position.path() && position.keep_card(&c.id) {
+                        return Some(position);
+                    }
+                }
+            }
+            (!unchanged).then_some(position)
+        });
+        if unchanged {
+            return Ok(Some(Reading::Annotations { key, stamp, anchor }));
+        }
+        Reading::Continuous { key, stamp, filtered, expanded, order, ranges, only, anchor }
     } else {
         if !sr.git.continuous() {
-            return Ok(());
+            return Ok(None);
         }
         Reading::Single
     };
+    Ok(Some(event))
+}
+
+pub(super) fn sync(app: &App, a: &NodeArgs, sid: &str, stamp: u64) -> Result<(), String> {
+    let Some(sr) = app.kernel.slots.get(&REVIEW).sessions.get(sid) else { return Ok(()) };
+    let event = reading(app, a, sr, Owner::Session(sid), stamp)?;
+    if event.is_none() && !sr.has_restore_offset() { return Ok(()) }
     let id = sid.to_owned();
     let generation = sr.document_generation();
     app.later(Box::new(move |s, tx| {
         super::with_review_mut(s, &id, |sr| {
             if sr.document_generation() == generation {
-                sr.set_reading(event, tx);
+                if let Some(event) = event {
+                    sr.set_reading(event, tx);
+                }
+                if let Some(y) = sr.take_restore_offset() {
+                    tx.scroll_to_instant(format!("review-diff-{id}/scroll-scroll-area/scroll"), 0., y);
+                }
             }
         });
         crate::review::advance_file_text(s);

@@ -5,10 +5,9 @@ const ui = require("@opencode/ui");
 
 // Keep the stored session keys compatible with the original Review panel.
 function state(env, sid) {
-    if (env.request) return {kind: "single"};
     const saved = env.reading.Get(sid);
     if (saved.mode !== "continuous") return {kind: "single"};
-    return {kind: saved.comments ? "comments" : "continuous"};
+    return {kind: saved.comments && (!env.request || env.request.threads) ? "comments" : "continuous"};
 }
 
 function step(current, event) {
@@ -27,7 +26,10 @@ function step(current, event) {
 
 function update(env, sid, event) {
     const patch = step(state(env, sid), event);
-    if (patch && patch.comments === false) env.threads.reset();
+    if (patch && patch.comments === false) {
+        if (env.request) env.request.resetThread?.();
+        else env.threads.reset();
+    }
     if (patch) env.reading.Set(sid, {...env.reading.Get(sid), ...patch});
 }
 
@@ -56,6 +58,7 @@ function control(env, sid, count) {
         ],
         onChange: e => update(env, sid, e.value),
     });
+    if (env.request && !env.request.threads) return mode;
     const help = env.I18n.T("comments.show");
     const pressed = filtered(env, sid);
     const content = [ui.icon("comment", {size: 16, color: pressed ? "icon-base" : "icon-weak"})];
@@ -73,10 +76,22 @@ function control(env, sid, count) {
     return ui.row({align: "center", gap: 8}, [comments, mode]);
 }
 
+// Keep the document mounted on refresh failure, as in packages/desktop/plugins/review/panel.js.
+function retry(env, doc, order) {
+    if (env.request || (!order.length && !doc.Totals().files)) return null;
+    const status = doc.Status();
+    if (status !== "error" && status !== "offline") return null;
+    const label = env.I18n.T("common.retry");
+    return ui.iconButton({key: "review-refresh-retry", icon: "refresh", label,
+        help: doc.Error() || label, size: "small", variant: "ghost-muted", onPress: () => doc.Retry()});
+}
+
 function document(env, sid, doc, threads, order, file) {
     // Avoid marshalling a comparison over native/diff/continuous.rs's limits.
     // The tree and arrows still use the full order from model().
-    const scoped = file && (order.length > 8192 || threads.byId.size > 4096);
+    const request = env.request;
+    if (request) order = request.mounted(order);
+    const scoped = file && (order.length > 8192 || threads?.byId.size > 4096);
     if (scoped) order = [file];
     const comments = order.flatMap(path => threads?.groups.get(path) || []);
     const commentsOnly = filtered(env, sid);
@@ -117,18 +132,25 @@ function document(env, sid, doc, threads, order, file) {
         const annotation = {id:c.id,path,side:"new",startLine:0,endLine:0,...bounds,
             ...(c.forge ? cards.annotation(env, c, inline) : {heading:threads.heading(c),body,severity:c.author.severity})};
         // Show the selected card first on a shared row without changing arrow order.
-        if (commentsOnly && c === threads.picked) {
+        if ((commentsOnly || request) && c === threads.picked) {
             annotation.focused = true;
             annotations.unshift(annotation);
         } else annotations.push(annotation);
     }
-    const view=ui.diffView({diff:doc,file,continuous:true,attachHunkLabel:env.I18n.T("finding.attach"),commentsOnly,reviewOrder:order,reviewRanges:ranges,annotations,
-        focusedDraft:commentsOnly && threads?.picked?.file ? threads.picked.id : undefined,
-        onAnnotation:threads?.onAnnotation || (e => env.comments.SetFocused(e.value)),mode:env.style.Get().diffStyle,
-        expand:expandMode(env,sid)==="expand",grow:1});
+    const surface = request ? request.renderProps(file, threads?.onAnnotation) : {
+        diff: doc, file, attachHunkLabel: env.I18n.T("finding.attach"),
+        onAnnotation: threads?.onAnnotation || (e => env.comments.SetFocused(e.value)),
+    };
+    const view = ui.diffView({
+        ...surface, continuous: true, commentsOnly, reviewOrder: order, reviewRanges: ranges,
+        reviewNotices: request?.notices(order),
+        annotations: request && !threads ? request.annotations : annotations,
+        focusedDraft: commentsOnly && threads?.picked?.file ? threads.picked.id : undefined,
+        mode: env.style.Get().diffStyle, expand: expandMode(env,sid) === "expand", grow: 1,
+    });
     if (commentsOnly && !order.length) {
         // Keep the native document in sync when the last file leaves the filter.
-        const body = ui.text(env.I18n.T("comments.empty"), {px: 16, pt: 12, color: "text-muted"});
+        const body = ui.text(threads?.statusLabel || env.I18n.T("comments.empty"), {px: 16, pt: 12, color: "text-muted"});
         return ui.col({w: "full", grow: 1, minH: 0}, [body, ui.col({h: 0, clip: true}, [view])]);
     }
     return view;
@@ -151,22 +173,25 @@ function navigation(env, sid, doc, order, active, threads) {
         index, length,
         previous: length ? ids[(index + length - 1) % length] : null,
         next: length ? ids[(index + 1) % length] : null,
-        focus: id => env.threads.focusThread(sid, id, doc),
+        focus: id => env.request ? env.request.focusThread(id) : env.threads.focusThread(sid, id, doc),
     };
 }
 
 // The tree and virtual viewport must walk the same set of files.
 function model(env, sid, doc, changed) {
     const all = enabled(env, sid);
-    const threads = env.request ? null : env.threads.model(sid, doc, changed, true);
+    const threads = env.request ? env.request.threads : env.threads.model(sid, doc, changed, true);
     const only = filtered(env, sid);
     const allowed = only ? require("./kinds").sorted(threads ? [...threads.groups.keys()].filter(p => !cards.virtual(p)) : []) :
         threads?.extras.length ? require("./kinds").sorted(changed.concat(threads.extras)) : null;
     const order = threads?.general.length ? [cards.generalPath(env), ...(allowed || changed)] : allowed || changed;
-    const current = all || !threads ? doc.Active() : threads.active;
+    const current = all || !threads || env.request ? doc.Active() : threads.active;
     const active = (allowed || threads?.general.length || cards.virtual(current)) && !order.includes(current) ? order[0] : current;
+    // The fallback file can belong to a different patch group. Mount it
+    // before document() restricts the filtered order to the native viewport.
+    if (only && active && active !== current) env.request?.loadFile(active);
     const single = !all && active && threads?.groups.size > 0;
     return { all, threads, allowed, order, active, single, count: threads?.byId.size || 0 };
 }
 
-module.exports = { update, enabled, filtered, expandMode, setExpand, control, document, model, navigation };
+module.exports = { update, enabled, filtered, expandMode, setExpand, control, retry, document, model, navigation };

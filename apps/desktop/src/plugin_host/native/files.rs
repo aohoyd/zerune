@@ -735,6 +735,7 @@ pub(crate) fn doc_version_impl(app: &App, session: &str, path: &str) -> u64 {
     app.kernel.slots.get(&crate::line_comments::LINE_COMMENTS).file_version_matching(
         &server, session, crate::line_comments::Surface::Files, path, crate::servers::runtime::same_peer_key,
     ).hash(&mut h);
+    crate::line_comments::projection::stamp(app, session).hash(&mut h);
     h.finish()
 }
 
@@ -767,9 +768,7 @@ pub(crate) fn view_impl(app: &App, pal: &crate::palette::Pal, sid: &str, path: &
         return col().key(format!("file-doc-{sid}-{path}")).w_full().grow(1.0).min_h(0.0).fill(pal.bg_base);
     }
     let ws = ws_opt.unwrap_or_else(|| files.empty_session());
-    let server = app.comment_server_for_session(sid);
-    let notes: std::rc::Rc<dyn crate::code_view::notes::LineNotes<App>> =
-        crate::line_comments::host::Notes::new(server, sid, crate::line_comments::Surface::Files);
+    let notes = crate::line_comments::projection::notes(app, sid, Some(path));
     col().key(format!("file-doc-{sid}-{path}")).w_full().grow(1.0).min_h(0.0).child(
         crate::files::viewer::code_area(app, pal, sid, ws, path, true, Some(notes)),
     )
@@ -787,11 +786,11 @@ pub(crate) fn poll_impl(app: &mut App, tx: &mut Tx) -> bool {
 }
 fn poll_custom_diff_highlights(app: &mut App, tx: &mut Tx) -> bool {
     let has_pending = app.kernel.slots.try_untracked(&super::custom_diff::CUSTOM_DIFFS)
-        .is_some_and(|st| st.entries.values().any(|e| e.diffs.has_pending_highlights()));
+        .is_some_and(|st| st.entries.values().any(|e| e.review.display().has_pending_highlights()));
     if !has_pending { return false; }
     let mut updated = false;
     for entry in app.kernel.slots.get_mut(&super::custom_diff::CUSTOM_DIFFS).entries.values_mut() {
-        if entry.diffs.poll_highlights() { entry.stamp = entry.stamp.wrapping_add(1); updated = true; }
+        if entry.review.display_mut().poll_highlights() { entry.review.stamp = entry.review.stamp.wrapping_add(1); updated = true; }
     }
     if updated { tx.instant(); }
     updated

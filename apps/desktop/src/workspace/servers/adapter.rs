@@ -421,7 +421,7 @@ impl ServerRuntimeHost for App {
 
     fn route_stamp_untracked(&self) -> (CellVer, RouteKind) {
         let kind = match Tracked::untracked(&self.route) {
-            Route::Session { .. } => RouteKind::Session,
+            Route::Session { .. } | Route::PullRequests { .. } => RouteKind::Session,
             Route::Draft(_) => RouteKind::Draft,
             Route::Home | Route::Automations => RouteKind::Other,
         };
@@ -442,7 +442,7 @@ impl ServerRuntimeHost for App {
 
     fn route_desired_server(&self) -> ServerKey {
         match &*self.route {
-            Route::Session { server, .. } => server.clone(),
+            Route::Session { server, .. } | Route::PullRequests { server, .. } => server.clone(),
             Route::Draft(id) => self
                 .tabs
                 .iter()

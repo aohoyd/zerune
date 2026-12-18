@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod compact_comment;
+pub mod ask_ai;
 pub mod dialog;
 pub mod drum;
 mod field_selection;

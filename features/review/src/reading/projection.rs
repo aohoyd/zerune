@@ -18,8 +18,20 @@ pub(super) fn document(
     for range in ranges {
         groups.entry(range.path.clone()).or_default().push(range);
     }
-    if !filtered && groups.is_empty() && order.iter().map(String::as_str).eq(source.files().iter().map(FileDiff::path))
-    {
+    // A card inside an existing hunk changes the layout, not the patch. Copying
+    // every file for that card can push both documents over the suspension limit.
+    let shared = !filtered && order.iter().map(String::as_str).eq(source.files().iter().map(FileDiff::path))
+        && groups.iter().all(|(path, notes)| {
+            source.file_index(path).is_some_and(|i| {
+                let file = &source.files()[i];
+                notes.iter().all(|note| {
+                    let (Some((side, _, _)), Some((first, text))) = (note.anchor, &note.window) else { return true };
+                    let last = u64::from(*first) + text.split('\n').count() as u64;
+                    file.hunks.iter().any(|h| h.first(side) <= *first && h.end_u64(side) >= last)
+                })
+            })
+        });
+    if shared {
         doc.set_shared_files(source.shared_files());
     } else {
         let mut by_path: HashMap<_, _> = source.files().iter().enumerate().map(|(i, f)| (f.path(), i)).collect();

@@ -17,6 +17,10 @@ use crate::code_view::{DiffDocState, ExpandMode};
 mod create;
 mod document;
 mod render;
+mod retention;
+pub(crate) use retention::trim_review;
+pub(crate) mod request;
+pub(super) use request::key;
 
 pub(crate) use self::create::create_impl;
 pub(super) use self::create::{from_files_spec, from_patch_spec};
@@ -32,10 +36,10 @@ pub struct CustomDiffEntry {
     pub plugin: String,
     pub vm: u64,
     pub id: u64,
-    pub diffs: DiffDocState,
-    pub active_path: Option<String>,
+    pub review: Box<crate::review::SessionReview>,
+    navigation: RefCell<retention::State>,
+    bookmark: Option<retention::Bookmark>,
     pub collapsed: std::collections::HashSet<String>,
-    pub stamp: u64,
     pub approx_bytes: usize,
     pub applied_props: Option<AppliedProps>,
 }
@@ -46,6 +50,8 @@ pub struct CustomDiffStore {
     /// Newly created entries waiting for `flush_pending` at the end of the VM turn.
     pub pending: RefCell<Vec<CustomDiffEntry>>,
     pub empty: DiffDocState,
+    pub(crate) pressure_releases: u64,
+    pub(crate) admission_evictions: u64,
 }
 
 /// Kernel-registered slot owning all plugin-created custom diff documents.
@@ -55,18 +61,6 @@ impl CustomDiffStore {
     /// Approximate heap bytes retained by all active and pending custom plugin diff documents.
     #[cfg(feature = "perf-monitor")]
     pub(crate) fn estimated_bytes(&self) -> usize {
-        fn entry_bytes(e: &CustomDiffEntry, seen: &mut std::collections::HashSet<usize>) -> usize {
-            let applied = e
-                .applied_props
-                .as_ref()
-                .and_then(|(_, _, p, _)| p.as_ref())
-                .map_or(0, String::capacity);
-            e.plugin
-                .capacity()
-                .saturating_add(e.active_path.as_ref().map_or(0, String::capacity))
-                .saturating_add(applied)
-                .saturating_add(e.diffs.estimated_bytes_dedup(seen))
-        }
         let mut seen = std::collections::HashSet::new();
         let mut total = self
             .entries
@@ -74,7 +68,7 @@ impl CustomDiffStore {
             .saturating_mul(std::mem::size_of::<(u64, CustomDiffEntry)>() + 1)
             .saturating_add(self.empty.estimated_bytes_dedup(&mut seen));
         for e in self.entries.values() {
-            total = total.saturating_add(entry_bytes(e, &mut seen));
+            total = total.saturating_add(e.bytes(&mut seen));
         }
         if let Ok(pending) = self.pending.try_borrow() {
             total = total.saturating_add(
@@ -83,7 +77,7 @@ impl CustomDiffStore {
                     .saturating_mul(std::mem::size_of::<CustomDiffEntry>()),
             );
             for e in pending.iter() {
-                total = total.saturating_add(entry_bytes(e, &mut seen));
+                total = total.saturating_add(e.bytes(&mut seen));
             }
         }
         total
@@ -91,8 +85,9 @@ impl CustomDiffStore {
 }
 
 impl CustomDiffEntry {
-    fn into_send_drop(self) -> Box<dyn Send + 'static> {
-        Box::new((self.plugin, self.active_path, self.diffs.into_send_drop()))
+    fn into_send_drop(mut self) -> Box<dyn Send + 'static> {
+        self.review.git.release();
+        Box::new((self.plugin, self.review.active_path, self.review.diffs.into_send_drop()))
     }
 }
 
@@ -148,10 +143,11 @@ pub(crate) fn flush_pending_impl(app: &mut App) {
         std::mem::take(&mut *p)
     };
     let mut evicted: Vec<(String, u64)> = Vec::new();
+    let review = drained.iter().any(|e| e.plugin == "review");
     let mut dropped: Vec<CustomDiffEntry> = Vec::new();
     {
         let store = app.kernel.slots.get_mut(&CUSTOM_DIFFS);
-        for entry in drained {
+        'admit: for entry in drained {
             let owner = entry.plugin.clone();
             loop {
                 let owned_count = store.entries.values().filter(|e| e.plugin == owner).count();
@@ -165,12 +161,16 @@ pub(crate) fn flush_pending_impl(app: &mut App) {
                     .entries
                     .values()
                     .filter(|e| e.plugin == owner)
-                    .map(|e| e.id)
+                    .filter_map(CustomDiffEntry::eviction_key)
                     .min()
+                    .map(|(_, id)| id)
                 else {
-                    break;
+                    evicted.push((owner, entry.id));
+                    dropped.push(entry);
+                    continue 'admit;
                 };
                 if let Some(old) = store.entries.remove(&oldest) {
+                    old.save_bookmark();
                     dropped.push(old);
                 }
                 evicted.push((owner.clone(), oldest));
@@ -178,6 +178,9 @@ pub(crate) fn flush_pending_impl(app: &mut App) {
             store.entries.insert(entry.id, entry);
         }
         if !dropped.is_empty() {
+            store.admission_evictions = store.admission_evictions.saturating_add(
+                dropped.iter().filter(|e| e.plugin == "review").count() as u64,
+            );
             shrink_entries_map(&mut store.entries);
         }
     }
@@ -185,6 +188,7 @@ pub(crate) fn flush_pending_impl(app: &mut App) {
     for (owner, id) in evicted {
         remove_signal(app, &owner, id);
     }
+    if review { retention::trim_suspended(app); }
 }
 
 /// Reaps custom diff documents owned by `plugin` whose VM id differs from `keep_vm`.
@@ -236,7 +240,12 @@ pub(crate) fn reap_plugin_impl(app: &mut App, plugin: &str, keep_vm: Option<u64>
     }
 }
 
-pub fn focus_path(app: &mut App, plugin: &str, id: u64, path: &str) {
+pub fn focus_path(app: &mut App, plugin: &str, id: u64, path: &str, tx: &mut rune::Tx) {
+    if crate::files::split::ready_module(app).is_some() {
+        flush_pending_impl(app);
+        if let Some(e) = app.kernel.slots.get_mut(&CUSTOM_DIFFS).entries.get_mut(&id)
+            && e.plugin == plugin && e.review.git.continuous() && e.review.navigate(path, None, tx) { return; }
+    }
     crate::files::split::custom_diff_focus(app, plugin, id, path);
 }
 
@@ -249,11 +258,12 @@ pub(crate) fn focus_path_impl(app: &mut App, plugin: &str, id: u64, path: &str) 
         .entries
         .get(&id)
         .filter(|e| e.plugin == plugin)
-        .and_then(|e| e.diffs.file_index(path))
+        .and_then(|e| e.review.diffs.file_index(path))
     else {
         return;
     };
     if let Some(entry) = app.kernel.slots.get_mut(&CUSTOM_DIFFS).entries.get_mut(&id) {
+        let entry = &mut entry.review;
         entry.active_path = Some(path.to_owned());
         entry.diffs.show_only(Some(idx));
         entry.stamp += 1;
@@ -311,20 +321,21 @@ pub(crate) fn version_impl(app: &App, id: u64) -> u64 {
     let store = app.kernel.slots.get(&CUSTOM_DIFFS);
     if let Some(e) = store.entries.get(&id) {
         (
-            e.stamp,
-            e.diffs.keys_rev(),
-            e.diffs.rev(),
-            e.diffs.mode() == DiffMode::Split,
-            e.diffs.expand_mode() == ExpandMode::Expand,
-            e.diffs.only(),
-            e.diffs.sticky_file(),
-            e.active_path.as_deref(),
+            e.review.stamp,
+            e.navigation.borrow().owner().is_some(),
+            e.review.display().keys_rev(),
+            e.review.display().rev(),
+            e.review.display().mode() == DiffMode::Split,
+            e.review.display().expand_mode() == ExpandMode::Expand,
+            e.review.display().only(),
+            e.review.display().sticky_file(),
+            e.review.active_path.as_deref(),
         )
             .hash(&mut h);
     } else {
         let pending = store.pending.borrow();
         if let Some(e) = pending.iter().find(|e| e.id == id) {
-            (e.stamp, e.active_path.as_deref()).hash(&mut h);
+            (e.review.stamp, e.review.active_path.as_deref()).hash(&mut h);
         }
     }
     h.finish()
@@ -344,14 +355,14 @@ pub(crate) fn watched_stamp_impl(app: &App) -> u64 {
         let mut h = std::hash::DefaultHasher::new();
         (
             *id,
-            e.stamp,
-            e.diffs.keys_rev(),
-            e.diffs.rev(),
-            e.diffs.mode() == DiffMode::Split,
-            e.diffs.expand_mode() == ExpandMode::Expand,
-            e.diffs.only(),
-            e.diffs.sticky_file(),
-            e.active_path.as_deref(),
+            e.review.stamp,
+            e.review.display().keys_rev(),
+            e.review.display().rev(),
+            e.review.display().mode() == DiffMode::Split,
+            e.review.display().expand_mode() == ExpandMode::Expand,
+            e.review.display().only(),
+            e.review.display().sticky_file(),
+            e.review.active_path.as_deref(),
         )
             .hash(&mut h);
         acc ^= h.finish();
@@ -379,31 +390,31 @@ pub fn file_paths_owned(app: &App, plugin: &str, id: u64) -> Option<Vec<String>>
 }
 
 pub(crate) fn file_paths_owned_impl(app: &App, plugin: &str, id: u64) -> Option<Vec<String>> {
-    with_owned_entry(app, plugin, id, |e| e.diffs.files().iter().map(|f| f.path().to_owned()).collect())
+    with_owned_entry(app, plugin, id, |e| e.review.diffs.files().iter().map(|f| f.path().to_owned()).collect())
 }
 
 pub(crate) fn totals_impl(app: &App, plugin: &str, id: u64) -> (usize, usize, usize) {
     with_owned_entry(app, plugin, id, |e| {
         let (mut a, mut d) = (0usize, 0usize);
-        for f in e.diffs.files() { a = a.saturating_add(f.additions()); d = d.saturating_add(f.deletions()); }
-        (e.diffs.files().len(), a, d)
+        for f in e.review.diffs.files() { a = a.saturating_add(f.additions()); d = d.saturating_add(f.deletions()); }
+        (e.review.diffs.files().len(), a, d)
     }).unwrap_or((0, 0, 0))
 }
 
 pub(crate) fn files_impl(app: &App, plugin: &str, id: u64) -> Vec<crate::files::split::CustomDiffFileRow> {
     with_owned_entry(app, plugin, id, |e| {
-        e.diffs.files().iter().map(|f| crate::files::split::CustomDiffFileRow {
+        e.review.diffs.files().iter().map(|f| crate::files::split::CustomDiffFileRow {
             path: f.path().to_owned(), status: f.status, additions: f.additions(), deletions: f.deletions(),
         }).collect()
     }).unwrap_or_default()
 }
 
 pub(crate) fn stamp_impl(app: &App, plugin: &str, id: u64) -> u64 {
-    with_owned_entry(app, plugin, id, |e| e.stamp).unwrap_or(0)
+    with_owned_entry(app, plugin, id, |e| e.review.stamp).unwrap_or(0)
 }
 
 pub(crate) fn active_path_impl(app: &App, plugin: &str, id: u64) -> Option<String> {
-    with_owned_entry(app, plugin, id, |e| e.active_path.clone()).flatten()
+    with_owned_entry(app, plugin, id, |e| e.review.active_path.clone()).flatten()
 }
 
 /// File paths of custom diff `id` owned by `plugin` (for `ui.fileTree`).

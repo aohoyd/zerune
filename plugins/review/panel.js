@@ -43,6 +43,7 @@ function evictSessions(env, keepSid) {
             continue;
         }
         order.splice(i, 1);
+        if (!env.request) env.threads?.forget(oldSid);
         const oldDoc = env.docs[oldSid];
         if (oldDoc != null) {
             oldDoc.Close();
@@ -429,10 +430,10 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
         },
         headerItems
     );
-    const filter = view.Memo("review-filter-slot", `${env.filter.Version()}:${look}`, () =>
+    const filter = view.Memo("review-filter-slot", `${sid}:${env.filter.Version()}:${look}`, () =>
         ui.col({ w: "full" }, [
             ui.field({
-                key: "review-filter",
+                key: env.request ? "request-review-filter" : "review-filter",
                 editor: env.filter,
                 variant: "filter",
                 placeholder: env.I18n.T("ui.sessionReviewV2.filterFiles"),
@@ -442,7 +443,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
     const listVer = query === "" ? treeVer : doc.Version();
     const list = view.Memo(
         "review-tree-slot",
-        `${sid}:${status}:${totals.files}:${JSON.stringify([allowed, threads?.counts, threads?.general.length])}:${query}:${active || ""}:${listVer}:${String(compact)}:${look}`,
+        `${sid}:${status}:${totals.files}:${JSON.stringify([allowed, threads?.counts, threads?.general.length, threads?.statusLabel])}:${query}:${active || ""}:${listVer}:${String(compact)}:${look}`,
         () => {
             // `session-review-v2-sidebar-viewport` (`padding: 4px 8px 12px`) + `px-2 py-2 text-12-regular text-text-weak`
             // (`panel.tsx:448-462`; `.text-12-regular` resolves via `utilities.css:21-28` + `theme.css:8,16` to `--font-size-small: 13px`, `--line-height-large: 150%` = `19.5px`).
@@ -470,7 +471,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
                 return sidebarMessage("review-tree-empty", env.I18n.T("sidebar.noChanges"), true);
             }
             if (allowed?.length === 0 && !threads?.general.length)
-                return sidebarMessage("review-tree-empty", env.I18n.T("comments.noFileComments"), true);
+                return sidebarMessage("review-tree-empty", threads?.statusLabel || env.I18n.T("comments.noFileComments"), true);
             const treeProps = {
                 tree: doc.Tree(),
                 allowed: allowed || env.request?.paths,
@@ -500,16 +501,18 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
 
 // The arrows and the position shown when the sidebar is closed track
 // individual comments while the comments filter is on, and files otherwise.
-function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, compact, count, comments, base) {
+function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, compact, count, comments, base, stacked) {
     const length = comments?.length ?? order.length;
     const index = comments ? comments.index : active != null ? order.indexOf(active) : -1;
     const previous = comments ? comments.previous : order.length ? order[(Math.max(0, index) + order.length - 1) % order.length] : null;
     const next = comments ? comments.next : order.length ? order[((index < 0 && !continuous.enabled(env, sid) ? 0 : index) + 1) % order.length] : null;
     const focus = comments ? comments.focus : path => panel.focus(env, sid, path);
+    env.request?.bindNavigation(order, previous, next, focus);
     const expandMode = continuous.expandMode(env,sid);
     const diffStyle = env.style.Get().diffStyle;
     const themeKey = `${env.Theme.Current().id}:${String(view.dark)}`;
-    const look = `${env.I18n.Locale().id}:${themeKey}`;
+    const retry = continuous.retry(env, doc, order);
+    const look = `${env.I18n.Locale().id}:${themeKey}:${retry ? doc.Error() : ""}`;
     let shutMeta = "";
     if (!opened) {
         const totals = doc.Totals();
@@ -517,7 +520,7 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, comp
     }
     return view.Memo(
         "review-toolbar-slot",
-        `${sid}:${active || ""}:${length}:${index}:${treeVer}:${String(opened)}:${side}:${String(compact)}:${expandMode}:${diffStyle}:${continuous.enabled(env,sid)}:${continuous.filtered(env,sid)}:${count}:${JSON.stringify([previous, next])}:${shutMeta}:${look}`,
+        `${sid}:${active || ""}:${length}:${index}:${treeVer}:${String(opened)}:${side}:${String(compact)}:${stacked}:${expandMode}:${diffStyle}:${continuous.enabled(env,sid)}:${continuous.filtered(env,sid)}:${count}:${JSON.stringify([previous, next])}:${shutMeta}:${look}`,
         () => {
             const start = [];
             let metaRow = null;
@@ -547,9 +550,7 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, comp
                         : { key: "review-collapsed-meta", h: 24, gap: 8, pr: 8, align: "center", shrink: true, minW: 0, clip: true },
                     meta
                 );
-                if (!stacked) {
-                    start.push(metaRow);
-                }
+                start.push(metaRow);
             }
             start.push(
                 arrow(
@@ -572,7 +573,9 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, comp
                 )
             );
             const segments = env.headerActions ? [...env.headerActions] : [];
-            if (!env.request) segments.push(continuous.control(env, sid, count));
+            if (retry) segments.push(retry);
+            const reading = continuous.control(env, sid, count);
+            if (!stacked || !opened) segments.push(reading);
             segments.push(
                 ui.segmented({
                     key: "review-expand-seg",
@@ -624,64 +627,35 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, comp
             // Match the trailing Open in action and toggle clearance in packages/desktop/plugins/file/panel.js.
             if (active && !cards.virtual(active) && !env.request) segments.push(ui.openInButton({ key: "review-open-in", path: active }));
             const shutEnd = !opened && side === "end";
+            const inset = {pl: opened || shutEnd ? 8 : 46, pr: shutEnd ? 54 : 12};
+            const navigation = ui.row({key: "review-toolbar-start", align: "center", shrink: true, minW: 0}, start);
+            // packages/desktop/plugins/review/panel.js reserves the toggle's corner.
+            // Our extra reading controls overlap the arrows in a single narrow row.
             if (stacked) {
-                const startRow = ui.row({ key: "review-toolbar-start", align: "center", shrink: false }, start);
-                const segRow = ui.row(
-                    metaRow != null
-                        ? { key: "review-toolbar-segments", gap: 6, align: "center", shrink: true, minW: 0, wrap: true }
-                        : { key: "review-toolbar-segments", w: "full", gap: 6, align: "center", shrink: true, minW: 0, wrap: true },
-                    segments
-                );
-                return ui.col({ w: "full", shrink: false }, [
-                    ui.row(
-                        {
-                            key: "review-toolbar",
-                            w: "full",
-                            h: 48,
-                            pl: opened || shutEnd ? 8 : 46,
-                            pr: shutEnd ? 46 : 8,
-                            gap: 4,
-                            align: "center",
-                            fill: "bg-base",
-                            clip: true,
-                        },
-                        metaRow != null ? [metaRow] : [startRow]
-                    ),
-                    ui.row(
-                        {
-                            key: "review-toolbar-actions",
-                            w: "full",
-                            px: 8,
-                            pt: 1,
-                            pb: 8,
-                            gap: 6,
-                            align: "center",
-                            justify: "between",
-                            wrap: true,
-                            fill: "bg-base",
-                            clip: true,
-                        },
-                        metaRow != null ? [startRow, segRow] : [segRow]
-                    ),
-                    ui.divider({ color: "border-base" }),
+                const row = {w: "full", align: "center", wrap: true, gap: 6};
+                return ui.col({w: "full", fill: "bg-base"}, [
+                    ui.row({key: "review-toolbar", ...row, ...inset, pt: 10, pb: 6}, [
+                        navigation, ...(opened ? [reading] : []),
+                    ]),
+                    ui.row({key: "review-toolbar-segments", ...row, px: 8, pb: 8}, segments),
+                    ui.divider({color: "border-base"}),
                 ]);
             }
-            return ui.col({ w: "full", h: 48, shrink: false }, [
+            return ui.col({ w: "full", h: 48 }, [
                 ui.row(
                     {
                         key: "review-toolbar",
                         w: "full",
                         grow: 1,
                         minH: 0,
-                        pl: opened || shutEnd ? 8 : 46,
-                        pr: shutEnd ? 54 : 12,
+                        ...inset,
                         gap: compact ? 4 : 8,
                         align: "center",
                         fill: "bg-base",
                         clip: true,
                     },
                     [
-                        ui.row({ key: "review-toolbar-start", align: "center", shrink: true, minW: 0, clip: true }, start),
+                        navigation,
                         ui.spacer(),
                         ui.row({ key: "review-toolbar-segments", gap: 12, align: "center", shrink: false }, segments),
                     ]
@@ -716,11 +690,20 @@ panel.wide = function (env, view, props) {
     const { all, threads, allowed, order, active, single, count } = continuous.model(env, sid, doc, cur.order);
     const bar = env.Layout.PanelSidebar();
     const compact = props.width > 0 && props.width < 420;
+    const maxW = Math.min(480, Math.max(200, props.width * 0.6));
+    const diffWidth = props.width - (bar.opened ? Math.min(bar.width, maxW) : 0);
+    const stacked = !!env.request && diffWidth < (bar.opened ? 460 : 720);
     const comments = continuous.navigation(env, sid, doc, order, active, threads);
-    const main = [toolbar(env, view, sid, doc, order, active, bar.opened, cur.treeVersion, bar.side, compact, count, comments, base)];
+    const main = [toolbar(env, view, sid, doc, order, active, bar.opened, cur.treeVersion, bar.side, compact, count, comments, base, stacked)];
     const hasRows = doc.Totals().files > 0;
     if (env.notice) main.push(ui.text(env.notice, { px: 16, wrap: true, color: "text-weak" }));
-    if (single) {
+    if (env.request) {
+        const notice = env.request.contextNotice(all, continuous.expandMode(env, sid) === "expand");
+        if (notice) main.push(ui.text(notice, {px: 16, wrap: true, color: "text-weak"}));
+    }
+    if (env.request?.message && (!all || !env.request.groupPaths.length)) {
+        main.push(ui.text(env.request.message, {pad: 16, wrap: true, color: "text-weak"}));
+    } else if (single) {
         // Keep the file restriction from packages/desktop/plugins/review/panel.js
         // while using the same verified source windows and gutter as Continuous.
         main.push(continuous.document(env, sid, doc, threads, order, active));
@@ -732,19 +715,13 @@ panel.wide = function (env, view, props) {
         main.push(failed(env, view, doc, doc.Error() || ""));
     } else if (status === "no-vcs") {
         main.push(noGit(env));
-    } else if (env.request?.message) {
-        main.push(ui.text(env.request.message,{pad:16,wrap:true,color:"text-weak"}));
     } else if (!hasRows) {
         main.push(emptyChanges(env));
     } else {
         const diffProps = {
-            diff: env.request?.preview ?? doc,
-            revealLine: env.request?.revealLine,
-            revealSide: env.request?.revealSide,
-            revealToken: env.request?.revealToken,
+            ...(env.request ? env.request.renderProps(active) : {diff: doc, onAnnotation: threads?.onAnnotation}),
             annotations: env.request?.annotations ?? threads?.annotations(false),
             attachHunkLabel: env.request ? undefined : env.I18n.T("finding.attach"),
-            onAnnotation: env.request?.onAnnotation ?? threads?.onAnnotation,
             mode: env.style.Get().diffStyle,
             expand: env.expand.Get().expandMode === "expand",
             grow: 1,
@@ -754,7 +731,6 @@ panel.wide = function (env, view, props) {
         }
         main.push(ui.diffView(diffProps));
     }
-    const maxW = Math.min(480, Math.max(200, props.width * 0.6));
     if (base?.status) main.push(base.status);
     if (!bar.opened && !env.request) main.push(env.localFooter(sid, doc, threads, order));
     return ui.panelSidebar({ id: "review", maxWidth: maxW }, [
@@ -778,6 +754,7 @@ panel.mobile = function (env, view, props) {
     const controls = ui.row({ align: "center", minW: 0, shrink: true }, [
         panel.title(env, view, sid, "narrow-review-scope"),
         ...(base ? [base.button()] : []),
+        ...[continuous.retry(env, doc, order)].filter(Boolean),
         continuous.control(env, sid, count),
     ]);
     const title = base?.status ? ui.col({ minW: 0, shrink: true }, [controls, base.status]) : controls;

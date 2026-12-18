@@ -105,15 +105,23 @@ module.exports = plugin.defineWindow((ctx) => {
         mobile: { title: I18n.T("mobile.title", { count: 0 }), order: 10, kind: "tab" },
         onClose(props) {
             if (props.sessionId !== "board" && props.sessionId === Sessions.Routed()?.id) env.bases.reset();
+            if (props.sessionId !== "board") env.threads.forget(props.sessionId);
             requests.release(props.sessionId);
         },
         render(view, props) {
             const source = requests.source(view, props);
-            if (!source && props.sessionId === "board") return requests.emptyBoard(props.placement);
+            if (source && props.sessionId === env.routedId) env.threads.suspend();
+            if (!source && props.sessionId === "board") return null;
             if (!source && props.placement === "mobile") {
                 return getPanel().mobile(env, view, props);
             }
-            return getPanel().wide(source || env, view, props);
+            const body = getPanel().wide(source || env, view, props);
+            if (!source?.back) return body;
+            const ui = require("@opencode/ui");
+            return ui.col({w: "full", h: "full"}, [
+                source.back, ui.divider({color: "border-weak"}),
+                ui.col({w: "full", minH: 0, grow: 1}, [body]),
+            ]);
         },
     });
 
@@ -161,7 +169,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
     ctx.AddMcpTool({
         name: "open_diff",
-        description: "Open the Changes diff view in the Zerune side panel, optionally scoped to a mode and file.",
+        description: "Open the Changes diff view in the OpenCode (Rune) side panel, optionally scoped to a mode and file.",
         inputSchema: {
             type: "object",
             properties: {
@@ -173,7 +181,7 @@ module.exports = plugin.defineWindow((ctx) => {
             additionalProperties: false,
         },
         call(args, context) {
-            const sid = context.sessionId;
+            const sid = context.targetSessionId || context.sessionId;
             const mode = args.mode;
             if (mode != null && VIEWS[mode] == null) {
                 throw new Error(`Invalid diff mode '${mode}'`);
@@ -182,7 +190,6 @@ module.exports = plugin.defineWindow((ctx) => {
                 throw new Error(`Invalid diff view '${args.view}'`);
             }
             const p = getPanel();
-            requests.selectLocal(sid);
             if (mode) {
                 p.setSource(env, sid, VIEWS[mode]);
             }

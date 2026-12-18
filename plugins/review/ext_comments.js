@@ -3,12 +3,7 @@ const collapsed = { kind: "collapsed" };
 function stepDrawer(state, event) {
     switch (event.kind) {
         case "toggle":
-            return state.kind === "expanded" ? collapsed : { kind: "expanded", selected: null };
-        case "toggleComment":
-            if (state.kind !== "expanded") return state;
-            return { kind: "expanded", selected: state.selected === event.id ? null : event.id };
-        case "showComment":
-            return { kind: "expanded", selected: event.id };
+            return state.kind === "expanded" ? collapsed : { kind: "expanded" };
         default:
             return state;
     }
@@ -59,12 +54,12 @@ function attach(ctx, refresh) {
         if (c.visibility === "pinnedSent") parts.push(tr("sent"));
         return parts.join(" · ");
     }
-    async function add(sid, r, placement) {
+    async function add(sid, r, placement, currentView) {
         const owner = sessions.Routed();
         if (owner?.id !== sid) return;
         const body = await dialog.PromptAsync({ multiline: true, title: tr("add"), confirmLabel: tr("add") });
         const current = sessions.Routed();
-        if (!body?.trim() || current?.id !== sid || current.serverId !== owner.serverId) return;
+        if (!body?.trim() || current?.id !== sid || current.serverId !== owner.serverId || !currentView()) return;
         try {
             comments.ReviewAdd(sid, r.reference, body, placement);
         } catch (e) {
@@ -72,7 +67,7 @@ function attach(ctx, refresh) {
         }
         refresh();
     }
-    async function actions(sid, api, selected) {
+    async function actions(sid, api, selected, currentView) {
         const c = comments.ReviewList(sid, selected.snapshot.review.url).find((c) => c.id === selected.id);
         if (!c) return;
         const pin = ["pinned", "pinnedSent"].includes(c.visibility) ? "unpin" : "pin";
@@ -83,7 +78,7 @@ function attach(ctx, refresh) {
                 label: tr(c.publication.kind === "posted" ? "viewPost" : "post"),
             });
         const choice = await dialog.SelectAsync({ title: tr("actions"), body: c.body, options });
-        if (!choice) return;
+        if (!choice || !currentView()) return;
         if (choice === "publish") api.publishComment(sid, c);
         else if (choice === "edit") {
             const body = await dialog.PromptAsync({
@@ -92,95 +87,88 @@ function attach(ctx, refresh) {
                 initial: c.body,
                 confirmLabel: tr("save"),
             });
-            if (body?.trim()) comments.ReviewAction(c.id, choice, body);
+            if (body?.trim() && currentView()) comments.ReviewAction(c.id, choice, body);
         } else comments.ReviewAction(c.id, choice);
         refresh();
     }
+    const changes = ctx.GetService("Contracts").Use("change-request.changes");
+    const requests = ctx.GetService("Contracts").Use("change-request.review");
+    const drafts = ctx.GetService("Contracts").Use("change-request.drafts");
+    const system = ctx.GetService("System");
     return (view, sid, r, e, api) => {
-        // Live Git publication receipts have no private edit/send actions on the snapshot board.
-        const owned = id => comments.ReviewList(id, r.url).filter(c => !c.sourceId);
-        const local = !r.url ? [] : sid === "board" ? sessions.List({ directory: r.directory }).flatMap(session => owned(session.id)) : owned(sid);
+        if (r.kind !== "ready") return;
+        const board = sid === "board";
+        // Private review notes belong only to the chat that created them.
+        const local = board ? [] : comments.ReviewList(sid, r.url).filter(c => !c.sourceId);
         const receipts = new Map();
         for (const c of local) {
             if (c.publication.kind === "posted") receipts.set(c.id, c.publication.url);
         }
-        // A copied marker alone cannot hide another reviewer's comment.
-        const records = local.concat((api.discussions?.(sid) || []).filter(c =>
-            !c.url || receipts.get(c.localId) !== c.url));
-        const byId = new Map(), inline = [], rows = [];
-        const file = e.fileRefs?.[e.active];
-        for (const c of records) {
-            byId.set(c.id, c);
-            const p = c.placement,
-                active = file && p.oldPath === file.oldPath && p.newPath === file.newPath;
-            const anchored = p.kind === "inline" && c.snapshot.base === r.base && c.snapshot.head === r.head;
-            if (anchored && active && !e.message && c.visibility !== "sent") {
-                inline.push({
-                    id: c.id,
-                    path: e.active,
-                    side: p.side,
-                    startLine: p.startLine,
-                    endLine: p.endLine,
-                    heading: heading(c),
-                    body: c.body,
-                    severity: c.author.kind === "agent" ? c.author.severity : undefined,
+        // A refresh can finish while the submission preview hides Changes.
+        // Copy each published collection across the VM boundary only once.
+        if (r.discussionGeneration && e.discussionGeneration !== r.discussionGeneration) {
+            e.remoteThreads = api.discussions(sid);
+            e.discussionGeneration = r.discussionGeneration;
+        }
+        const remote = e.remoteThreads || [];
+        // Only a matching receipt can identify a local copy. Keep remote
+        // conversations intact when the published note has replies.
+        if (board && (e.draftRevision !== r.draftRevision || e.draftParents !== e.remoteThreads)) {
+            e.draftRevision = r.draftRevision;
+            e.draftParents = e.remoteThreads;
+            e.drafts = drafts.Get()?.view(r.reference) || [];
+        }
+        const records = board ? (e.drafts || []).concat(remote) : local.concat(remote.filter(c =>
+            !c.url || receipts.get(c.localId) !== c.url || c.replies?.length));
+        const currentView = () => e.current() && (board ? !!changes.Get() : sessions.Routed()?.id === sid) &&
+            requests.Get()?.info(sid)?.reference === r.reference;
+        async function onAnnotation(event, c) {
+            if (!currentView()) return;
+            const draft = event => drafts.Get()?.act(r.reference, event);
+            if (c?.author.kind === "forge") {
+                const choice = ["attach", "reply"].includes(event.action) ? event.action : await dialog.SelectAsync({
+                    title: heading(c), body: discussionBody(c), options: [
+                        ...(c.canReply ? [{value: "reply", label: i18n.T("forge.reply")}] : []),
+                        {value: "open", label: i18n.T("forge.open")},
+                        ...(c.attach ? [{value: "attach", label: tr("attach")}] : []),
+                    ],
                 });
-            }
-            if (e.drawer.kind === "expanded") {
-                const expanded = e.drawer.selected === c.id;
-                rows.push(commentRow("comment-" + c.id, heading(c) + " · " + (location(p, tr) || c.body.split("\n")[0]),
-                    () => {
-                        e.drawer = stepDrawer(e.drawer, { kind: "toggleComment", id: c.id });
-                        if (anchored && e.focus) {
-                            e.focus(p.newPath || p.oldPath);
-                            e.revealSide = p.side;
-                            e.revealLine = p.startLine;
-                            e.revealToken = (e.revealToken || 0) + 1;
-                        }
-                        refresh();
-                    }));
-                if (expanded) {
-                    rows.push(ui.text(c.body, { size: 13, wrap: true, px: 8 }));
-                    if (sid !== "board") {
-                        const remote = c.author.kind === "forge";
-                        rows.push(ui.button({ text: tr(remote ? "attach" : "actions"), size: "small", variant: "ghost",
-                            onPress: () => remote ? attachDiscussion(ctx, sid, r, e, c) : actions(sid, api, c) }));
-                    }
+                if (!currentView()) return;
+                if (choice === "open") system.OpenExternal(c.url || r.url);
+                if (choice === "reply" && c.canReply) draft({kind: "reply", id: c.id});
+                if (choice === "attach" && c.attach) {
+                    if (board) draft({kind: "discuss", id: c.id});
+                    else attachDiscussion(ctx, sid, r, e, c);
                 }
+                return;
             }
-        }
-        e.annotations = inline;
-        e.onAnnotation = (event) => {
-            if (event.value) {
-                const c = byId.get(event.value);
-                if (!c) return;
-                if (sid === "board" || c.author.kind === "forge") {
-                    e.drawer = stepDrawer(e.drawer, { kind: "showComment", id: c.id });
-                    refresh();
-                } else return actions(sid, api, c);
-            } else if (sid !== "board" && event.path && event.side && event.first && event.last) {
+            if (board) {
+                if (c?.draft) return draft({kind: "actions", id: c.id});
+                if (!event.value && event.path && event.side && event.first && event.last)
+                    return draft({kind: "inline", path: event.path, side: event.side, first: event.first, last: event.last});
+                return;
+            }
+            if (c) return actions(sid, api, c, currentView);
+            if (!event.value && event.path && event.side && event.first && event.last) {
                 const f = e.fileRefs[event.path];
-                if (f)
-                    return add(sid, r, {
-                        kind: "inline",
-                        path: event.side === "old" ? f.oldPath : f.newPath,
-                        otherPath: event.side === "old" ? f.newPath : f.oldPath,
-                        side: event.side,
-                        startLine: event.first,
-                        endLine: event.last,
-                    });
+                if (f) return add(sid, r, {
+                    kind: "inline",
+                    path: event.side === "old" ? f.oldPath : f.newPath,
+                    otherPath: event.side === "old" ? f.newPath : f.oldPath,
+                    side: event.side,
+                    startLine: event.first,
+                    endLine: event.last,
+                }, currentView);
             }
-        };
-        const footer = [];
-        if (r.discussionError) footer.push(ui.text("Could not load forge comments: " + r.discussionError, { wrap: true, size: 12 }));
-        if (records.length) {
-            footer.push(ui.divider({ color: "border-base" }), disclosure(records.length, e.drawer.kind === "expanded", () => {
-                e.drawer = stepDrawer(e.drawer, { kind: "toggle" });
-                refresh();
-            }));
-            if (rows.length) footer.push(ui.col({ w: "full", maxH: 180, scrollY: true }, rows));
         }
-        return ui.col({ w: "full", px: 8 }, footer);
+        if (!e.renderThreads) e.renderThreads = require("./request_threads").attach(e, refresh,
+            board ? thread => drafts.Get()?.act(r.reference, {kind: "focus", thread, path: e.active}) : null);
+        e.renderThreads(r, records, heading, onAnnotation, board && changes.Get()?.target, board);
+        if (r.discussionError) return ui.col({w: "full", px: 8}, [
+            ui.text(i18n.T("request.discussionError"), {wrap: true, size: 12, help: r.discussionError}),
+            ui.button({text: i18n.T("common.retry"), size: "small", variant: "ghost",
+                onPress: () => api.retryDiscussions(sid, r.reference)}),
+        ]);
     };
 }
 // Match the review file tree's root folder row (opencode_ui::panel_chrome::PIERRE).

@@ -149,7 +149,7 @@ pub enum Request {
     /// Opens a path in one of the apps `Workspace:OpenInApps` lists.
     OpenIn { app: String, path: String },
     OpenSettings(Option<String>),
-    NewDraft { directory: String, prompt: String, review: Option<Box<crate::line_comments::review::context::Context>> },
+    NewDraft { directory: String, prompt: String, review: Option<Box<crate::line_comments::review::context::Context>>, bookmark: Option<Box<str>> },
     ReviewChange(Box<crate::plugin_host::services::comments::reviews::Change>),
     /// A draft on a listed server (`Layout:OpenDraft`); `server` None for the window's.
     OpenDraft { server: Option<String>, directory: String, prompt: String },

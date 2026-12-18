@@ -7,6 +7,8 @@ function step(state, event) {
     switch (event.kind) {
         case "reset":
             return idle;
+        case "resume":
+            return event.selection || idle;
         case "file":
             return {kind : "file", sid : event.sid, path : event.path};
         case "thread":
@@ -21,15 +23,55 @@ function attach(ctx, env, refresh) {
     const dialog = ctx.GetService("Dialog"), workspace = ctx.GetService("Workspace");
     const toast = ctx.GetService("Toast");
     const tr = (key) => env.I18n.T("comments." + key);
-    let state = idle, retained = null;
+    let state = idle, retained = null, displayed = null;
+    const bookmarks = new Map();
+    function identity(sid, doc) {
+        const session = sessions.Routed();
+        return session?.id === sid && doc ? JSON.stringify([session.serverId, sid, session.directory,
+            doc.Source(), doc.BranchBase()]) : null;
+    }
+    function leave(save) {
+        if (save && displayed) {
+            const {sid, key} = displayed;
+            const value = JSON.stringify({key, selection: state, query: env.filter.Text()});
+            // Eight 4 KiB bookmarks, including the key and map entry. Re-read local
+            // records synchronously so drafts edited while hidden are immediately current.
+            if (3 * (value.length + sid.length) + 256 <= 4096) {
+                if (bookmarks.size >= 8) bookmarks.delete(bookmarks.keys().next().value);
+                bookmarks.set(sid, value);
+            }
+        }
+        displayed = null;
+        state = step(state, {kind: "reset"});
+        retained = null;
+    }
+    function suspend() {
+        if (displayed) leave(true);
+    }
+    function resume(sid, doc) {
+        const key = identity(sid, doc);
+        if (!key || key === displayed?.key) return;
+        leave(true);
+        const saved = bookmarks.get(sid);
+        bookmarks.delete(sid);
+        const mark = saved && JSON.parse(saved);
+        const match = mark?.key === key;
+        displayed = {sid, key};
+        state = step(state, {kind: "resume", selection: match && mark.selection});
+        const query = match ? mark.query : "";
+        if (env.filter.Text() !== query) env.filter.SetText(query);
+    }
+    function forget(sid) {
+        bookmarks.delete(sid);
+        if (displayed?.sid === sid) leave(false);
+        env.forge.forget(sid);
+    }
     const update = (event) => {
         state = step(state, event);
         refresh();
     };
-    sessions.RoutedChanged.Connect(() => {
-        state = idle;
-        retained = null;
-    });
+    sessions.RoutedChanged.Connect(suspend);
+    ctx.Disposing.Connect(() => { leave(false); bookmarks.clear(); });
 
     function owner(sid) {
         return comments.ReviewLocalContext(sid);
@@ -102,9 +144,13 @@ function attach(ctx, env, refresh) {
         workspace.OpenFile(sid, path, opts);
     }
     function focusPath(sid, path) {
+        resume(sid, env.docs[sid] || require("./panel").doc(env, sid));
+        if (displayed?.sid !== sid) return;
         update({kind : "file", sid, path});
     }
     function focusThread(sid, id, doc) {
+        resume(sid, doc);
+        if (displayed?.sid !== sid) return false;
         const remote = id.startsWith("forge:");
         const record = remote ? env.forge.rows(sid, doc, new Set(require("./panel").cachedTree(env, sid).order)).find(c => c.id === id) :
             comments.ReviewLocalList(sid, id, true)[0];
@@ -147,6 +193,9 @@ function attach(ctx, env, refresh) {
         state = step(state, {kind : "reset"});
     }
     function model(sid, doc, paths, withContext = false) {
+        resume(sid, doc);
+        const target = displayed;
+        const fresh = () => target && target === displayed && target.key === identity(sid, doc);
         const reference = owner(sid)?.reference;
         if (!reference && sessions.Routed()?.id !== sid) return null;
         const selected = state.sid === sid ? state : idle;
@@ -168,28 +217,16 @@ function attach(ctx, env, refresh) {
             }
             byId.set(c.id, c);
         }
-        const groups = new Map(), general = [];
+        const { groups, general, extras, counts } = cards.groupThreads(env, byId, changed);
         let localCount = 0;
         for (const c of byId.values()) {
             if (!c.forge) localCount++;
-            const path = c.file || c.projected?.path || c.displayPath || c.placement.path;
-            if (!path) {
-                general.push(c);
-                continue;
-            }
-            if (!groups.has(path)) groups.set(path, []);
-            groups.get(path).push(c);
         }
-        const extras = [...groups.keys()].filter((p) => !changed.has(p));
         const virtual = cards.generalPath(env);
-        const counts = groups.size ? Object.fromEntries([...groups].map(([path, rows]) => [path, String(rows.length)])) : undefined;
-        if (general.length) groups.set(virtual, general);
-        // Header cards come first. Native drafts precede annotations on a shared row.
-        for (const group of groups.values()) {
-            group.sort((a, b) => (a.displayRow ?? -1) - (b.displayRow ?? -1) || Number(!!b.file) - Number(!!a.file));
-        }
         const picked = byId.get(selectedId);
-        if (selected.kind === "thread" && !picked) reset();
+        if (picked && selectedId !== selected.id) state = step(state, {kind: "thread", sid, id: selectedId});
+        const statusLabel = env.forge.pendingLabel(sid, doc);
+        if (selected.kind === "thread" && !picked && !statusLabel) reset();
         const pick =
             selected.kind === "file" ? selected.path : picked?.file || picked?.projected?.path || picked?.displayPath || picked?.placement.path || (picked && virtual);
         const current = doc.Active();
@@ -199,6 +236,7 @@ function attach(ctx, env, refresh) {
         const auto = changed.has(current) || groups.has(current) ? current : paths[0] || extras[0] || (general.length ? virtual : null);
         const active = pick && groups.has(pick) ? pick : auto;
         function attachToChat(id) {
+            if (!fresh()) return;
             const c = byId.get(id);
             if (c?.forge) return env.forge.action(sid, doc, c, "attach");
             if (sessions.Routed()?.id === sid && (byId.get(id)?.file || owns(sid, reference)))
@@ -217,6 +255,7 @@ function attach(ctx, env, refresh) {
         }
         return {
             active,
+            statusLabel,
             extras,
             general,
             picked,
@@ -231,6 +270,7 @@ function attach(ctx, env, refresh) {
             onAnnotation : safelyEvent,
         };
         async function safelyEvent(event) {
+            if (!fresh()) return;
             const c = byId.get(event.value);
             if (c?.forge) {
                 const choice = event.action && event.action !== "menu" ? event.action : await dialog.SelectAsync({
@@ -247,6 +287,7 @@ function attach(ctx, env, refresh) {
             const open = safely(() => jump(sid, reference, c));
             if (event.path) return open();
             const post = env.forge.postLabel(sid, doc);
+            const destination = post && env.forge.visible(sid, doc);
             const answer = await dialog.SelectAsync({
                 title : tr("actions"),
                 body : c.body,
@@ -257,14 +298,18 @@ function attach(ctx, env, refresh) {
                     {value : "resolve", label : tr("resolve")}
                 ]
             });
+            if (!fresh() || !owns(sid, reference)) return;
             if (answer === "open") return open();
             if (answer === "attach") return attachToChat(c.id);
-            if (answer === "post") return env.forge.publish(sid, doc, c.id);
+            if (answer === "post" && destination && destination === env.forge.visible(sid, doc))
+                return env.forge.publish(sid, doc, c.id);
             if (answer === "resolve") resolve(c.id);
         }
     }
     return {
         model,
+        suspend,
+        forget,
         focusPath,
         focusThread,
         reset,

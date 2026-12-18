@@ -42,6 +42,8 @@ type SemanticToken =
     | "status-warning" // Needs attention.
     | "status-danger" // Failed, blocked or destructive.
     | "status-info" // Neutral information.
+    | "badge-success-bg" // A translucent badge background tinted with status-success. Since 1.20.
+    | "badge-muted-bg" // A translucent badge background tinted with text-muted. Since 1.20.
     | "status-success-bg" // A tinted background for success callouts and banners. Since 1.5.
     | "status-warning-bg" // A tinted background for warning callouts and banners. Since 1.5.
     | "status-danger-bg" // A tinted background for danger callouts and banners. Since 1.5.
@@ -100,7 +102,7 @@ type MenuName = "session.panel" | "server.add" | "server.row" | "session.message
 type MenubarMenu = "app" | "file" | "edit" | "view" | "go" | "window" | "help";
 
 /** A fixed place in the app's shell that a slot fills. */
-type SlotName = "window.bottom" | "window.right" | "session.header" | "session.location.menu" | "session.panel.end" | "session.panel.new" | "session.panel.new.list" | "home.main" | "new-session.composer.after" | "session.message.footer" | "session.message.menu" | "sidebar.section" | "sidebar.header" | "sidebar.footer" | "window.overlay" | "window.top" | "composer.before" | "composer.toolbar" | "titlebar.end";
+type SlotName = "window.bottom" | "window.right" | "session.header" | "session.location.menu" | "session.panel.end" | "session.panel.new" | "session.panel.new.list" | "pull-requests.main" | "home.main" | "new-session.composer.after" | "session.message.footer" | "session.message.menu" | "sidebar.section" | "sidebar.header" | "sidebar.footer" | "window.overlay" | "window.top" | "composer.before" | "composer.toolbar" | "titlebar.end";
 
 /** A host settings page a settings page can add a section to. */
 type HostSettingsPage = "general" | "servers";
@@ -7314,7 +7316,7 @@ interface UiCodeViewProps {
 }
 
 /** Text displayed beneath a range in a custom diff document. Setting `focused` to true draws a ring around the card without scrolling or changing keyboard focus. */
-type DiffAnnotation = { id: string, path: string, side: CommentSide, startLine: number, endLine: number, heading: string, body: string, severity?: string, focused?: boolean };
+type DiffAnnotation = { id: string, path: string, side: CommentSide, startLine: number, endLine: number, heading: string, body: string, severity?: string, focused?: boolean, discussion?: { forge: string, time?: string, reply?: string, actions: string, toggle?: string, expanded?: boolean, replies?: { author: string, body: string, time?: string }[], outdated?: string, original?: string } };
 
 /** `ui.diffView` props. Native: hunk layout, intraline diffing, highlighting and comment anchors stay in the host. */
 interface UiDiffViewProps {
@@ -7394,15 +7396,21 @@ interface UiDiffViewProps {
     mode: DiffMode;
     /** Inline cards in a custom document, in display order. */
     annotations?: DiffAnnotation[];
-    /** Use the multi-file session review viewport. */
+    /** Use the multi-file Review viewport. */
     continuous?: boolean;
-    /** Limit a continuous session diff to discussions and their anchored ranges. */
+    /** Display owner of a custom document in the bundled Review plugin. Routes previous, next and context actions to onAnnotation. */
+    reviewOwner?: string;
+    /** Path of revealLine in a continuous custom document. */
+    reviewPath?: string;
+    /** File notes for published changes without text hunks. Incomplete patches cannot be marked Viewed. */
+    reviewNotices?: { path: string, text: string, incomplete: boolean }[];
+    /** Limit a continuous diff to discussions and their anchored ranges. */
     commentsOnly?: boolean;
     /** File order shared by the continuous viewport and its navigation controls. */
     reviewOrder?: string[];
     /** In session Review, draws a ring around the draft with this ID and shows it first among drafts on its line. */
     focusedDraft?: string;
-    /** Session-owned review ranges and verified source windows for the continuous viewport. */
+    /** Review ranges and verified source windows for the continuous viewport. */
     reviewRanges?: { path: string, side?: CommentSide, startLine?: number, endLine?: number, firstLine?: number, totalLines?: number, text?: string, draft?: boolean, pending?: boolean }[];
     /** Accessible hunk-header action label for session review attachments. */
     attachHunkLabel?: string;
@@ -7496,7 +7504,9 @@ interface UiFileTreeProps {
     cursor?: "default" | "pointer" | "text" | "grab" | "grabbing" | "not-allowed" | "move" | "col-resize" | "row-resize" | "ew-resize" | "ns-resize" | "nwse-resize" | "nesw-resize" | "crosshair" | "cell" | "zoom-in" | "zoom-out";
     /** The tree, from `Workspace.OpenTree`. */
     tree: FileTreeModel;
-    /** Shows only these workspace paths and the folders above them, all known at once: a change list rather than the folder's listing. */
+    /** Optional discussion counts by path in the review tree. */
+    commentCounts?: Record<string, string>;
+    /** For a workspace tree, filters the checkout to these paths and their parent folders. For a custom diff tree, supplies the complete file inventory, including paths outside the current preview document. */
     allowed?: string[];
     /** A change letter at the end of these paths' rows: `A`, `D` or `M`. */
     kinds?: Record<string, ChangeKind>;
@@ -9023,14 +9033,24 @@ interface DiffDocument {
     Source(): DiffSource;
     /** What it can compare in this checkout. */
     Sources(): DiffSource[];
-    /** Local checkout root and session-relative prefix (ending in slash when nonempty). With refs, includes the repository identity, local and remote refs, default ref and the remote matching an optional host/repository. Remote and custom documents return null. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
-    CheckoutAsync(withRefs?: boolean, targetRepo?: string): Promise<{ root: string, prefix: string, repository?: string, branch?: string, detached?: string, remote?: string, refs?: string[], defaultRef?: string, targetRemote?: string } | null>;
-    /** Changes when the visible local checkout HEAD, branch refs or remote configuration change. */
+    /** Returns the local checkout root and the session directory relative to it. The prefix is empty at the root and otherwise ends in `/`. With refs, includes remote names, branch refs, the default ref, the remote matching an optional host/repository and a resolved open or draft request. Its source and target include the host. Its first ref is the remote target, followed by verified aliases. Only with `withRefs=true` does `recheck=true` schedule a watcher refresh. While `requestPending` is true, use the last published metadata for display only. Poll `CheckoutAsync(true)` with a delay and a retry limit until `requestPending` clears. An unchanged result leaves `BranchRefsRevision()` unchanged. Remote and custom documents return null. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
+    CheckoutAsync(withRefs?: boolean, targetRepo?: string, recheck?: boolean): Promise<{ root: string, prefix: string, repository?: string, branch?: string, detached?: string, remote?: string, remotes?: string[], refs?: string[], defaultRef?: string, targetRemote?: string, requestPending?: boolean, request?: { forge: string, number: number, title: string, url: string, source: string, target: string, headBranch: string, baseBranch: string, refs: string[] } } | null>;
+    /** Changes when the visible local checkout HEAD, branch refs, remote configuration or resolved request change. */
     BranchRefsRevision(): number;
     /** Whether this session supports choosing a local checkout comparison base. */
     HasBranchBases(): boolean;
     /** Compact descriptor of the last completed user selection in the owning session, or null. Read after Diff.SelectionChanged. */
     Selection(): any;
+    /** For custom documents in the bundled Review plugin, returns the paths marked Viewed. */
+    Viewed(): string[];
+    /** For custom documents in the bundled Review plugin, detaches navigation and returns the last visible scroll offset, if available. Check Version before reuse. */
+    SuspendReview(): number | null;
+    /** For the bundled Review plugin, returns the evicted preview's scroll offset and zero-based active and Viewed indices in the original group, or null. */
+    EvictedReview(): { file?: number, offset?: number, viewed: number[] } | null;
+    /** Restores a Viewed mark when the bundled Review plugin reopens a group of the same published comparison. */
+    RestoreViewed(path: string): void;
+    /** For custom documents in the bundled Review plugin, queues verified head text for context expansion within the document budget. */
+    AttachReviewText(path: string, text: string): boolean;
     /** Freeze a verified hunk or physical source range into bounded text with its comparison reference. Throws when stale or unavailable. */
     CaptureSelection(selection: any): string;
     /** Reveal a verified local session file or side-aware range. Returns exact, stale or unavailable. Leaves the draft selection alone. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
@@ -10271,11 +10291,29 @@ interface CodeBlockActionSpec {
     run: (props: CodeBlockProps) => void;
 }
 
+/** A project on the selected server. */
+interface BoardProject {
+    /** Display name. */
+    name: string;
+    /** Checkout directory. */
+    directory: string;
+}
+
 /** What a slot's render receives. */
 interface SlotProps {
+    /**
+     * Project inventory on the Pull requests page.
+     * @since 1.16
+     */
+    projects?: BoardProject[];
+    /**
+     * Available height in points for the Pull requests page and window slots.
+     * @since 1.16
+     */
+    height?: number;
     /** Session slots: the session. */
     sessionId?: string;
-    /** Session slots: its workspace folder. */
+    /** The session's workspace folder, or the initial project directory for the Pull requests page. */
     directory?: string;
     /** `session.header`: the timeline is on screen. */
     active?: boolean;
@@ -10285,17 +10323,12 @@ interface SlotProps {
     shown?: boolean;
     /** New tab slots: the pane (`side`, `split`, or `bottom`). */
     pane?: string;
-    /** New tab, `window.bottom`, and `window.right` slots: the available width in points. */
+    /** New tab, Pull requests, `window.bottom`, and `window.right` slots: the available width in points. */
     width?: number;
-    /**
-     * `window.bottom` and `window.right` slots: the available height in points.
-     * @since 1.17
-     */
-    height?: number;
-    /** New tab slots: incremented when the user explicitly asked for this New tab, so its first field takes focus once. */
+    /** New tab slots: incremented when the user explicitly asked for this New tab, so its first field takes focus once. On the Pull requests page it identifies the current visit. */
     focusToken?: number;
     /**
-     * Home, draft, sidebar, and overlay slots: the active server key.
+     * Home, draft, sidebar, and overlay slots: the active server key. The Pull requests page receives the server key captured when it opened.
      * @since 1.14
      */
     server?: string;
@@ -10394,6 +10427,7 @@ interface SlotPropsMap {
     "session.panel.end": SessionPanelEndSlotProps;
     "session.panel.new": SessionPanelNewSlotProps;
     "session.panel.new.list": SessionPanelNewSlotProps;
+    "pull-requests.main": SlotProps;
     "home.main": HomeSlotProps;
     "new-session.composer.after": DraftSlotProps;
     "session.message.footer": MessageFooterSlotProps;
@@ -11691,8 +11725,11 @@ type LocalReviewContextWindow = { status: "loading" } | { status: "unavailable",
 /** Session-owned finding with the original placement. A renamed file can supply displayPath even when no line matches. With context in the comments view, displayRow gives the zero-based code row within the projected file, even when collapsed. Unmatched anchors omit it. */
 type LocalReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { local: { server: string, session: string, repository: string } }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, resolution: "open" | "resolved", placement: { kind: "general" } | { kind: "file", path: string } | { kind: "line", path: string, side: CommentSide, startLine: number, endLine: number, excerpt: string, sourceVersion?: string }, displayPath?: string, displayRow?: number, projected?: { path: string, side: CommentSide, startLine: number, endLine: number }, context?: LocalReviewContextWindow };
 
+/** Local review owner, stable source ID, optional GitHub review root or GitLab discussion ID for replies, selected branch base and branch refs revision. */
+type ReviewForgeOrigin = { reference: string, sourceId: string, threadId?: string, branchBase: string, revision: number };
+
 /** A local review-owned comment and its current panel state. */
-type ReviewCommentRecord = { id: string, body: string, createdAt: number, snapshot: { review: { server: string, session: string, url: string }, base: string, head: string }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, placement: { kind: "general" } | { kind: "inline", oldPath: string, newPath: string, side: CommentSide, startLine: number, endLine: number }, visibility: "visible" | "pinned" | "sent" | "pinnedSent", publication: Record<string, any> };
+type ReviewCommentRecord = { id: string, sourceId?: string, body: string, createdAt: number, snapshot: { review: { server: string, session: string, url: string }, base: string, head: string }, author: { kind: "user" } | { kind: "agent", label: string, severity: string }, placement: { kind: "general" } | { kind: "reply", threadId: string } | { kind: "inline", oldPath: string, newPath: string, side: CommentSide, startLine: number, endLine: number }, visibility: "visible" | "pinned" | "sent" | "pinnedSent", publication: Record<string, any> };
 
 /** An inline draft comment stored on the active session (`Comments.List`). */
 interface DraftComment {
@@ -12682,8 +12719,8 @@ interface LayoutService {
     ScrollSet(key: string, offset: number): void;
     /** Opens Settings at one of this plugin's pages, or at the top. */
     OpenSettings(pageId?: string): void;
-    /** Opens a new session draft with optional prompt text and a review snapshot that follows its first submission. */
-    NewDraft(directory: string, prompt?: string, review?: ReviewSnapshotSpec): void;
+    /** Opens an unsent session draft. The review snapshot follows its first submission. Only change-request may supply a window-local return bookmark. */
+    NewDraft(directory: string, prompt?: string, review?: ReviewSnapshotSpec, bookmark?: string): void;
     /** Opens a new session's draft in a folder on a listed server, with a prompt typed in. Does nothing while the server is not listed. */
     OpenDraft(spec: DraftSpec): void;
     /** Asks for a folder on a server and opens a draft there, as Add project does: the system's folder picker for this machine's server, the server's own folder browser for another. A server that is not listed yet (one the plugin just started) gets 30 seconds to be listed; a newer request replaces a waiting one. */
@@ -13720,6 +13757,12 @@ interface TimelineService {
 
 /** Inline draft line comments unified with the host's code and diff comment store. The window half only: `ctx.GetService("Comments")`. */
 interface CommentsService {
+    /** Only change-request may read the current request viewport or the return bookmark for the displayed chat, encoded as JSON. */
+    ReviewBookmark(sessionId?: string): string | null;
+    /** Only the bundled `change-request` plugin may call this method. Returns the GitLab discussion line-code prefix for a UTF-8 repository path. */
+    ReviewPathHash(path: string): string;
+    /** Only change-request may read its private collection for the active server, canonical request URL and provider account ID. Pass the exact previous text and replacement JSON to compare and save atomically. Returns saved after durable commit, or the current text on read or conflict. Empty text denotes an absent row. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
+    ReviewDraftsAsync(url: string, accountId: string, expected?: string, value?: string): Promise<string>;
     /** Reads the routed session review owner and the reference used to create local comments. */
     ReviewLocalContext(sessionId: string): { repository: string, reference: string } | null;
     /** Reads the selected line range in the routed review preview as a local placement. */
@@ -13734,6 +13777,10 @@ interface CommentsService {
     ReviewPromoteAsync(sessionId: string, reference: string, messageId: string, offset: number, body: string, placement: ReviewPlacementInput): Promise<string>;
     /** Reads open local findings or a single finding by ID, including resolved ones, with their current projection. Pass withContext=true to request comparison-side context for line placements. A loading context settles asynchronously. Read again when the diff document version changes. */
     ReviewLocalList(sessionId: string, id?: string, withContext?: boolean): LocalReviewCommentRecord[];
+    /** Only the change-request provider can save a hosted preview without binding the session. Use `general` for a draft, finding or new comment (source ID starting with `forge-new-`). For a reply, pass `general`, an `origin.sourceId` starting with `forge-reply-` and the parent `origin.threadId`. Omit `threadId` otherwise. An `inline` placement must match the original finding’s path, side and range length within one snapshot hunk. Include `endLine` even for one line. Resolves with the durable publication ID. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
+    ReviewForgePrepareAsync(sessionId: string, origin: ReviewForgeOrigin, snapshot: ReviewSnapshotSpec, placement: { kind: "general" } | { kind: "inline", path: string, otherPath?: string, side: CommentSide, startLine: number, endLine: number }, body: string): Promise<string>;
+    /** Projects inline forge excerpts onto the routed Git comparison in input order. Re-read on diff version changes. With context, unmatched ranges include the reason or loading state. */
+    ReviewForgeProject(sessionId: string, anchors: ReviewPlacementInput[], withContext?: boolean): { projected?: { path: string, side: CommentSide, startLine: number, endLine: number }, context?: LocalReviewContextWindow, displayRow?: number }[];
     /** Reads the selected review for a session. */
     ReviewContext(sessionId: string): ReviewContextInfo | null;
     /** Binds or clears the routed session review snapshot. */
@@ -13747,8 +13794,8 @@ interface CommentsService {
      * @since 1.16
      */
     ReviewAddAsync(sessionId: string, reference: string | undefined, body: string, placement: ReviewPlacementInput, severity?: string): Promise<string>;
-    /** Only the `change-request` provider may call this method. Use `claim` on the active review session to acquire the comment and its publication lock. While holding the claim, advance the publication with `preview`, `submit`, `uncertain` or `posted`. Use `release` when the action finishes or is cancelled. */
-    ReviewPublication(id: string, event: string, value?: string, inline?: boolean): Record<string, any> | null;
+    /** Only the `change-request` provider may call this method. Use `claim` on the active review session to acquire the comment and its publication lock. While holding the claim, advance the publication with `preview`, `submit`, `uncertain` or `posted`. Pass the original review owner on `submit` for prepared posts. Use `release` when the action finishes or is cancelled. */
+    ReviewPublication(id: string, event: string, value?: string, inline?: boolean, origin?: ReviewForgeOrigin): Record<string, any> | null;
     /** Requests pin, unpin, edit, remove, attach, send or local resolution in the owning session. Use `attach` to add an existing comment or agent finding to the chat draft without sending it. */
     ReviewAction(id: string, action: string, body?: string): boolean;
     /** Lists draft comments on the active session, optionally filtered to `file`. */

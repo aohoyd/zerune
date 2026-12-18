@@ -20,9 +20,11 @@ use crate::{App, Route};
 
 pub(crate) mod local;
 mod forge;
+pub(super) mod drafts;
 mod publication;
 mod promotions;
 mod binding;
+pub(crate) mod handoff;
 
 pub enum Change {
     Publish { id: String, event: review::publication::Event },
@@ -69,6 +71,7 @@ pub fn forget_draft(server: &str, draft: &str) {
 }
 
 pub fn promote(app: &mut App, from: &str, to: &str) {
+    handoff::promote(app, from, to);
     binding::move_to(key(app, from), key(app, to));
 }
 
@@ -389,7 +392,7 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
                 let Some(c) = store.reviews.get(&id) else {
                     if action == "attach"
                         && let Some(sid) = app.active_session_id()
-                        && store.session(sid).is_some_and(|s| s.list.iter().any(|c| c.id == id))
+                        && store.session(&app.comment_server_for_session(sid), sid).is_some_and(|s| s.list().iter().any(|c| c.id == id))
                     {
                         let action = Action::AttachDraft(sid.into());
                         cx::ask(&plugin, Request::ReviewChange(Box::new(Change::Action { id, action })));

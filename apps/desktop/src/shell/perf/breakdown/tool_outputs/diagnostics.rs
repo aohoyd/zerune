@@ -217,6 +217,7 @@ impl AllocatorDiagnostics {
 /// Top-level `"diagnostics"` payload attached to exported `rune.perf.v1` JSON.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(in crate::shell::perf) struct ExportDiagnostics {
+    pub(in crate::shell::perf::breakdown) review_retention: super::super::caches::ReviewRetention,
     pub(crate) tool_outputs: ToolOutputDiagnostics,
     pub(crate) pose_scroll: rune::present::PoseTelemetry,
     /// Optional: omitted until this window's perf panel has probed a timeline frame.
@@ -356,6 +357,8 @@ impl ExportDiagnostics {
         }
         out.write_all(b"\n    },\n    \"poseScroll\": ")?;
         crate::shell::perf::pose::write_json(&self.pose_scroll, out)?;
+        out.write_all(b",\n    \"reviewRetention\": ")?;
+        serde_json::to_writer(&mut *out, &self.review_retention)?;
         crate::shell::perf::timeline_veto::write_field(self.timeline_veto.as_ref(), out)?;
         if let Some(alloc) = &self.allocator {
             out.write_all(b",\n    \"allocator\": ")?;

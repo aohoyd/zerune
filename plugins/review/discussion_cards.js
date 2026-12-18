@@ -16,6 +16,28 @@ function filePath(placement, changed) {
     if (path.split("/").every(part => part && part !== "." && part !== "..")) return path;
 }
 
+// Keep the sidebar, the comments filter and the arrows in document order
+// (packages/desktop/plugins/review/panel.js), including virtual header rows.
+function groupThreads(env, byId, changed) {
+    const groups = new Map(), general = [];
+    for (const c of byId.values()) {
+        const path = c.file || c.projected?.path || c.displayPath || c.placement.path;
+        if (!path) {
+            general.push(c);
+            continue;
+        }
+        if (!groups.has(path)) groups.set(path, []);
+        groups.get(path).push(c);
+    }
+    const extras = [...groups.keys()].filter(p => !changed.has(p));
+    const counts = groups.size ? Object.fromEntries([...groups].map(([path, rows]) => [path, String(rows.length)])) : undefined;
+    if (general.length) groups.set(generalPath(env), general);
+    // Header cards come first. Native drafts precede annotations on a shared row.
+    for (const group of groups.values())
+        group.sort((a, b) => (a.displayRow ?? -1) - (b.displayRow ?? -1) || Number(!!b.file) - Number(!!a.file));
+    return { groups, general, extras, counts };
+}
+
 function sidebar(env, props, threads) {
     const rows = [];
     const count = threads?.general.length;
@@ -67,6 +89,7 @@ function annotation(env, c, inline) {
     const tr = (key, vars) => env.I18n.T("forge." + key, vars);
     const discussion = {
         forge: c.forge, time: time(env, c), actions: env.I18n.T("comments.actions"),
+        attach: c.attach,
         reply: c.canReply ? tr("reply") : undefined,
     };
     if (c.replies.length) {
@@ -82,9 +105,9 @@ function annotation(env, c, inline) {
         const status = c.context?.status === "loading" ? tr("locating") : tr("outdated");
         discussion.outdated = status + " · " + (p.side === "old" ? "−" : "+") + line;
         if (c.disclosure?.original === "expanded")
-            discussion.original = [c.context?.reason, p.excerpt].filter(Boolean).join("\n") || tr("unplaced");
+            discussion.original = [c.context?.reason, p.excerpt || p.original].filter(Boolean).join("\n") || tr("unplaced");
     }
     return {heading: c.author.label, body: c.body, discussion};
 }
 
-module.exports = {generalPath, virtual, filePath, sidebar, annotation, step};
+module.exports = {generalPath, virtual, filePath, groupThreads, sidebar, annotation, step};

@@ -1,0 +1,40 @@
+{
+  "default": [
+    {
+      "file": "src/session/scroll.rs",
+      "additions": 9,
+      "deletions": 1,
+      "patch": "--- a/src/session/scroll.rs\n+++ b/src/session/scroll.rs\n@@ -41,6 +41,14 @@\n impl Timeline {\n     fn restore(&mut self, tab: TabId) {\n-        self.scroll_to_end();\n+        let mark = self.positions.get(&tab);\n+        match mark {\n+            Some(anchor) => self.reveal(anchor),\n+            None => self.scroll_to_end(),\n+        }\n     }\n \n+    fn remember(&mut self, tab: TabId) {\n+        let anchor = self.first_visible();\n+        self.positions.insert(tab, anchor);\n+    }\n }\n"
+    },
+    {
+      "file": "src/session/timeline.rs",
+      "additions": 3,
+      "deletions": 1,
+      "patch": "--- a/src/session/timeline.rs\n+++ b/src/session/timeline.rs\n@@ -85,7 +85,9 @@\n pub fn leave(&mut self, id: TabId) {\n-    self.clear_view();\n+    self.timeline.remember(id);\n+    self.detach_view();\n }\n \n pub fn enter(&mut self, id: TabId) {\n     self.mount(id);\n+    self.timeline.restore(id);\n }\n"
+    },
+    {
+      "file": "src/session/state.rs",
+      "additions": 5,
+      "deletions": 0,
+      "patch": "--- a/src/session/state.rs\n+++ b/src/session/state.rs\n@@ -13,4 +13,9 @@\n struct SessionState {\n     current: TabId,\n+    positions: HashMap<TabId, Anchor>,\n }\n \n+struct Anchor {\n+    message: MessageId,\n+    offset: f32,\n+}\n"
+    },
+    {
+      "file": "src/shell/tabs.rs",
+      "additions": 1,
+      "deletions": 0,
+      "patch": "--- a/src/shell/tabs.rs\n+++ b/src/shell/tabs.rs\n@@ -112,4 +112,5 @@\n fn close(&mut self, id: TabId) {\n     self.tabs.remove(id);\n+    self.positions.remove(&id);\n     self.focus_next();\n }\n"
+    },
+    {
+      "file": "src/shell/navigation.rs",
+      "additions": 3,
+      "deletions": 1,
+      "patch": "--- a/src/shell/navigation.rs\n+++ b/src/shell/navigation.rs\n@@ -29,3 +29,5 @@\n fn switch(&mut self, next: TabId) {\n-    self.route = next;\n+    self.leave(self.route);\n+    self.route = next;\n+    self.enter(next);\n }\n"
+    },
+    {
+      "file": "docs/navigation.md",
+      "additions": 2,
+      "deletions": 1,
+      "patch": "--- a/docs/navigation.md\n+++ b/docs/navigation.md\n@@ -10,3 +10,4 @@\n ## Switching tabs\n \n-The timeline opens at the latest message.\n+Each open tab keeps your reading position.\n+Close the tab to forget its saved position.\n"
+    }
+  ]
+}

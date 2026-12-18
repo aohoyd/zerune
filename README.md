@@ -59,7 +59,7 @@ Select lines or attach a hunk to include its text in a question. **Add to review
 
 In **Files** or **Review**, drag the gutter `+` to comment on a range. A fresh press starts a new range. Press `Escape` during the drag to restore the previous selection.
 
-Your local comments appear in both views and attach to your next prompt in the composer. Sending the prompt or removing the card leaves the comment open. Choose **Attach to chat** on an existing comment or agent finding to add it to your draft without sending it. Agent findings never attach automatically.
+Your local comments appear in both views and attach to your next prompt in the composer. Sending the prompt or removing the card leaves the comment open. Choose **Discuss** on an existing comment or agent finding to add it to your draft without sending it. Agent findings never attach automatically.
 
 The comment button in the **Review** header shows the number of open comments when there are any. Click the button from either mode to show discussions in **Continuous**. General comments appear first, above comments grouped by file. The tree lists only files with comments, including unchanged files.
 
@@ -77,17 +77,37 @@ If you select the target branch directly, click the PR or MR badge beside **Base
 
 Click the comment button in the **Review** header to see remote threads alongside local comments. Outdated threads stay in this list even when Zerune can’t verify their location in your checkout. Choose **Open discussion** to see the original on GitHub or GitLab.
 
-Drafts stay private to your session. **Attach to chat** adds a comment to the composer without sending or publishing it. Choose **Post to PR** or **Post to MR**, then select a draft, an agent finding or **New comment** for general discussion. Use **Reply** on a supported thread.
+Drafts stay private to your session. **Discuss** adds a comment to the composer without sending or publishing it. Choose **Post to PR** or **Post to MR**, then select a draft, an agent finding or **New comment** for general discussion. Use **Reply** on a supported thread.
 
 Zerune can post a finding inline only when its saved lines match a unique location in both the local comparison and the published file, and that location is in the current request diff. For older drafts or lines it can’t verify, choose **Preview general comment** or cancel. Check the destination, location and text before choosing **Post comment** or **Post reply**. Anyone who can read the request can see the post.
 
-#### Review a request snapshot
+#### Review a request on its own page
 
-Open **Pull requests**, choose a local project, and select a request to open its diff in the native **Files Changed** panel. In a session, run **Open PR or MR**. Enter the request URL or source branch, or leave the field blank for the current branch. Click the request title to open it on GitHub or GitLab. Hover over the title for the request number, branches, and author.
+Open **Pull requests**, choose a local project and select a request. **Changes** opens the published diff on a full page, even without a chat. Your checkout stays untouched. **Back to requests** returns to your place in the filtered list.
 
-Expand **Comments** at the bottom of the file list to read forge discussions and local findings. Select a line comment to jump to its location in the displayed revision. In the session that owns a review, use the diff gutter to add a line comment. Open a local comment’s actions to pin it, send it to the agent, or preview a post to the PR or MR.
+**Changes** shares chat’s Review controls. Pick a file, switch between **Single file** and **Continuous**, compare changes side by side or inline, and mark files **Viewed**. Read the description and checks in **Overview**. In **Discussions**, select a current line comment to jump to its code. **Outdated** threads remain readable.
 
-With vertical tabs enabled and **New navigation** turned off, choose **Settings → Experimental → Organize vertical sidebar → Projects**. Click the PR or MR badge on a pinned tab or session row to open the current branch’s request in your browser.
+Use **Add a private comment** for a general note, the gutter `+` for a line or range, or **Reply** on a thread. Saved drafts stay private to your account and this request across restarts.
+
+**Check for updates** keeps the displayed revision pinned until you choose **Update**. Zerune keeps **Viewed** marks when it can verify that both sides of the file are unchanged. If a draft says **Needs a new location**, select its new lines in **Changes** and confirm the move. Open the latest revision before approving it.
+
+#### Preview and publish
+
+Choose **Post now** in **Draft actions** to preview one comment or reply. The **Review** button shows the pending count. Open it to select drafts, add a summary and choose **Comment**, **Approve** or **Request changes**. Uncheck any drafts or summary you want to keep private before submitting. Available decisions depend on the provider, your permissions and the request status. **Request changes** requires a summary.
+
+Check the account, destination, revision, locations and text before choosing **Post comment** or **Submit review**. Anyone who can read the request can see what you post. **Cancel** keeps your drafts.
+
+If only part of a review posts, check which items succeeded and review the remaining drafts separately. If delivery is uncertain, check GitHub or GitLab and choose **Check delivery**. Zerune checks without resending. Drafts stay locked while delivery is unconfirmed.
+
+#### Ask an agent
+
+Choose **Discuss** (stars icon) on a published comment to open a chat preview with its thread. For a code selection, choose **Ask an agent**. Check **Include private draft** for each note you want to share, then choose **Open chat**. The chat opens on the same revision with an unsent prompt. Use **Back to PR** in the same window before closing it. Return bookmarks don’t survive a restart.
+
+#### Open a request from a session
+
+From an existing session, run **Open PR or MR**. Enter the request URL or source branch, or leave the field blank for the current branch.
+
+Choose **Settings → Preferences → Navigation → Projects**. Click the PR or MR badge on a pinned tab or session row to open the current branch’s request in your browser.
 
 ## Run from source
 

@@ -20,7 +20,7 @@ async function load(process, directory, expected) {
     const request = await provider.load(process, directory, expected.url, { optionalPatch: true });
     await provider.verify(process, directory, request, expected);
     const snapshot = provider.snapshot(request);
-    const records = await require("./discussions").load(process, directory, request, snapshot, true);
+    const records = await require("./discussions").load(process, directory, request, snapshot, "overlay");
     // Keep source evidence in the records. The board owns its own patches and inventory.
     const { patches, inventory, ...metadata } = request;
     return { request: metadata, records };

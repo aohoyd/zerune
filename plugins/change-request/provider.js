@@ -1,3 +1,4 @@
+const comparison = require("./snapshot");
 const env = { GH_PROMPT_DISABLED: "1", GIT_TERMINAL_PROMPT: "0", NO_COLOR: "1" };
 async function run(process, cwd, program, args, branchLookup, limit) {
     const out = await process.RunAsync({ program, args, cwd, timeout: 45, env });
@@ -50,21 +51,32 @@ async function current(process, cwd, namedBranch) {
     ).trim();
     return [await remote(process, cwd, name || "origin"), branch];
 }
-async function metadata(process, cwd, repo, selector, branchLookup, currentBranch = false, optionalPatch = false) {
+async function metadata(process, cwd, repo, selector, branchLookup, currentBranch = false, optionalPatch = false, overview = false) {
     const gh = repo.host === "github.com";
     const args = gh
         ? [
               "pr",
               "view",
               "--json",
-              "url,title,state,author,headRepository,headRepositoryOwner,headRefName,headRefOid,baseRefName,baseRefOid",
+              "url,title,state,author,changedFiles,additions,deletions,headRepository,headRepositoryOwner,headRefName,headRefOid,baseRefName,baseRefOid",
           ]
         : ["mr", "view", "--output", "json"];
     if (gh && branchLookup) {
         // gh resolves the checkout's base repository, including branches tracking forks.
         if (!currentBranch) args.push("--", selector);
     } else args.push("-R", (gh ? "" : "https://") + repo.host + "/" + repo.path, "--", selector);
-    const r = JSON.parse(await run(process, cwd, gh ? "gh" : "glab", args, branchLookup));
+    let r;
+    if (gh && overview) {
+        args[3] += ",body,isDraft,reviewDecision";
+        const detailed = args.slice();
+        detailed[3] += ",statusCheckRollup";
+        try {
+            r = JSON.parse(await run(process, cwd, "gh", detailed, branchLookup));
+        } catch {
+            // Restricted tokens can read the patch without access to check runs.
+        }
+    }
+    if (!r) r = JSON.parse(await run(process, cwd, gh ? "gh" : "glab", args, branchLookup));
     const url = gh ? r.url : r.web_url;
     const [target] = address(url);
     if (target.host !== repo.host) throw new Error("Provider returned a request on another host.");
@@ -76,6 +88,18 @@ async function metadata(process, cwd, repo, selector, branchLookup, currentBranc
     return {
         url,
         title: r.title,
+        description: gh ? r.body : r.description,
+        state: (r.state === "merged" || r.state === "MERGED") ? "merged" :
+            !["opened", "OPEN"].includes(r.state) ? "closed" :
+            (r.isDraft || r.draft || r.work_in_progress) ? "draft" : "open",
+        reviewDecision: gh ? r.reviewDecision :
+            r.detailed_merge_status === "not_approved" || r.approvals_left > 0 ? "REVIEW_REQUIRED" :
+            r.approved || (r.approvals_left === 0 && r.approved_by?.length) ? "APPROVED" : undefined,
+        checks: gh ? (r.statusCheckRollup || []).map(c => ({
+            name: c.name || c.context, status: c.conclusion || c.state || c.status,
+        })) : [r.head_pipeline || r.pipeline].filter(Boolean).map(c => ({
+            name: "CI", status: c.status,
+        })),
         open: gh ? r.state === "OPEN" : r.state === "opened",
         author: gh ? r.author?.login : r.author?.username,
         source: gh
@@ -86,66 +110,23 @@ async function metadata(process, cwd, repo, selector, branchLookup, currentBranc
         base: revisions ? base : null,
         headBranch: gh ? r.headRefName : r.source_branch,
         baseBranch: gh ? r.baseRefName : r.target_branch,
+        changedFiles: gh ? r.changedFiles : parseInt(r.changes_count, 10) || undefined,
+        additions: gh ? r.additions : undefined,
+        deletions: gh ? r.deletions : undefined,
         inventory: [],
         unavailableFiles: 0,
         patches: Object.create(null),
     };
 }
-function field(path) {
-    if (!path.startsWith('"')) return path.split("\t")[0];
-    const quoted = /^"((?:\\.|[^"\\])*)"/.exec(path);
-    if (!quoted) throw new Error("Unterminated quoted Git path.");
-    const escapes = { a: "\x07", b: "\b", t: "\t", n: "\n", v: "\v", f: "\f", r: "\r", '"': '"', "\\": "\\" };
-    return quoted[1].replace(/(?:\\[0-7]{3})+|\\./g, (value) => {
-        if (/^\\[0-7]/.test(value))
-            return decodeURIComponent(
-                value.replace(/\\([0-7]{3})/g, (_, n) => "%" + parseInt(n, 8).toString(16).padStart(2, "0")),
-            );
-        if (!(value[1] in escapes)) throw new Error("Invalid quoted Git path.");
-        return escapes[value[1]];
-    });
-}
-function coordinates(patch) {
-    const header = patch.split(/^@@ |^GIT binary patch/m)[0];
-    const from = /^(?:rename|copy) from (.+)$/m.exec(header);
-    const to = /^(?:rename|copy) to (.+)$/m.exec(header);
-    const old = /^--- (.+)$/m.exec(header),
-        dest = /^\+\+\+ (.+)$/m.exec(header);
-    let oldPath = from ? field(from[1]) : old && field(old[1]).replace(/^a\//, "");
-    let newPath = to ? field(to[1]) : dest && field(dest[1]).replace(/^b\//, "");
-    if (newPath === "/dev/null") newPath = null;
-    if (oldPath === "/dev/null") oldPath = null;
-    let path = newPath || oldPath;
-    if (!path) {
-        const pair = /^diff --git (.+)$/m.exec(header)?.[1] || "";
-        const quoted = /^"(?:\\.|[^"\\])*" (.+)$/.exec(pair);
-        const same = /^a\/(.+) b\/\1$/.exec(pair);
-        path = quoted ? field(quoted[1]).replace(/^b\//, "") : same?.[1];
-    }
-    if (!path) throw new Error("Could not read the file path in the Git diff.");
-    return { path, oldPath: oldPath || path, newPath: newPath || path };
-}
-function snapshot(request) {
-    return {
-        url: request.url,
-        base: request.base,
-        head: request.head,
-        files: request.inventory.map((file) => {
-            const patch = request.patches[file.path];
-            const { oldPath, newPath } = coordinates(patch);
-            const hunks = [];
-            for (const line of patch.split("\n")) {
-                const h = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/.exec(line);
-                if (h) hunks.push([Number(h[1]), Number(h[2] ?? 1), Number(h[3]), Number(h[4] ?? 1)]);
-            }
-            return { oldPath, newPath, hunks };
-        }),
-    };
-}
 async function load(process, cwd, url, options) {
     const byUrl = /^https?:\/\//i.test(url);
     const [repo, selector] = byUrl ? address(url) : await current(process, cwd, url);
-    const r = await metadata(process, cwd, repo, selector, !byUrl, !url, options?.optionalPatch);
+    const r = await metadata(process, cwd, repo, selector, !byUrl, !url, options?.optionalPatch, options?.overview);
+    const pin = options?.pin;
+    // The provider diff endpoints follow the current request. Never substitute
+    // that comparison for a saved revision which is no longer available.
+    if (pin && (!sameRepository(repo.host, pin.url, r.url) || pin.head !== r.head || pin.base !== r.base))
+        throw new Error("The pinned request revision is unavailable. Use Open PR or MR to review the latest revision.");
     if (!options?.optionalPatch) return loadPatch(process, cwd, r);
     if (!r.head || !r.base) return r;
     try {
@@ -155,6 +136,13 @@ async function load(process, cwd, url, options) {
         // and re-read metadata in case the revision changed while the patch was loading.
         return metadata(process, cwd, repo, selector, !byUrl, !url, true);
     }
+}
+async function revision(process, cwd, request) {
+    const [repo, id] = address(request.url);
+    const latest = await metadata(process, cwd, repo, id, false, false, false, true);
+    if (!sameRepository(repo.host, latest.url, request.url))
+        throw new Error("The provider returned a different request.");
+    return latest;
 }
 async function loadPatch(process, cwd, r) {
     const [target, id] = address(r.url);
@@ -168,39 +156,11 @@ async function loadPatch(process, cwd, r) {
             : ["mr", "diff", id, "--raw", "-R", "https://" + target.host + "/" + target.path],
     );
     const after = await metadata(process, cwd, target, id, false);
-    if (after.head !== r.head || after.base !== r.base || after.open !== r.open ||
+    if (after.changedFiles !== r.changedFiles || after.head !== r.head || after.base !== r.base || after.open !== r.open ||
         !sameRepository(target.host, after.source, r.source) || !sameRepository(target.host, after.url, r.url) ||
         after.baseBranch !== r.baseBranch || after.headBranch !== r.headBranch)
         throw new Error("The request changed while loading. Open it again to review the latest revision.");
-    if (raw && !raw.startsWith("diff --git ")) throw new Error("Provider returned an unrecognized patch.");
-    for (const patch of raw ? raw.split(/(?=^diff --git )/m) : []) {
-        let path;
-        try {
-            path = coordinates(patch).path;
-        } catch (err) {
-            if (!(err instanceof URIError)) throw err;
-            // A Git path may contain bytes the forge's JSON review coordinates cannot represent.
-            r.unavailableFiles++;
-            continue;
-        }
-        const start = patch.indexOf("\n@@ ");
-        const lines = start < 0 ? [] : patch.slice(start).split("\n");
-        const status = patch.includes("\nnew file mode ")
-            ? "added"
-            : patch.includes("\ndeleted file mode ")
-              ? "deleted"
-              : patch.includes("\nrename to ")
-                ? "renamed"
-                : "modified";
-        r.inventory.push({
-            path,
-            status,
-            added: lines.filter((l) => l.startsWith("+")).length,
-            removed: lines.filter((l) => l.startsWith("-")).length,
-        });
-        r.patches[path] = patch;
-    }
-    return r;
+    return comparison.parse(r, raw);
 }
 async function verify(process, directory, request, expected) {
     const [repo] = address(request.url);
@@ -220,4 +180,4 @@ async function verify(process, directory, request, expected) {
     // Keep the exact watcher URL as the publication and receipt key.
     request.url = expected.url;
 }
-module.exports = { run, remote, address, load, snapshot, verify, sameRepository };
+module.exports = { run, remote, address, load, revision, snapshot: comparison.snapshot, verify, sameRepository };

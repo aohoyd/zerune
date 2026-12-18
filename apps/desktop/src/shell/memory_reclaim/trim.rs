@@ -116,9 +116,8 @@ fn active_session_dir_server(s: &App) -> (Option<String>, Option<String>, Option
     (active_session, active_dir, active_server)
 }
 
-/// Fast untracked gate and closed-panel cooling step before `collect_all_kept` / `prune_review`:
-/// skips cross-server walks when closed windows are already clean (0 active heavy diffs + at most
-/// 1 compact `<= 512 KiB` snapshot) and never releases active diffs when offline or in fixture mode.
+/// Skip cross-server walks when hidden documents fit the budget and at most one compact
+/// snapshot (<= 512 KiB) remains after cooling. Offline and fixture sessions pin active diffs.
 pub(super) fn review_sweep_plan(s: &mut App, mode: SweepMode) -> ReviewSweepPlan {
     crate::files::split::ready_module(s).map_or(
         ReviewSweepPlan { check: false, mode: ReviewSweepMode::ClosedPinned },
@@ -127,6 +126,7 @@ pub(super) fn review_sweep_plan(s: &mut App, mode: SweepMode) -> ReviewSweepPlan
 }
 
 pub(crate) fn review_sweep_plan_impl(s: &mut App, mode: SweepMode) -> ReviewSweepPlan {
+    crate::plugin_host::native::custom_diff::trim_review(s);
     let Some((true, seq)) = s
         .kernel
         .slots
@@ -204,9 +204,13 @@ pub(super) fn note_review_visibility(s: &mut App, review_visible: bool) {
 }
 
 pub(crate) fn note_review_visibility_impl(s: &mut App, review_visible: bool) {
+    crate::plugin_host::native::custom_diff::trim_review(s);
     if review_visible {
         set_closed_review_state(s, ClosedReviewState::Open);
         return;
+    }
+    if s.kernel.slots.try_untracked(&crate::review::REVIEW).is_some_and(|r| r.needs_suspend(None, &[])) {
+        s.kernel.slots.get_mut(&crate::review::REVIEW).suspend_except(None, &[]);
     }
     let Some((true, seq)) = s
         .kernel

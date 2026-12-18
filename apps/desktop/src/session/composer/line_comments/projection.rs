@@ -323,7 +323,7 @@ struct Notes {
 }
 
 pub(crate) fn notes(app: &App, sid: &str, path: Option<&str>) -> Rc<dyn LineNotes<App>> {
-    let drafts = host::Notes::new(sid, Surface::Files);
+    let drafts = host::Notes::new(app.comment_server_for_session(sid), sid, Surface::Files);
     let Some(file) = path.and_then(|path| project(app, sid, path)) else {
         return drafts;
     };
@@ -381,6 +381,7 @@ pub(crate) fn review_card(
         return None;
     }
     let spot = Spot {
+        server: app.comment_server_for_session(sid),
         session: sid.into(),
         surface: Surface::Review,
         path: path.into(),
@@ -396,7 +397,7 @@ pub(crate) fn attach_button(p: &Pal, id: &str) -> El {
 
 pub(crate) fn attach_label(p: &Pal, id: &str) -> El {
     let title = opencode_i18n::t!("rune.review.attachToChat");
-    chrome::button(p, format!("attach-review-thread-{id}"), title, &icons::PLUS)
+    chrome::button(p, format!("attach-review-thread-{id}"), title, &opencode_ui::ask_ai::STARS)
 }
 
 fn card(
@@ -491,6 +492,7 @@ impl Notes {
                     app,
                     p,
                     Spot {
+                        server: app.comment_server_for_session(&self.sid),
                         session: self.sid.clone(),
                         surface: Surface::Files,
                         path: path.into(),

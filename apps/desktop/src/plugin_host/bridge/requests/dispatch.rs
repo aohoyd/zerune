@@ -192,7 +192,10 @@ pub(super) fn apply(app: &mut App, plugin: &std::rc::Rc<str>, request: Request, 
             crate::panels::session_side_mut(app, &sid).session_width = Some(chat_w);
             tx.instant();
         }
-        Request::LayoutScroll { key, offset } => services::ui::set_scroll_offset(app, plugin, key, offset),
+        Request::LayoutScroll { key, offset } => {
+            services::store::restore_request_scroll(plugin, &key, offset, tx);
+            services::ui::set_scroll_offset(app, plugin, key, offset);
+        }
         Request::OpenPopover { id, anchor, point, offset, trigger, side, align, gap, data, toggle } => {
             if toggle && app.plugins.overlay.popover_open(plugin, &id) {
                 close_popover(app, tx);
@@ -320,9 +323,12 @@ pub(super) fn apply(app: &mut App, plugin: &std::rc::Rc<str>, request: Request, 
             }
         }
         Request::ReviewChange(change) => services::comments::reviews::apply(app, *change, tx),
-        Request::NewDraft { directory, prompt, review } => {
+        Request::NewDraft { directory, prompt, review, bookmark } => {
             open_draft_with_prompt(app, None, directory, prompt, tx);
             if let Some(review) = review && let crate::Route::Draft(sid) = (*app.route).clone() {
+                if let Some(mark) = bookmark {
+                    services::comments::reviews::handoff::remember(app, &sid, review.reference(), mark);
+                }
                 services::comments::reviews::select(app, &sid, *review);
             }
         }
@@ -565,7 +571,7 @@ pub(super) fn apply(app: &mut App, plugin: &std::rc::Rc<str>, request: Request, 
         Request::CustomDiffFlush => crate::plugin_host::native::custom_diff::flush_pending(app),
         Request::CustomDiffFocus { id, path } => {
             tx.instant();
-            crate::plugin_host::native::custom_diff::focus_path(app, plugin, id, &path);
+            crate::plugin_host::native::custom_diff::focus_path(app, plugin, id, &path, tx);
         }
         Request::CustomDiffClose(id) => {
             tx.instant();

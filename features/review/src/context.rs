@@ -48,6 +48,12 @@ struct Document {
 }
 
 impl Document {
+    fn same_comparison(&self, other: &Self) -> bool {
+        self.generation == other.generation && self.mode == other.mode
+            && self.session == other.session && self.directory == other.directory
+            && self.server == other.server
+    }
+
     fn current(host: &dyn ReviewHost, sid: &str) -> Option<Self> {
         let sr = host.review().sessions.get(sid)?;
         Some(Self {
@@ -135,11 +141,74 @@ impl Shared {
     }
 }
 
+// A read revision changes on every panel reopen. Only a new comparison invalidates
+// the displayed excerpts. Keep them with the document, separate from worker state.
+pub(crate) struct Anchors {
+    document: Document,
+    entries: HashMap<Interval, (u64, Status)>,
+    bytes: usize,
+}
+
+impl Anchors {
+    // A changed file elsewhere in the checkout must not turn every visible
+    // discussion into a loading placeholder. Still re-read at the new revision.
+    pub(crate) fn carry_unchanged(
+        &mut self,
+        generation: u64,
+        before: &opencode_code_view::DiffDocState,
+        after: &opencode_code_view::DiffDocState,
+    ) {
+        if self.document.generation.wrapping_add(1) != generation {
+            return;
+        }
+        let mut unchanged = HashMap::new();
+        self.entries.retain(|key, (_, status)| {
+            let keep = before.file_index(&key.path).is_some_and(|a| {
+                *unchanged.entry(a).or_insert_with(|| {
+                    after.file_index(&key.path).is_some_and(|b| before.files()[a] == after.files()[b])
+                })
+            });
+            if !keep { self.bytes -= Self::cost(key, status); }
+            keep
+        });
+        self.document.generation = generation;
+    }
+
+    pub(crate) fn retained_bytes(&self) -> usize {
+        size_of::<Self>() + self.document.server.capacity() + self.document.directory.capacity()
+            + self.document.session.capacity() + self.bytes
+            + self.entries.capacity() * (size_of::<(Interval, u64, Status)>() + 1)
+    }
+
+    fn cost(key: &Interval, value: &Status) -> usize {
+        key.bytes() + match value {
+            Status::Ready(w) => size_of::<Window>() + w.text.capacity() + w.version.len(),
+            _ => 0,
+        }
+    }
+
+    fn insert(&mut self, revision: u64, key: Interval, value: Status) {
+        if let Some((k, (_, old))) = self.entries.remove_entry(&key) {
+            self.bytes -= Self::cost(&k, &old);
+        }
+        let cost = Self::cost(&key, &value);
+        if self.entries.len() >= MAX_ENTRIES || self.bytes + cost > MAX_BYTES {
+            self.entries.retain(|k, (rev, v)| {
+                if *rev == revision { return true; }
+                self.bytes -= Self::cost(k, v);
+                false
+            });
+        }
+        if self.bytes + cost <= MAX_BYTES && self.entries.len() < MAX_ENTRIES {
+            self.bytes += cost;
+            self.entries.insert(key, (revision, value));
+        }
+    }
+}
+
 #[derive(Default)]
 struct Reads {
     document: Option<Document>,
-    cache: HashMap<Interval, Status>,
-    bytes: usize,
     // Interactive reads must still complete after the retained discussion budget is full.
     recent: VecDeque<(Interval, Status)>,
     lanes: [Lane; WORKERS],
@@ -162,19 +231,7 @@ impl Reader {
 
     pub(crate) fn bytes(&self) -> usize {
         let reads = self.0.borrow();
-        reads.bytes
-            + reads
-                .recent
-                .iter()
-                .map(|(key, value)| {
-                    key.bytes()
-                        + match value {
-                            Status::Ready(w) => w.text.capacity() + w.version.len(),
-                            _ => 0,
-                        }
-                })
-                .sum::<usize>()
-            + reads.cache.capacity() * std::mem::size_of::<(Interval, Status)>()
+        reads.recent.iter().map(|(key, value)| Anchors::cost(key, value)).sum::<usize>()
             + reads.sources.iter().map(|s| s.bytes()).sum::<usize>()
             + reads.lanes.iter().map(|lane| match &lane.state {
                 State::Idle => 0,
@@ -199,10 +256,7 @@ impl Reader {
         reads.sources.clear();
         reads.recent.clear();
         reads.recent.shrink_to_fit();
-        reads.cache.clear();
-        reads.cache.shrink_to_fit();
         reads.document = None;
-        reads.bytes = 0;
     }
 }
 
@@ -238,12 +292,13 @@ impl Source {
             Self::RemoteWorking(server, dir) => {
                 let path = crate::data::encode_fs_path(path);
                 let dir = crate::data::encode_uri_component(&dir);
-                let bytes = server
-                    .get_bytes_with_limit(
-                        &format!("/api/fs/read/{path}?location%5Bdirectory%5D={dir}"),
-                        MAX_FILE as u64,
-                    )
-                    .ok()?;
+                let url = format!("/api/fs/read/{path}?location%5Bdirectory%5D={dir}");
+                let request = server.get_bytes_with_limit(
+                        &url, MAX_FILE as u64);
+                #[cfg(not(target_arch = "wasm32"))]
+                let bytes = opencode_kit::async_task::block_on_fast(request).ok()?;
+                #[cfg(target_arch = "wasm32")]
+                let bytes = opencode_kit::async_task::try_block_on_ready(request)?.ok()?;
                 if bytes.contains(&0) {
                     return None;
                 }
@@ -348,9 +403,11 @@ pub fn anchor_version(host: &dyn ReviewHost, sid: &str, path: &str, side: Side) 
         {
             return Some(version.to_string());
         }
-        for (interval, status) in &reads.cache {
-            if interval.side == side && interval.path == path && let Status::Ready(w) = status {
-                return Some(w.version.to_string());
+        if let Some(cache) = sr.git.anchors.as_deref().filter(|c| c.document.same_comparison(doc)) {
+            for (interval, (rev, status)) in &cache.entries {
+                if *rev == doc.revision && interval.side == side && interval.path == path && let Status::Ready(w) = status {
+                    return Some(w.version.to_string());
+                }
             }
         }
     }
@@ -412,6 +469,17 @@ pub fn read_anchor(
     read_interval(host, sid, path, side, start, end, excerpt, padding, ReadKind::Anchor, source_version)
 }
 
+/// Render the last verified window during a same-comparison refresh, as the
+/// loaded patch stays visible in packages/desktop/features/review/src/engine/reads.rs.
+/// Navigation, publication and source checks must use read_anchor instead.
+#[allow(clippy::too_many_arguments)]
+pub fn display_anchor(
+    host: &dyn ReviewHost, sid: &str, path: &str, side: Side, start: u32, end: u32,
+    excerpt: Option<&str>, padding: u32, source_version: Option<&str>,
+) -> Status {
+    read_interval(host, sid, path, side, start, end, excerpt, padding, ReadKind::Display, source_version)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn read(
     host: &dyn ReviewHost,
@@ -429,6 +497,7 @@ pub fn read(
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ReadKind {
     Anchor,
+    Display,
     Explicit,
 }
 
@@ -445,7 +514,7 @@ fn read_interval(
     kind: ReadKind,
     source_version: Option<&str>,
 ) -> Status {
-    let explicit = kind != ReadKind::Anchor;
+    let explicit = kind == ReadKind::Explicit;
     // Gestures address the displayed file. Its historical side can have a different name.
     let path = if explicit {
         host.review()
@@ -493,24 +562,34 @@ fn read_interval(
         reader.0.borrow_mut().document = Some(doc.clone());
     }
     let mut reads = reader.0.borrow_mut();
-    if let Some(state) = reads.cache.get(&req) {
-        return state.clone();
+    let mut pending = Status::Pending;
+    if let Some(cache) = host.review().sessions.get(sid).and_then(|s| s.git.anchors.as_deref())
+        .filter(|c| c.document.same_comparison(&doc))
+    {
+        if let Some((revision, state)) = cache.entries.get(&req) {
+            if *revision == doc.revision { return state.clone(); }
+            if kind == ReadKind::Display && matches!(state, Status::Ready(_)) {
+                pending = state.clone();
+            }
+        }
+        if !explicit
+            && (cache.entries.len() >= MAX_ENTRIES
+                || cache.bytes + req.bytes() + MAX_WINDOW + size_of::<Window>() + 128 > MAX_BYTES)
+            && cache.entries.values().all(|(revision, _)| *revision == doc.revision)
+        {
+            return Status::Unavailable("Comparison context budget reached");
+        }
     }
     if explicit && let Some(index) = reads.recent.iter().position(|(k, _)| k == &req) {
         let status = reads.recent[index].1.clone();
         return status;
     }
     if reads.lanes.iter().any(|lane| matches!(&lane.state, State::Reading(j) if j.interval == req)) {
-        return Status::Pending;
-    }
-    if !explicit
-        && (reads.cache.len() >= MAX_ENTRIES || reads.bytes.saturating_add(req.bytes() + MAX_WINDOW + 1) > MAX_BYTES)
-    {
-        return Status::Unavailable("Comparison context budget reached");
+        return pending;
     }
     let allowed = if explicit { WORKERS } else { WORKERS - 1 };
     let Some(index) = reads.lanes[..allowed].iter().rposition(|lane| matches!(lane.state, State::Idle)) else {
-        return Status::Pending;
+        return pending;
     };
     let (shared, source) = if let Some(i) = reads.sources.iter().position(|s| s.path == path && s.side == side) {
         let shared = reads.sources.remove(i).unwrap();
@@ -529,7 +608,7 @@ fn read_interval(
     }
     reads.sources.push_back(shared.clone());
     if source.is_none() && shared.text.get().is_none() {
-        return Status::Pending;
+        return pending;
     }
     let original_revision = side == Side::Old
         && doc.mode != ChangeMode::Turn
@@ -548,7 +627,7 @@ fn read_interval(
             None => Status::NoSource("Comparison source could not be read"),
         }
     });
-    Status::Pending
+    pending
 }
 
 /// A refresh can temporarily leave a verified comment-only row outside the display projection.
@@ -566,6 +645,7 @@ pub(crate) fn poll(host: &mut dyn ReviewHost) -> bool {
     let reader = &host.review().contexts;
     let mut reads = reader.0.borrow_mut();
     let mut changed = None;
+    let mut completed = Vec::new();
     for i in 0..reads.lanes.len() {
         let lane = &mut reads.lanes[i];
         let Some(result) = lane.work.take() else {
@@ -575,11 +655,7 @@ pub(crate) fn poll(host: &mut dyn ReviewHost) -> bool {
         if Document::current(host, &job.document.session).as_ref() != Some(&job.document) {
             continue;
         }
-        let bytes = job.interval.bytes()
-            + match &result {
-                Status::Ready(w) => w.text.capacity() + w.version.len(),
-                _ => 0,
-            };
+        changed.get_or_insert_with(|| job.document.session.clone());
         if job.kind == ReadKind::Explicit {
             // Eight results are bounded by the per-window and per-key limits. Consumers retain
             // the text they accept; old explicit reads can be fetched again after eviction.
@@ -587,19 +663,26 @@ pub(crate) fn poll(host: &mut dyn ReviewHost) -> bool {
                 reads.recent.pop_front();
             }
             reads.recent.push_back((job.interval, result));
-        } else if reads.bytes.saturating_add(bytes) <= MAX_BYTES && reads.cache.len() < MAX_ENTRIES {
-            reads.bytes += bytes;
-            reads.cache.insert(job.interval, result);
+        } else {
+            completed.push((job, result));
         }
-        changed = Some(job.document.session);
     }
     drop(reads);
-    if let Some(sid) = changed {
-        if let Some(sr) = host.review_mut().sessions.get_mut(&sid) {
-            sr.stamp += 1;
+    let Some(sid) = changed else { return false };
+    if let Some(sr) = host.review_mut().sessions.get_mut(&sid) {
+        for (job, result) in completed {
+            let Pending { document, interval, .. } = *job;
+            let revision = document.revision;
+            if sr.git.anchors.as_deref().is_some_and(|c| !c.document.same_comparison(&document)) {
+                sr.git.anchors = None;
+            }
+            let cache = sr.git.anchors.get_or_insert_with(|| Box::new(Anchors {
+                document, entries: HashMap::new(), bytes: 0,
+            }));
+            cache.insert(revision, interval, result);
         }
-        host.on_review_changed(&sid);
-        return true;
+        sr.stamp += 1;
     }
-    false
+    host.on_review_changed(&sid);
+    true
 }

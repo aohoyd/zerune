@@ -580,7 +580,8 @@ pub(super) fn register_layout(ctx: &mut HostCtx<'_>, obj: Val, half: spec::Half,
             return Ok(Val::UNDEFINED);
         }
         let review = super::arg_opt_decode(ctx, args, 2, "ReviewSnapshotSpec")?;
-        cx::ask(&owner, Request::NewDraft { directory, prompt, review });
+        let bookmark = super::comments::reviews::handoff::validate(&owner, super::arg_opt_str(ctx, args, 3)?)?;
+        cx::ask(&owner, Request::NewDraft { directory, prompt, review, bookmark });
         Ok(Val::UNDEFINED)
     });
     svc_bindings::layout::register(ctx, obj, half, Rc::new(LayoutHost(plugin, server)))?;

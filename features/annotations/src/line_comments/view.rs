@@ -280,7 +280,7 @@ fn menu_button(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineCommen
         .press(p.pressed);
     // `menu-v2` at its 160 floor, its end under the trigger's.
     let menu = if host.quote_session() == Some(&spot.session) {
-        comment_menu().item(Item::new("attach", opencode_i18n::t!("rune.review.attachToChat")))
+        comment_menu().item(Item::new("attach", opencode_i18n::t!("rune.review.attachToChat")).icon(&opencode_ui::ask_ai::STARS))
     } else {
         comment_menu()
     };

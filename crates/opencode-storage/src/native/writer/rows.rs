@@ -144,6 +144,7 @@ pub(super) fn cmd_name(cmd: &Cmd) -> &'static str {
         Cmd::ClearState { .. } => "clearing a namespace",
         Cmd::GetState { .. } => "reading a state row",
         Cmd::ClaimState { .. } => "claiming a state row",
+        Cmd::PrivatePluginValue { .. } => "accessing a private plugin row",
         Cmd::ReleaseStateClaim { .. } => "releasing a state claim",
         Cmd::ConfirmState { .. } => "confirming a saved state row",
         Cmd::Doc { .. } => "a document",

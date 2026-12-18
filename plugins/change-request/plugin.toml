@@ -10,5 +10,9 @@ name = "board"
 scope = "global"
 
 [[stores]]
+name = "drafts"
+scope = "global"
+
+[[stores]]
 name = "request"
 scope = "session"

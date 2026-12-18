@@ -54,6 +54,7 @@ static SELECT_CHEVRON: Icon = Icon {
 };
 
 const ALL: &[&Icon] = &[
+    &opencode_ui::ask_ai::STARS,
     &opencode_ui::request_badge::OPEN,
     &opencode_ui::request_badge::DRAFT,
     &ARROW_LEFT,

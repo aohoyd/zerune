@@ -1,6 +1,6 @@
 {
   "rune.openIn.zedPreview": "Zed Preview",
-  "rune.review.attachToChat": "Attach to chat",
+  "rune.review.attachToChat": "Discuss",
   "rune.review.contextFallback": "Line {{line}} · Inline context unavailable",
   "rune.review.projectionLimit": "{{count}} more comments are available in Comments. The review reached its file limit.",
   "rune.review.viewed": "Viewed",

@@ -1,6 +1,67 @@
 const forge = require("./post");
 const provider = require("./provider");
 
+// The board posts only to the exact location shown in its preview. Unlike
+// a projected chat finding it has no working-copy or general fallback.
+async function prepareDraft(entry, target, item, comments, tr) {
+    const request = entry.state.request, p = item.placement;
+    if (!item.body.trim() || !["reply", "general", "inline"].includes(p.kind)) throw new Error(tr("invalid"));
+    if (target.cli === "glab" && /^\s*\/[a-z_]+\b/im.test(item.body)) throw new Error(tr("commands"));
+    if (p.kind === "reply") {
+        const github = target.cli === "gh";
+        const parent = await forge.find(entry, target, target.inline, row => String(row.id) === p.threadId &&
+            (github ? !row.in_reply_to_id : row.individual_note === false));
+        if (!parent) throw new Error(tr("missing"));
+    }
+    if (p.kind !== "inline") return {item};
+    const file = request.inventory.find(f => f.path === p.newPath);
+    if (!file || file.reason || file.oldPath !== p.oldPath || item.snapshot.url !== request.url)
+        throw new Error(tr("invalid"));
+    const placement = {...p, excerpt: null};
+    require("./discussions").excerpts(request, [{placement, snapshot: item.snapshot}],
+        new Map([[p.newPath, file]]), target.cli === "glab");
+    const at = await forge.anchor(entry.reader, entry.directory, target, item, request);
+    if (!at || placement.excerpt == null || placement.excerpt !== p.excerpt) throw new Error(tr("invalid"));
+    if (target.cli === "glab" && p.startLine !== p.endLine)
+        item = {...item, pathHash: comments.ReviewPathHash(p.newPath)};
+    return {item, at};
+}
+
+function confirmDraft(target, owner, item, response) {
+    const p = item.placement;
+    const note = target.cli === "glab" && p.kind === "inline" ? response.notes?.[0] : response;
+    if (!note || !forge.matches(note, owner, item.body, item.id)) return null;
+    if (p.kind === "inline") {
+        if (target.cli === "gh") {
+            if (note.path !== p.newPath || (note.original_commit_id || note.commit_id) !== item.snapshot.head ||
+                note.side !== (p.side === "old" ? "LEFT" : "RIGHT") ||
+                (note.original_line || note.line) !== p.endLine ||
+                (note.original_start_line || note.start_line || p.endLine) !== p.startLine) return null;
+        } else {
+            const pos = note.original_position || note.position, side = p.side + "_line";
+            if (pos?.head_sha !== item.snapshot.head || pos.base_sha !== item.snapshot.base ||
+                pos.new_path !== p.newPath || pos.old_path !== p.oldPath ||
+                pos[side] !== p.endLine || (pos.line_range?.start?.[side] || p.endLine) !== p.startLine) return null;
+        }
+    }
+    return forge.receipt(target, p, response);
+}
+
+async function recoverDraft(entry, target, owner, item) {
+    const p = item.placement, general = p.kind === "general";
+    const found = await forge.find(entry, target, general ? target.general : target.inline, row => {
+        if (general || target.cli === "gh")
+            return (p.kind !== "reply" || String(row.in_reply_to_id) === p.threadId) &&
+                forge.matches(row, owner, item.body, item.id);
+        if (p.kind === "inline") return row.notes?.[0] && forge.matches(row.notes[0], owner, item.body, item.id);
+        return row.id === p.threadId && row.notes.some(note => forge.matches(note, owner, item.body, item.id));
+    });
+    if (!found) return null;
+    const result = target.cli === "glab" && p.kind === "reply" ?
+        found.notes.find(note => forge.matches(note, owner, item.body, item.id)) : found;
+    return confirmDraft(target, owner, item, result);
+}
+
 function samePlacement(a, b) {
     if (a.kind === "reply") return b.kind === "reply" && a.threadId === b.threadId;
     return a.kind === b.kind && (a.kind === "general" ||
@@ -247,4 +308,4 @@ function attach(ctx) {
         });
     };
 }
-module.exports = { attach };
+module.exports = { attach, prepareDraft, confirmDraft, recoverDraft };

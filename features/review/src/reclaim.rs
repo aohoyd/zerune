@@ -1,9 +1,4 @@
-//! Active maintenance trimming and heap accounting for [`ReviewPane`]: keeps visible sessions hot,
-//! releases heavy diff payloads and `full_texts` on inactive tabs (and on the active session once a
-//! closed live Review panel cools or on `Maintenance` / `FullRest`), preserves lightweight
-//! navigation state (`active_path`, `mode`, collapsed `tree` folders, narrow open paths) plus at
-//! most one compact `CachedReview <= 512 KiB` for instant reopen, and offloads heavy drops off the
-//! UI thread.
+//! Maintenance and heap accounting for Review sessions and their shared directory snapshots.
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Deref;
@@ -17,7 +12,7 @@ use rune_kit::{FileNode, TreeModel};
 
 use crate::{
     CachedReview, CachedVcs, ChangeMode, DiffPayloadsEvent, REVIEW_CACHE_CAP, REVIEW_CACHE_MAX_BYTES,
-    REVIEW_CACHE_MAX_LINES, REVIEW_SESSIONS_CAP, REVIEW_SESSIONS_MAX_INACTIVE_BYTES, ReviewCacheKey,
+    REVIEW_CACHE_MAX_LINES, REVIEW_SESSIONS_CAP, ReviewCacheKey,
     ReviewPane, SessionReview, dir_key, folders::Listing, meta_lines,
 };
 
@@ -38,7 +33,7 @@ pub enum ReviewSweepMode {
     Shown,
     /// Review surfaces are closed, but active diffs stay pinned (cooling window or offline/fixture).
     ClosedPinned,
-    /// Review surfaces are closed and cooled on a live server: release active heavy diffs too and
+    /// Count the hidden active session against the inactive allowance and
     /// cap `cache` to at most one compact snapshot (`<= 512 KiB`).
     ClosedRelease,
 }
@@ -100,13 +95,6 @@ impl<T> SharedSlice<T> {
     pub fn capacity(&self) -> usize { self.0.len() }
 }
 
-/// Maximum resident heavy `SessionReview` diff trees kept across quiet maintenance when Review is
-/// visible (active session only, keeping its diff hot without pinning a second inactive session).
-const MAINTENANCE_SESSIONS_SHOWN_CAP: usize = 1;
-/// Maximum resident heavy `SessionReview` diff trees kept across quiet maintenance when Review is
-/// closed (0 heavy sessions once cooled; `CachedReview` keeps at most 1 compact snapshot warm for
-/// instant reopen).
-const MAINTENANCE_SESSIONS_CLOSED_CAP: usize = 0;
 /// Maximum `CachedReview` snapshots kept across quiet maintenance when Review is visible.
 const MAINTENANCE_CACHE_SHOWN_CAP: usize = 1;
 /// Maximum `CachedReview` snapshots kept across quiet maintenance when Review is closed.
@@ -117,7 +105,7 @@ const CLOSED_CACHE_MAX_BYTES: usize = 512 * 1024;
 
 impl SessionReview {
     pub(crate) fn has_heavy_diffs(&self) -> bool {
-        self.git.continuous() || !self.diffs.files().is_empty()
+        self.git.continuous() || self.git.anchors.is_some() || !self.diffs.files().is_empty()
             || self.diffs.full_text_bytes() > 0
             || self.narrow.has_heavy_diffs()
     }
@@ -140,7 +128,6 @@ impl SessionReview {
             drop_off_ui(old_diffs.into_send_drop());
         }
         let _ = self.narrow.release_heavy_diffs();
-        self.file_text_failures.clear();
         self.payloads.step(DiffPayloadsEvent::ReleaseHeavy);
         self.stamp += 1;
         true
@@ -153,77 +140,24 @@ impl ReviewPane {
         self.sessions.values().any(SessionReview::has_heavy_diffs)
     }
 
-    /// Fast read-only check whether explicitly closing Review for `session_id` has heavy diff
-    /// buffers, `full_texts`, or oversized (`> 512 KiB`) session-scoped `Turn` snapshots to
-    /// release immediately (never touching other open sessions or shared `Vcs` snapshots).
-    pub fn has_closed_session_prunable(
-        &self,
-        session_id: &str,
-        ctx: ReviewSweepContext<'_>,
-    ) -> bool {
-        if ctx.visible_sessions.contains(&session_id) || self.is_session_in_flight(session_id) {
-            return false;
-        }
-        let session_heavy = self
-            .sessions
-            .get(session_id)
-            .is_some_and(|sr| sr.has_heavy_diffs() || sr.has_full_texts());
-        let oversized_turn_cache = self.cache.iter().any(|(k, v)| {
-            matches!(k, ReviewCacheKey::Turn { session_id: sid, .. } if sid.as_str() == session_id)
-                && cache_entry_total_bytes(v) > CLOSED_CACHE_MAX_BYTES
-        });
-        session_heavy || oversized_turn_cache
+    pub fn has_closed_session_prunable(&self, id: &str, ctx: ReviewSweepContext<'_>) -> bool {
+        !ctx.visible_sessions.contains(&id) && self.sessions.contains_key(id)
     }
 
-    /// Immediately releases heavy diff payloads, `full_texts`, and oversized (`> 512 KiB`)
-    /// session-scoped `Turn` snapshots off the UI thread when the user explicitly closes Review
-    /// for `session_id` on a live server, preserving lightweight summary metadata, navigation
-    /// state, other sessions' caches, and shared `Vcs` snapshots.
-    pub fn release_closed_session(
-        &mut self,
-        session_id: &str,
-        ctx: ReviewSweepContext<'_>,
-    ) -> bool {
-        if ctx.visible_sessions.contains(&session_id) || self.is_session_in_flight(session_id) {
-            return false;
+    /// An explicit close forgets this view. Shared directory snapshots have separate owners.
+    pub fn release_closed_session(&mut self, id: &str, ctx: ReviewSweepContext<'_>) -> bool {
+        if !self.has_closed_session_prunable(id, ctx) { return false; }
+        if let Some(sr) = self.sessions.get_mut(id) {
+            sr.close_document();
         }
-        let mut released = false;
-        if let Some(sr) = self.sessions.get_mut(session_id) {
-            if sr.release_heavy_diffs() {
-                released = true;
-            }
-            if sr.has_full_texts() {
-                sr.clear_full_texts();
-                released = true;
-            }
-            sr.file_text_failures.clear();
+        self.remove_session(id);
+        let keys: Vec<_> = self.cache.keys().filter(|key| {
+            matches!(key, ReviewCacheKey::Turn { session_id, .. } if session_id == id)
+        }).cloned().collect();
+        for key in keys {
+            if let Some(entry) = self.cache.remove(&key) { entry.drop_heavy_off_ui(); }
         }
-        if released {
-            self.clear_asked_for(session_id);
-        }
-        let drop_keys: Vec<ReviewCacheKey> = self
-            .cache
-            .iter()
-            .filter(|(k, v)| {
-                matches!(k, ReviewCacheKey::Turn { session_id: sid, .. } if sid.as_str() == session_id)
-                    && cache_entry_total_bytes(v) > CLOSED_CACHE_MAX_BYTES
-            })
-            .map(|(k, _)| k.clone())
-            .collect();
-        if !drop_keys.is_empty() {
-            let evicted: Vec<_> = drop_keys
-                .into_iter()
-                .filter_map(|k| self.cache.remove(&k).map(CachedReview::into_send))
-                .collect();
-            if !evicted.is_empty() {
-                drop_off_ui(evicted);
-                released = true;
-            }
-            if self.cache.capacity() > self.cache.len().max(REVIEW_CACHE_CAP) * 2 {
-                self.cache.shrink_to(self.cache.len());
-            }
-        }
-        released
+        true
     }
 
     /// Fast O(1) check whether any sessions, diff snapshots, VCS cache, or `waiting` entries exist.
@@ -245,39 +179,33 @@ impl ReviewPane {
         self.diff_fetch.is_pending()
     }
 
-    /// Cheap single-window pre-check for closed-panel 30 s `SweepMode::Active` sweeps so clean
-    /// closed windows (0 active heavy diffs + at most 1 compact `<= 512 KiB` snapshot) skip
-    /// cross-server `collect_all_kept` and never re-walk every 30 s.
+    /// Avoid the cross-server walk when all hidden documents fit.
     pub fn has_active_closed_prunable(
         &self,
         ctx: ReviewSweepContext<'_>,
         mode: ReviewSweepMode,
     ) -> bool {
-        let heavy_or_full = self.sessions.iter().any(|(id, sr)| {
-            !self.is_heavy_pinned(id, ctx, mode)
-                && (sr.has_heavy_diffs() || sr.has_full_texts())
-        });
-        let orphaned_waiting = self.waiting.iter().any(|sid| !self.sessions.contains_key(sid));
-        let extra_cache = self.has_extra_cache(ctx, mode);
-        heavy_or_full || orphaned_waiting || extra_cache
+        self.waiting.iter().any(|sid| !self.sessions.contains_key(sid))
+            || self.has_extra_cache(ctx, mode)
+            || self.over_budget(&|id| self.is_heavy_pinned(id, ctx, mode))
     }
 
-    fn maintenance_caps(mode: ReviewSweepMode) -> (usize, usize) {
-        if mode.is_shown() {
-            (MAINTENANCE_SESSIONS_SHOWN_CAP, MAINTENANCE_CACHE_SHOWN_CAP)
-        } else {
-            (MAINTENANCE_SESSIONS_CLOSED_CAP, MAINTENANCE_CACHE_CLOSED_CAP)
-        }
-    }
-
-    /// Whether session `id` has in-flight (or settled-but-untaken) diff, file-text, listing, or folder work.
+    /// Whether session `id` has in-flight diff, file-text, listing, or folder work.
     fn is_session_in_flight(&self, id: &str) -> bool {
-        let asked_id = self.asked.as_ref().filter(|_| self.diff_fetch.is_busy()).map(|(sid, ..)| sid.as_str());
-        let file_fetch_id = self.file_fetch_session.as_deref().filter(|_| self.file_fetch.is_busy());
+        let asked_id = self
+            .diff_fetch
+            .is_pending()
+            .then_some(self.asked.as_ref().map(|(sid, ..)| sid.as_str()))
+            .flatten();
+        let file_fetch_id = self
+            .file_fetch
+            .is_pending()
+            .then_some(self.file_fetch_session.as_deref())
+            .flatten();
         let folder_loading = self
             .sessions
             .get(id)
-            .is_some_and(|sr| sr.folders.values().any(Listing::is_loading_live));
+            .is_some_and(|sr| sr.folders.values().any(|l| matches!(l, Listing::Loading(_))));
         asked_id == Some(id)
             || file_fetch_id == Some(id)
             || self.waiting.contains(id)
@@ -293,12 +221,11 @@ impl ReviewPane {
     }
 
     /// Whether session `id` is pinned against heavy-diff / `full_texts` release.
-    fn is_heavy_pinned(&self, id: &str, ctx: ReviewSweepContext<'_>, mode: ReviewSweepMode) -> bool {
+    fn is_heavy_pinned(&self, id: &str, mut ctx: ReviewSweepContext<'_>, mode: ReviewSweepMode) -> bool {
         if mode.releases_active() {
-            self.is_session_in_flight(id)
-        } else {
-            self.is_session_pinned(id, ctx)
+            ctx.active_session = None;
         }
+        self.is_session_pinned(id, ctx)
     }
 
     fn active_files_ptr(&self, active_session: Option<&str>) -> Option<usize> {
@@ -356,7 +283,7 @@ impl ReviewPane {
             return self.cache.len() > MAINTENANCE_CACHE_CLOSED_CAP
                 || self.cache.values().any(|v| cache_entry_total_bytes(v) > CLOSED_CACHE_MAX_BYTES);
         }
-        let (_, cache_cap) = Self::maintenance_caps(mode);
+        let cache_cap = MAINTENANCE_CACHE_SHOWN_CAP;
         if self.cache.len() <= cache_cap {
             return false;
         }
@@ -403,33 +330,15 @@ impl ReviewPane {
         ctx: ReviewSweepContext<'_>,
         mode: ReviewSweepMode,
     ) -> bool {
-        let (session_cap, _) = Self::maintenance_caps(mode);
         let closed_removable = self
             .sessions
             .keys()
             .any(|id| !kept_ids.contains(id.as_str()) && !self.is_session_pinned(id, ctx));
-        let heavy_count = self.sessions.values().filter(|sr| sr.has_heavy_diffs()).count();
-        let extra_heavy = heavy_count > session_cap
-            && self.sessions.iter().any(|(id, sr)| {
-                sr.has_heavy_diffs() && !self.is_heavy_pinned(id, ctx, mode)
-            });
-        let cold_full_texts = self.sessions.iter().any(|(id, sr)| {
-            !self.is_heavy_pinned(id, ctx, mode) && sr.has_full_texts()
-        });
-        let extra_cache = self.has_extra_cache(ctx, mode);
-        self.contexts.cold(ctx, mode) || closed_removable || extra_heavy || cold_full_texts || extra_cache
+        self.contexts.cold(ctx, mode) || closed_removable || self.has_extra_cache(ctx, mode)
+            || self.over_budget(&|id| self.is_heavy_pinned(id, ctx, mode))
     }
 
-    /// Trims Review diff payloads and excess snapshots according to `mode`:
-    /// - Drops entire `SessionReview` entries only for closed sessions (`!kept_ids.contains(id)`).
-    /// - Releases heavy diff data / cold `full_texts` on still-open inactive tabs — and on
-    ///   `active_session` too under [`ReviewSweepMode::ClosedRelease`] — preserving `active_path`,
-    ///   `mode`, collapsed `tree` folders, narrow open paths, and `find_query`, and clearing
-    ///   `self.asked` for released sessions so reopening never skips its refetch.
-    /// - Under [`ReviewSweepMode::ClosedRelease`], caps `cache` to at most `1` compact snapshot
-    ///   (`<= 512 KiB` total) for instant reopen; otherwise pins at most one active snapshot.
-    /// - Always pins any session with in-flight diff, file-text, listing, or folder requests, and
-    ///   protects visible plugin `ui.diffView` sessions while Review is shown.
+    /// Keep a complete review through both active and idle cleanup, under the same byte cap.
     pub fn trim_maintenance(
         &mut self,
         kept_ids: &HashSet<&str>,
@@ -437,7 +346,7 @@ impl ReviewPane {
         mode: ReviewSweepMode,
     ) {
         if self.contexts.cold(ctx, mode) { self.contexts.clear(); }
-        let (session_cap, cache_cap) = Self::maintenance_caps(mode);
+        let cache_cap = if mode.is_shown() { MAINTENANCE_CACHE_SHOWN_CAP } else { MAINTENANCE_CACHE_CLOSED_CAP };
         let closed: Vec<String> = self
             .sessions
             .keys()
@@ -446,53 +355,8 @@ impl ReviewPane {
             .collect();
         for id in closed {
             self.clear_asked_for(&id);
-            self.clear_file_fetch_for(&id);
             if let Some(evicted) = self.sessions.remove(&id) {
                 evicted.drop_heavy_off_ui();
-            }
-        }
-        loop {
-            let heavy_count = self.sessions.values().filter(|sr| sr.has_heavy_diffs()).count();
-            if heavy_count <= session_cap {
-                break;
-            }
-            let oldest = self
-                .sessions
-                .iter()
-                .filter(|(k, sr)| sr.has_heavy_diffs() && !self.is_heavy_pinned(k.as_str(), ctx, mode))
-                .min_by_key(|(_, sr)| sr.last_used)
-                .map(|(k, _)| k.clone());
-            let Some(id) = oldest else { break };
-            self.clear_asked_for(&id);
-            self.clear_file_fetch_for(&id);
-            if !kept_ids.contains(id.as_str()) && ctx.active_session != Some(id.as_str()) {
-                if let Some(evicted) = self.sessions.remove(&id) {
-                    evicted.drop_heavy_off_ui();
-                }
-            } else if let Some(sr) = self.sessions.get_mut(&id) {
-                let _ = sr.release_heavy_diffs();
-            }
-        }
-        let clear_ids: Vec<String> = self
-            .sessions
-            .iter()
-            .filter(|(id, sr)| !self.is_heavy_pinned(id, ctx, mode) && sr.has_full_texts())
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in clear_ids {
-            if let Some(sr) = self.sessions.get_mut(&id) {
-                sr.clear_full_texts();
-            }
-        }
-        let unpinned_deferred: Vec<String> = self
-            .sessions
-            .iter()
-            .filter(|(id, sr)| sr.file_text_failures.is_deferred() && !self.is_heavy_pinned(id, ctx, mode))
-            .map(|(id, _)| id.clone())
-            .collect();
-        for id in unpinned_deferred {
-            if let Some(sr) = self.sessions.get_mut(&id) {
-                sr.file_text_failures.clear_deferred();
             }
         }
         let active_dir_key = ctx.active_dir.filter(|d| !d.is_empty()).map(dir_key);
@@ -539,6 +403,8 @@ impl ReviewPane {
                 }
             }
         }
+        let pinned: Vec<_> = self.sessions.keys().filter(|id| self.is_heavy_pinned(id, ctx, mode)).cloned().collect();
+        self.trim_suspended(&|id| pinned.iter().any(|p| p == id));
         if self.cache.capacity() > self.cache.len().max(REVIEW_CACHE_CAP) * 2 {
             self.cache.shrink_to(self.cache.len());
         }
@@ -547,27 +413,39 @@ impl ReviewPane {
         }
     }
 
-    pub(crate) fn evict_inactive_sessions(&mut self, keep: &str, active: Option<&str>) {
-        loop {
-            let asked_id = self.asked.as_ref().map(|(sid, ..)| sid.as_str());
-            let can_evict = |id: &str| {
-                id != keep
-                    && active != Some(id)
-                    && asked_id != Some(id)
-                    && !self.waiting.contains(id)
-                    && !self.is_session_in_flight(id)
-            };
-            let inactive: usize = self.sessions.iter().filter(|(k, _)| can_evict(k.as_str())).map(|(_, sr)| sr.retained_bytes()).fold(0, usize::saturating_add);
-            if self.sessions.len() <= REVIEW_SESSIONS_CAP && inactive <= REVIEW_SESSIONS_MAX_INACTIVE_BYTES { break; }
-            let oldest = self.sessions.iter().filter(|(k, _)| can_evict(k.as_str())).min_by_key(|(_, sr)| sr.last_used).map(|(k, _)| k.clone());
-            let Some(id) = oldest else { break };
-            self.clear_asked_for(&id);
-            self.clear_file_fetch_for(&id);
-            if let Some(evicted) = self.sessions.remove(&id) {
-                evicted.drop_heavy_off_ui();
-            }
+    pub(crate) fn evict_inactive_sessions(host: &mut dyn crate::ReviewHost, keep: &str) {
+        // Only walk mounted plugin surfaces when there is pressure to evict.
+        let review = host.review();
+        let active = host.active_session_id();
+        if review.sessions.len() <= REVIEW_SESSIONS_CAP
+            && !review.over_budget(&|id| review.sessions[id].retention.foreground())
+        {
+            return;
         }
-        if self.sessions.capacity() > REVIEW_SESSIONS_CAP * 2 { self.sessions.shrink_to(REVIEW_SESSIONS_CAP); }
+        let visible = host.visible_diff_sessions();
+        // A hidden badge refresh can land full hunks. Keep the session entry
+        // for its caller, but charge its payload unless the diff is mounted.
+        let mounted: Vec<_> = review.sessions.iter()
+            .filter(|(id, sr)| sr.retention.foreground() || visible.contains(id))
+            .map(|(id, _)| id.clone())
+            .collect();
+        let mut ids: Vec<_> = visible.iter().map(String::as_str).collect();
+        ids.push(keep);
+        let ctx = ReviewSweepContext { active_session: active, visible_sessions: &ids, ..Default::default() };
+        let pins: Vec<_> = review.sessions.keys().filter(|id| review.is_session_pinned(id, ctx)).cloned().collect();
+        let pinned = |id: &str| pins.iter().any(|p| p == id);
+        let review = host.review_mut();
+        while review.sessions.len() > REVIEW_SESSIONS_CAP {
+            let asked = review.asked.as_ref().map(|(sid, ..)| sid);
+            let oldest = review.sessions.iter()
+                .filter(|(id, _)| !pinned(id) && asked != Some(*id))
+                .min_by_key(|(_, sr)| sr.last_used)
+                .map(|(id, _)| id.clone());
+            let Some(id) = oldest else { break };
+            if let Some(evicted) = review.sessions.remove(&id) { evicted.drop_heavy_off_ui(); }
+        }
+        review.trim_suspended(&|id| mounted.iter().any(|p| p == id));
+        if review.sessions.capacity() > REVIEW_SESSIONS_CAP * 2 { review.sessions.shrink_to(REVIEW_SESSIONS_CAP); }
     }
 
     pub(crate) fn store_cache(&mut self, key: ReviewCacheKey, mut entry: CachedReview) {
@@ -592,12 +470,7 @@ impl ReviewPane {
         self.cache.keys().any(|k| k.is_prunable(keep_sessions, keep_dirs))
             || self.vcs_cache.keys().any(|(_, dir)| !keep_dirs.contains(dir))
             || self.waiting.iter().any(|sid| !self.sessions.contains_key(sid))
-            || self.sessions.iter().any(|(sid, sr)| {
-                !keep_sessions.contains(sid.as_str())
-                    && sr.has_full_texts()
-                    && !self.is_session_in_flight(sid)
-                    && !sr.file_text_failures.is_deferred()
-            })
+            || self.sessions.iter().any(|(sid, sr)| !keep_sessions.contains(sid.as_str()) && sr.has_full_texts())
     }
 
     /// Drops cached diffs, VCS records, and cold full texts for sessions/directories outside the
@@ -608,19 +481,8 @@ impl ReviewPane {
         if !evicted.is_empty() { drop_off_ui(evicted); }
         self.vcs_cache.retain(|(_, dir), _| keep_dirs.contains(dir));
         self.waiting.retain(|sid| self.sessions.contains_key(sid));
-        let asked_id = self.asked.as_ref().filter(|_| self.diff_fetch.is_busy()).map(|(sid, ..)| sid.as_str());
-        let file_fetch_id = self.file_fetch_session.as_deref().filter(|_| self.file_fetch.is_busy());
         for (sid, sr) in &mut self.sessions {
-            let id = sid.as_str();
-            if keep_sessions.contains(id) { continue; }
-            let in_flight = asked_id == Some(id)
-                || file_fetch_id == Some(id)
-                || self.waiting.contains(id)
-                || sr.folders.values().any(Listing::is_loading_live)
-                || sr.file_text_failures.is_deferred();
-            if !in_flight {
-                sr.clear_full_texts();
-            }
+            if !keep_sessions.contains(sid.as_str()) { sr.clear_full_texts(); }
         }
         if self.cache.capacity() > self.cache.len().max(REVIEW_CACHE_CAP) * 2 { self.cache.shrink_to(self.cache.len()); }
         if self.vcs_cache.capacity() > self.vcs_cache.len().max(8) * 2 { self.vcs_cache.shrink_to(self.vcs_cache.len()); }
@@ -716,9 +578,9 @@ pub(crate) fn session_extra_bytes(sid_cap: usize, sr: &SessionReview, seen: &mut
         .saturating_mul(std::mem::size_of::<String>() + std::mem::size_of::<Listing>() + 1)
         .saturating_add(sr.folders.keys().fold(0usize, |b, k| b.saturating_add(k.capacity())));
     sid_cap
+        .saturating_add(sr.retention.bytes())
         .saturating_add(sr.git.estimated_bytes(seen))
         .saturating_add(sr.diffs.estimated_bytes_dedup(seen))
-        .saturating_add(sr.file_text_failures.estimated_bytes())
         .saturating_add(sr.narrow.estimated_bytes_dedup(seen))
         .saturating_add(meta_slice_bytes(&sr.meta, seen))
         .saturating_add(string_slice_bytes(&sr.listed, seen))

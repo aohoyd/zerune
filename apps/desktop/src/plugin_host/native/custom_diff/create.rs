@@ -202,24 +202,15 @@ fn create_custom_diff(vmx: &Rc<Vmx>, file_diffs: Vec<FileDiff>, input_bytes: usi
             return Ok(());
         }
         let parsed_bytes: usize = file_diffs.iter().fold(0usize, |acc, f| acc.saturating_add(estimate_file_diff_bytes(f)));
-        let approx_bytes = input_bytes.max(parsed_bytes).max(256);
+        let approx_bytes = input_bytes.max(super::request::retained_patch_bytes(&plugin, parsed_bytes)).max(256);
         let active_path = file_diffs.first().map(|f| f.path().to_owned());
-        let mut diffs = DiffDocState::new(file_diffs);
-        diffs.set_mode(mode);
-        let entry = CustomDiffEntry {
-            plugin,
-            vm,
-            id,
-            diffs,
-            active_path,
-            stamp: 1,
-            approx_bytes,
-            collapsed: Default::default(),
-            applied_props: None,
-        };
-        app.kernel.slots.untracked(&CUSTOM_DIFFS).pending.borrow_mut().push(entry);
-        cx::ask(&vmx.half.id, Request::CustomDiffFlush);
-        Ok(())
+        crate::files::split::insert_pending_custom_diff(
+            app,
+            crate::files::split::PendingCustomDiff {
+                id, plugin, vm, file_diffs, active_path, focused_path: None, input_bytes, approx_bytes, stamp: 1,
+            },
+        )
+        .map_err(JsError::runtime)
     })?;
     Ok(id)
 }
@@ -233,14 +224,27 @@ pub(crate) fn create_impl(
     input_bytes: usize,
 ) -> Result<(), String> {
     let parsed_bytes: usize = file_diffs.iter().fold(0usize, |acc, f| acc.saturating_add(estimate_file_diff_bytes(f)));
-    let approx_bytes = input_bytes.max(parsed_bytes).max(256);
+    let approx_bytes = input_bytes.max(super::request::retained_patch_bytes(&plugin, parsed_bytes)).max(256);
     enforce_pending_caps(app, &plugin, approx_bytes).map_err(|e| e.to_string())?;
     let mode = app.kernel.slots.get(&crate::review::REVIEW).diff_mode;
     let active_path = file_diffs.first().map(|f| f.path().to_owned());
     let mut diffs = DiffDocState::new(file_diffs);
     diffs.set_mode(mode);
-    app.kernel.slots.untracked(&CUSTOM_DIFFS).pending.borrow_mut().push(CustomDiffEntry {
-        plugin, vm, id, diffs, active_path, stamp: 1, approx_bytes, applied_props: None,
-    });
+    let mut review = Box::<crate::review::SessionReview>::default();
+    review.active_path = active_path;
+    review.diffs = diffs;
+    review.stamp = 1;
+    let entry = CustomDiffEntry {
+        bookmark: (plugin == "review").then(Default::default),
+        plugin,
+        vm,
+        id,
+        review,
+        navigation: Default::default(),
+        approx_bytes,
+        collapsed: Default::default(),
+        applied_props: None,
+    };
+    app.kernel.slots.untracked(&CUSTOM_DIFFS).pending.borrow_mut().push(entry);
     Ok(())
 }

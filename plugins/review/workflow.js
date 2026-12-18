@@ -7,6 +7,13 @@ function attach(ctx, env, panel, refresh) {
     const continuous = require("./continuous");
     require("./ext_findings").register(ctx);
     env.reading = ctx.GetService("Store").SessionValue("reading", { mode: "single" });
+    // A published comparison can be displayed on the page and in chat. Keep
+    // its display preferences together without creating a synthetic session.
+    const shared = ctx.GetService("Store").Value("request-reading", { mode: "single" });
+    env.requestReading = {
+        Get: () => shared.Get(),
+        Set: (_, value) => shared.Set(value),
+    };
     env.comments = ctx.GetService("Comments");
     require("./chat_findings").attach(ctx, env, panel);
     env.forge = require("./forge_comments").attach(ctx, env, refresh);
@@ -42,7 +49,7 @@ function attach(ctx, env, panel, refresh) {
                 const label = I18n.T("rune.review.attachToChat");
                 return ui.row({w: "full", align: "center", gap: 4}, [
                     ui.col({grow: 1, minW: 0}, [drawer.commentRow(c.id, location + " · " + (c.file ? c.comment : c.body), focus)]),
-                    ui.iconButton({key: "drawer-attach-" + c.id, icon: "plus", size: "small",
+                    ui.iconButton({key: "drawer-attach-" + c.id, icon: "ask-ai", size: "small",
                         variant: "ghost-muted", label, help: label, onPress: () => threads.attachToChat(c.id)}),
                 ]);
             }

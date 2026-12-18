@@ -59,8 +59,8 @@ pub fn select(host: &mut dyn ReviewHost, sid: &str, base: Option<String>) {
     }
     sr.git.branch_base = base;
     if sr.mode == ChangeMode::Branch {
-        sr.clear_for_mode_switch();
-        review.asked = None;
+        sr.discard_document();
+        review.clear_asked_for(sid);
         host.on_review_changed(sid);
         crate::refresh(host, sid);
     }
@@ -89,12 +89,12 @@ pub(crate) struct Reply {
     pub ancestor: Option<String>,
 }
 
-pub(crate) fn fetch(server: &Server, spec: ReviewFetchSpec, scope: ReviewFetchScope, target: Target) -> Reply {
+pub(crate) async fn fetch(server: &Server, spec: ReviewFetchSpec, scope: ReviewFetchScope, target: Target) -> Reply {
     let mut ancestor = None;
     let fetched = match &target {
         Target::Server => match scope {
-            ReviewFetchScope::SummaryOnly => crate::data::fetch_live_summary_only(server, spec),
-            ReviewFetchScope::Full => crate::data::fetch_live_diff_only(server, spec),
+            ReviewFetchScope::SummaryOnly => crate::data::fetch_live_summary_only(server, spec).await,
+            ReviewFetchScope::Full => crate::data::fetch_live_diff_only(server, spec).await,
         },
         Target::Checkout(base) => {
             use opencode_kit::wire_error::{WireError, WireKind};

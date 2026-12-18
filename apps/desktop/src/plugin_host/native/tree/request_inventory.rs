@@ -14,12 +14,16 @@ pub(super) fn view(app: &App, p: &Pal, a: &mut NodeArgs, id: u64, owner: &str, p
     }
     let flat = if query.is_empty() { None } else { Some(filter_review_files(&paths, query)) };
     let count = flat.as_ref().map_or_else(|| tree.visible_len(), Vec::len);
-    let pick = a.press_later("onSelect");
+    let pick = a.press_later("onSelect").map(|press| {
+        Rc::new(move |r: El, path: String| press.attach(r, vec![("path", Data::String(path))])) as crate::files::split::TreePickAttach
+    });
+    let comments = super::string_map(a.data("commentCounts"));
     let pal = *p;
     use std::hash::{Hash, Hasher};
     let mut stamp = std::collections::hash_map::DefaultHasher::new();
     super::super::custom_diff::version_owned(app, owner, id).hash(&mut stamp);
     selected.hash(&mut stamp);
+    for path in &paths { comments.get(path).hash(&mut stamp); }
     query.hash(&mut stamp);
     let owner = owner.to_owned();
     let list = col().key(format!("request-tree-{id}")).w_full().px(8.0).pb(8.0).growth(GrowthSpec::default()).role("tree").focus_group()
@@ -40,12 +44,20 @@ pub(super) fn view(app: &App, p: &Pal, a: &mut NodeArgs, id: u64, owner: &str, p
                     flush_pending(s);
                     if let Some(e) = s.kernel.slots.get_mut(&CUSTOM_DIFFS).entries.get_mut(&id).filter(|e| e.plugin == owner) {
                         if open { e.collapsed.insert(path.clone()); } else { e.collapsed.remove(&path); }
-                        e.stamp += 1;
+                        e.review.stamp += 1;
                     }
                     tx.instant();
                 });
             }
-            picked(row.children(kinds.get(path).and_then(|k| letter(&pal, k))), &pick, path)
+            picked(row.children(super::discussions::badge(&pal, comments.get(path))).children(kinds.get(path).and_then(|k| letter(&pal, k))), &pick, path)
         }).virtual_rows_version(stamp.finish());
     crate::files::view::tree_scroll::<App>(p, "request-tree", &id.to_string(), list)
+}
+
+pub(super) fn allowed(a: &NodeArgs) -> Option<Vec<String>> {
+    a.data("allowed").and_then(|data| match data {
+        Data::List(paths) => Some(paths.iter().filter_map(|p| p.as_str().map(str::to_owned)).collect()),
+        Data::Map(paths) if paths.is_empty() => Some(Vec::new()),
+        _ => None,
+    })
 }

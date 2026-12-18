@@ -30,6 +30,9 @@ pub(super) fn document(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, id: u64) -> JsResul
     ctx.obj_set(obj, k_id, Val::from(id as i64));
 
     let plugin = vmx.half.id.clone();
+    if &*plugin == "review" {
+        super::request::bind(ctx, obj, id)?;
+    }
     let p_tot = plugin.clone();
     method(ctx, obj, "Totals", move |ctx, _| {
         cx::read(Dep::CustomDiff(id));
