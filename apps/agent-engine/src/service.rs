@@ -18,8 +18,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use tokio::sync::mpsc;
-use zeron_harness::{CancellationToken, SteerMessage, TurnControl};
-use zeron_proto::{AgentEvent, UserInputAnswer};
+use zerune_harness::{CancellationToken, SteerMessage, TurnControl};
+use zerune_proto::{AgentEvent, UserInputAnswer};
 
 use crate::driver::{self, Run, Signal, Update};
 use crate::store::{Store, queue::Event as QueueEvent};
@@ -36,9 +36,9 @@ struct PromptExtras {
 impl PromptExtras {
     fn check_command(&self, harness: &str, text: &str) -> Result<()> {
         if harness == "codex" && !self.context.is_empty() {
-            let decoded = zeron_proto::invocation::invocation_prompt(text);
+            let decoded = zerune_proto::invocation::invocation_prompt(text);
             ensure!(
-                !matches!(zeron_proto::invocation::leading_command(&decoded), Some(("compact" | "review", _))),
+                !matches!(zerune_proto::invocation::leading_command(&decoded), Some(("compact" | "review", _))),
                 "Codex commands cannot include attachments; send them in a separate prompt"
             );
         }
@@ -72,8 +72,8 @@ enum Command {
         extras: PromptExtras,
         encoded: Option<String>,
         model: Option<String>,
-        reasoning: Option<zeron_proto::ReasoningLevel>,
-        access: Option<zeron_proto::AccessMode>,
+        reasoning: Option<zerune_proto::ReasoningLevel>,
+        access: Option<zerune_proto::AccessMode>,
         plan: Option<bool>,
     },
     Create {
@@ -127,9 +127,9 @@ enum Command {
         extras: PromptExtras,
         encoded: Option<String>,
         model: Option<String>,
-        reasoning: Option<zeron_proto::ReasoningLevel>,
+        reasoning: Option<zerune_proto::ReasoningLevel>,
         plan: Option<bool>,
-        access: Option<zeron_proto::AccessMode>,
+        access: Option<zerune_proto::AccessMode>,
     },
     RemoveQueued { session: String, message: String },
     SteerQueued { session: String, message: String },
@@ -150,7 +150,7 @@ struct Live {
     proposal: crate::plan_wire::Capture,
     control: TurnControl,
     stop_in_place: bool,
-    request: zeron_proto::RunRequest,
+    request: zerune_proto::RunRequest,
     steering: mpsc::Sender<SteerMessage>,
     message: String,
     cancel: CancellationToken,
@@ -419,12 +419,12 @@ impl Manager {
                 );
                 let prompt = match encoded {
                     Some(encoded) => {
-                        zeron_proto::invocation::validate_harness_invocations(
+                        zerune_proto::invocation::validate_harness_invocations(
                             &encoded,
                             harness.id(),
                         )
                         .map_err(anyhow::Error::msg)?;
-                        zeron_proto::invocation::harness_prompt(&encoded, harness.id())
+                        zerune_proto::invocation::harness_prompt(&encoded, harness.id())
                     }
                     None => text.clone(),
                 };
@@ -444,7 +444,7 @@ impl Manager {
                     !request.plan || harness.supports_plan(),
                     "this harness does not support plan mode"
                 );
-                request.access = access.unwrap_or(zeron_proto::AccessMode::Supervised);
+                request.access = access.unwrap_or(zerune_proto::AccessMode::Supervised);
                 ensure!(
                     harness.access_modes().contains(&request.access),
                     "unsupported approval mode"
@@ -654,7 +654,7 @@ impl Manager {
         let (body, native) = match update {
             // Codex retries a steer racing completion as a new turn.
             Update::Event(AgentEvent::Steered { .. }) if matches!(live.state, Turn::Settled(_))
-                && live.request.harness == Some(zeron_proto::HarnessId::Codex) => {
+                && live.request.harness == Some(zerune_proto::HarnessId::Codex) => {
                 step(&mut live.state, Event::Begin)?;
                 live.proposal = crate::plan_wire::Capture::new("codex", live.request.plan);
                 (json!({"type":"turnResumed"}), None)
@@ -706,8 +706,8 @@ impl Manager {
                     match plan {
                         Some(q) => json!({"type":"planGate","request":request,"questionId":q.id,"plan":q.question}),
                         None => {
-                            let claude_question = live.request.harness == Some(zeron_proto::HarnessId::ClaudeCode)
-                                && !zeron_proto::is_approval(&questions);
+                            let claude_question = live.request.harness == Some(zerune_proto::HarnessId::ClaudeCode)
+                                && !zerune_proto::is_approval(&questions);
                             let fields: Vec<_> = questions.iter().map(|q| crate::plan_wire::question_json(q, claude_question)).collect();
                             json!({"type":"awaitingInput","request":request,"questions":fields})
                         }

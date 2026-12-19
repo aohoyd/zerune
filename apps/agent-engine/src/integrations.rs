@@ -6,7 +6,7 @@ use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use zeron_harness::process::Command;
+use zerune_harness::process::Command;
 
 const MODE: &str = "ZERUNE_MANAGED_MCP";
 const CLIENTS: [&str; 2] = ["codex", "claude-code"];
@@ -24,7 +24,7 @@ fn base(db: &Path) -> PathBuf {
 }
 
 pub fn configure(
-    req: &mut zeron_proto::RunRequest,
+    req: &mut zerune_proto::RunRequest,
     db: &Path,
     session: &str,
     id: &str,
@@ -43,7 +43,7 @@ pub fn configure(
         // Included in runtime equality so a changed preference takes effect on relaunch.
         req.env.insert(MODE.into(), preference.into());
     }
-    req.mcp = Some(zeron_proto::McpServer {
+    req.mcp = Some(zerune_proto::McpServer {
         name: "rune".into(),
         command: std::env::current_exe()?.to_string_lossy().into_owned(),
         args,

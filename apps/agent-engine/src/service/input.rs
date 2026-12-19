@@ -1,6 +1,6 @@
 use crate::plan_wire;
 use serde_json::{Value, json};
-use zeron_proto::{HarnessId, UserInputAnswer, UserInputQuestion};
+use zerune_proto::{HarnessId, UserInputAnswer, UserInputQuestion};
 
 pub(super) enum Input {
     Plan,

@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 use std::time::{Duration, Instant};
 use uuid::Uuid;
-use zeron_proto::AccessMode;
+use zerune_proto::AccessMode;
 
 mod stdio;
 pub use stdio::{serve, standalone, workspace};

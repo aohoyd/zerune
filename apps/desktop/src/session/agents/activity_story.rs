@@ -63,3 +63,43 @@ pub(super) const KEYS: &[Trigger] = &[
     replay(open),
     Trigger { key: 'f', label: "Finish the turn", run: finish },
 ];
+
+/// Replay the local journal shape through the same adapter as the live bridge.
+/// packages/desktop/crates/session-view/src/turns/mod.rs groups the script by its
+/// first inner call when flattened and by the parent when shown as Execute.
+fn code_mode(s: &mut App) {
+    crate::scenes::open_scene(s);
+    s.finish_stream();
+    let session = sid(s);
+    super::fixture_journal(&session);
+    if let Some(t) = s.transcripts.get_mut(&session) {
+        t.messages.clear();
+    }
+    let now = *s.now_ms;
+    for event in [
+        json!({"type":"user","text":"Check the release profile and turn on LTO."}),
+        json!({"type":"toolCall","id":"profile","call":{"kind":"unknown","name":"execute",
+            "input":{"code":"await tools.read({path: 'Cargo.toml'});\nawait tools.grep({pattern: 'lto'});\nawait tools.edit({path: 'Cargo.toml', oldString: 'false', newString: 'true'});"}}}),
+        json!({"type":"toolProgress","id":"profile","metadata":{"toolCalls":[
+            {"tool":"read","status":"running","input":{"path":"Cargo.toml"}}
+        ]}}),
+        json!({"type":"toolResult","id":"profile","isError":false,"output":"Updated release profile","metadata":{
+            "toolCalls":[
+                {"tool":"read","status":"completed","input":{"path":"Cargo.toml"}},
+                {"tool":"grep","status":"completed","input":{"pattern":"lto"},"metadata":{"matches":1}},
+                {"tool":"edit","status":"completed","input":{"path":"Cargo.toml"}}
+            ],
+            "files":[{"file":"Cargo.toml","status":"modified","additions":1,"deletions":1,
+                "patch":"@@ -2 +2 @@\n-lto = false\n+lto = true"}]
+        }}),
+        json!({"type":"textDelta","text":"Enabled LTO for release builds."}),
+        json!({"type":"done","status":"completed"}),
+    ] {
+        super::timeline::apply(s, &session, "profile_update", &event, now);
+    }
+    s.timeline_fx.expanded.extend(["c-profile:call:0".into(), "c-profile".into()]);
+}
+
+rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
+    ("local-agent-code-mode", code_mode),
+]);

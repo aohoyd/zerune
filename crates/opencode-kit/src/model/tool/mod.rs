@@ -594,7 +594,7 @@ impl ToolPayload {
     /// existing `input` slice, `InputScanResult`, and `opencode-kit.*` virtual fields while
     /// preserving any streamed `"output"` even if `content_output` was already set.
     /// Never compresses while running so streaming deltas pay zero compression overhead.
-    pub(super) fn replace_metadata(&mut self, name: &str, new_meta: &Value) {
+    pub fn replace_metadata(&mut self, name: &str, new_meta: &Value) {
         self.replace_metadata_raw(name, &json_or_null(new_meta));
     }
 
@@ -611,7 +611,8 @@ impl ToolPayload {
         self.rebuild_metadata(name, meta_raw, content_out, None, err, ran, true, false);
     }
 
-    pub(super) fn finish_call(
+    /// Apply terminal tool metadata and content while retaining the original input.
+    pub fn finish_call(
         &mut self,
         name: &str,
         new_meta: Option<&Value>,

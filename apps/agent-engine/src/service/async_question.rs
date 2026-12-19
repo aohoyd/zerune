@@ -3,8 +3,8 @@
 use super::{Command, Manager, Turn, input::Input};
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
-use zeron_harness::SteerMessage;
-use zeron_proto::UserInputAnswer;
+use zerune_harness::SteerMessage;
+use zerune_proto::UserInputAnswer;
 
 enum Reply {
     Dismiss,

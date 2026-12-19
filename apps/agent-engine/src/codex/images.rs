@@ -1,4 +1,4 @@
-//! Carry a one-time journal receipt through zeron-harness, including in-place
+//! Carry a one-time journal receipt through zerune-harness, including in-place
 //! steering. Strip it before Codex sees the prompt, expand native localImage
 //! inputs and associate the RPC reply with exactly this user event.
 use crate::{codex_history, store::Store};
@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::path::Path;
-use zeron_proto::RunRequest;
+use zerune_proto::RunRequest;
 
 pub const DATABASE: &str = "RUNE_CODEX_IMAGE_DATABASE";
 pub const SESSION: &str = "RUNE_CODEX_IMAGE_SESSION";
@@ -18,9 +18,9 @@ pub fn prepare(req: &mut RunRequest, database: &Path, session: &str) -> Option<S
     req.env.insert(SESSION.into(), session.into());
     // Native commands bypass turn/start and must keep their exact arguments.
     if req.attachments.is_empty() && req.prompt.trim_start().starts_with(['/', '[']) {
-        let decoded = zeron_proto::invocation::invocation_prompt(&req.prompt);
+        let decoded = zerune_proto::invocation::invocation_prompt(&req.prompt);
         if matches!(
-            zeron_proto::invocation::leading_command(&decoded),
+            zerune_proto::invocation::leading_command(&decoded),
             Some(("compact" | "review", _))
         ) {
             return None;

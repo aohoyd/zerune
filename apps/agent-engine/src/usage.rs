@@ -2,7 +2,7 @@
 use std::{env, path::PathBuf};
 
 use serde_json::{Value, json};
-use zeron_proto::{HarnessId, plan_usage};
+use zerune_proto::{HarnessId, plan_usage};
 
 fn directory(variable: &str, default: &str) -> Option<PathBuf> {
     env::var_os(variable)

@@ -77,9 +77,10 @@ impl Store {
             return Ok(prompt);
         }
 
-        // Walk backwards so even a long journal only needs its most recent rows.
+        // Keep display-only nested arguments and patches out of the model's seed.
+        // The forked journal retains the complete tool result for timeline replay.
         let mut query = self.0.prepare(
-            "SELECT json_extract(body,'$.type'), coalesce(json_extract(body,'$.text'),body)
+            "SELECT json_extract(body,'$.type'), coalesce(json_extract(body,'$.text'),json_remove(body,'$.metadata'))
              FROM events WHERE session=?1 AND (?2 IS NULL OR seq<(
                  SELECT seq FROM events WHERE session=?1 AND message=?2 AND json_extract(body,'$.type')='user'
              )) AND json_extract(body,'$.type') IN ('user','textDelta','toolCall','toolResult')

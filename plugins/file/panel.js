@@ -65,12 +65,12 @@ panel.open = function (env, sid, path) {
 };
 
 // The first file the filter finds for `text` in `directory`.
-panel.found = function (env, directory, text) {
+panel.found = function (env, session, text) {
     const query = text.trim();
     if (query === "") {
         return null;
     }
-    const found = env.Workspace.OpenTree(directory).Find(query);
+    const found = env.tree(session.id, session.directory).Find(query);
     return found.length > 0 ? found[0] : null;
 };
 
@@ -312,14 +312,14 @@ panel.wide = function (env, view, props) {
     }
     const maxW = Math.min(480, Math.max(200, props.width * 0.6));
     return ui.panelSidebar({ id: "files", maxWidth: maxW, locked: launcher }, [
-        opened ? sidebar(env, view, props, env.Workspace.OpenTree(props.directory), path, bar.side) : ui.col({}, []),
+        opened ? sidebar(env, view, props, env.tree(props.sessionId, props.directory), path, bar.side) : ui.col({}, []),
         ui.col({ key: "files-main", w: "full", h: "full" }, main),
     ]);
 };
 
 // The narrow window's Files view: All files and the open files over the tree or the file.
 panel.narrow = function (env, props) {
-    return ui.fileTree({ tree: env.Workspace.OpenTree(props.directory), narrow: true, width: props.width, grow: 1 });
+    return ui.fileTree({ tree: env.tree(props.sessionId, props.directory), narrow: true, width: props.width, grow: 1 });
 };
 
 module.exports = panel;

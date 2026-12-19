@@ -2,14 +2,14 @@ use anyhow::{Result, bail};
 use futures::StreamExt;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
-use zeron_harness::{
+use zerune_harness::{
     CancellationToken, ClaudeHarness, CodexHarness, Harness, RunControls, SteerMessage, TurnControl,
 };
-use zeron_proto::{AgentEvent, RunRequest, UserInputAnswer, UserInputQuestion};
+use zerune_proto::{AgentEvent, RunRequest, UserInputAnswer, UserInputQuestion};
 
 pub fn driver(id: &str) -> Result<Box<dyn Harness>> {
     match id {
-        "opencode" => Ok(Box::new(zeron_harness::OpencodeHarness::new())),
+        "opencode" => Ok(Box::new(zerune_harness::OpencodeHarness::new())),
         "codex" => Ok(Box::new(CodexHarness::new())),
         "claude-code" => Ok(Box::new(ClaudeHarness::new())),
         _ => bail!("unknown local harness {id}"),
@@ -18,7 +18,7 @@ pub fn driver(id: &str) -> Result<Box<dyn Harness>> {
 
 pub async fn catalog(id: &str) -> Result<Value> {
     let driver = driver(id)?;
-    use zeron_harness::{CatalogFailure, CatalogFailureCode};
+    use zerune_harness::{CatalogFailure, CatalogFailureCode};
     let identity = || driver.model_context().map(|ctx| ctx.map(|c| c.hash));
     let context = match identity() {
         Ok(context) => context,
@@ -64,7 +64,7 @@ pub async fn catalog(id: &str) -> Result<Value> {
 
 pub async fn invocations(id: &str, cwd: &std::path::Path, skills_only: bool) -> Result<Value> {
     use std::collections::HashSet;
-    use zeron_proto::invocation::Invocation;
+    use zerune_proto::invocation::Invocation;
 
     let harness = driver(id)?;
     let (commands, skills) = tokio::join!(
@@ -151,7 +151,7 @@ impl Run {
         };
         let ask = publish.clone();
         let persistent = self.harness.supports_steering();
-        let codex = self.harness.id() == zeron_proto::HarnessId::Codex;
+        let codex = self.harness.id() == zerune_proto::HarnessId::Codex;
         let mut receipt = codex.then(|| crate::codex_model::prepare(&mut self.request)).flatten();
         let tag = codex.then(|| crate::codex_questions::prepare(&mut self.request));
         let controls = RunControls {
@@ -186,7 +186,7 @@ impl Run {
                 let retire = matches!(
                     event,
                     AgentEvent::Done {
-                        status: zeron_proto::DoneStatus::Errored,
+                        status: zerune_proto::DoneStatus::Errored,
                         ..
                     }
                 ) || (!persistent && matches!(event, AgentEvent::Done { .. }));

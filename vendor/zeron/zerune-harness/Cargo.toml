@@ -1,0 +1,43 @@
+[package]
+name = "zerune-harness"
+version = "0.3.33"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+zerune-voice-media = { path = "../zerune-voice-media" }
+zerune-proto = { path = "../zerune-proto" }
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream", "system-proxy"] }
+tokio = { version = "1", features = ["full"] }
+tokio-util = { version = "0.7", features = ["io-util", "codec"] }
+uuid = { version = "1", features = ["v4", "serde"] }
+futures = "0.3"
+async-trait = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+deser-hjson = "2.2"
+serde_yaml_ng = "0.10"
+rusqlite = { version = "0.32", features = ["bundled"] }
+anyhow = "1"
+thiserror = "2"
+tracing = "0.1"
+sha2 = "0.10"
+similar = "2"
+semver = "1"
+chrono = { version = "0.4", features = ["serde"] }
+zip = { version = "7.2", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+tar = "0.4"
+flate2 = "1"
+bzip2 = "0.6"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Security", "Win32_Security_Cryptography", "Win32_Security_Cryptography_Catalog", "Win32_Security_Cryptography_Sip", "Win32_Security_WinTrust", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }

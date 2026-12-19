@@ -1,0 +1,245 @@
+use serde::{Deserialize, Serialize};
+
+pub const MAX_PIN_ORDER_KEY_BYTES: usize = 8192;
+const NONCE_BYTES: usize = 149;
+
+pub fn valid_pin_order_key(key: &str) -> bool {
+    !key.is_empty()
+        && key.len() <= MAX_PIN_ORDER_KEY_BYTES
+        && key
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        && !key.ends_with('0')
+}
+
+pub fn pin_order_key_between(
+    lower: Option<&str>,
+    upper: Option<&str>,
+    nonce: &str,
+) -> Result<String, &'static str> {
+    if lower.is_some_and(|k| !valid_pin_order_key(k))
+        || upper.is_some_and(|k| !valid_pin_order_key(k))
+        || lower.zip(upper).is_some_and(|(a, b)| a >= b)
+        || nonce.is_empty()
+        || nonce.len() > NONCE_BYTES
+        || !nonce.is_ascii()
+        || nonce.as_bytes().contains(&0)
+    {
+        return Err("Invalid pin ordering bounds");
+    }
+    let lower = lower.unwrap_or("").as_bytes();
+    let mut upper = upper.map(str::as_bytes);
+    let mut key = String::new();
+    let digit = |b: u8| if b <= b'9' { b - b'0' } else { b - b'a' + 10 };
+    let hex = b"0123456789abcdef";
+    for i in 0..MAX_PIN_ORDER_KEY_BYTES {
+        let lo = lower.get(i).copied().map(digit).unwrap_or(0);
+        let hi = upper
+            .and_then(|u| u.get(i))
+            .copied()
+            .map(digit)
+            .unwrap_or(16);
+        if hi > lo + 1 {
+            key.push(hex[((lo + hi) / 2) as usize] as char);
+            for i in 0..NONCE_BYTES {
+                let byte = nonce.as_bytes().get(i).copied().unwrap_or(0);
+                key.push(hex[(byte >> 4) as usize] as char);
+                key.push(hex[(byte & 15) as usize] as char);
+            }
+            key.push('8');
+            return if key.len() <= MAX_PIN_ORDER_KEY_BYTES {
+                Ok(key)
+            } else {
+                Err("Pin ordering key is too long")
+            };
+        }
+        key.push(hex[lo as usize] as char);
+        if lo != hi {
+            upper = None;
+        }
+    }
+    Err("Pin ordering key is too long")
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum SidebarPinChange {
+    #[serde(rename_all = "camelCase")]
+    Pin {
+        session_id: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Move {
+        session_id: String,
+        after: Option<String>,
+        before: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    Unpin {
+        session_id: String,
+    },
+    Section {
+        change: SidebarSectionChange,
+    },
+}
+
+impl SidebarPinChange {
+    pub fn session_id(&self) -> &str {
+        match self {
+            Self::Section { .. } => "",
+            Self::Pin { session_id, .. }
+            | Self::Move { session_id, .. }
+            | Self::Unpin { session_id } => session_id,
+        }
+    }
+    pub fn project(&self, ids: &mut Vec<String>) {
+        if let Self::Section { change } = self {
+            if let SidebarSectionChange::Assign { session_id, .. } = change {
+                ids.retain(|id| id != session_id);
+            }
+            return;
+        }
+        let id = self.session_id();
+        if matches!(self, Self::Move { .. }) && !ids.iter().any(|v| v == id) {
+            return;
+        }
+        ids.retain(|v| v != id);
+        let (after, before) = match self {
+            Self::Unpin { .. } | Self::Section { .. } => return,
+            Self::Pin { after, before, .. } | Self::Move { after, before, .. } => (after, before),
+        };
+        let index = before
+            .as_ref()
+            .and_then(|v| ids.iter().position(|i| i == v))
+            .or_else(|| {
+                after
+                    .as_ref()
+                    .and_then(|v| ids.iter().position(|i| i == v).map(|i| i + 1))
+            })
+            .unwrap_or(ids.len());
+        ids.insert(index, id.to_owned());
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "camelCase")]
+pub enum SidebarSectionChange {
+    Create {
+        id: String,
+        name: String,
+    },
+    Rename {
+        id: String,
+        name: String,
+    },
+    Collapse {
+        id: String,
+        collapsed: bool,
+    },
+    Delete {
+        id: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Assign {
+        session_id: String,
+        section_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+    },
+    Import {
+        sections: Vec<crate::SidebarSection>,
+    },
+    Move {
+        id: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        after: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+    },
+}
+
+impl SidebarPinChange {
+    pub fn project_sections(&self, sections: &mut Vec<crate::SidebarSection>) {
+        match self {
+            Self::Pin { session_id, .. } => {
+                for section in sections {
+                    section.session_ids.retain(|id| id != session_id);
+                }
+            }
+            Self::Section { change } => change.project(sections),
+            _ => {}
+        }
+    }
+}
+
+impl SidebarSectionChange {
+    pub fn project(&self, sections: &mut Vec<crate::SidebarSection>) {
+        match self {
+            Self::Create { id, name } => {
+                if !sections.iter().any(|s| &s.id == id) {
+                    sections.push(crate::SidebarSection {
+                        id: id.clone(),
+                        name: name.clone(),
+                        session_ids: vec![],
+                        collapsed: false,
+                    });
+                }
+            }
+            Self::Rename { id, name } => {
+                if let Some(s) = sections.iter_mut().find(|s| &s.id == id) {
+                    s.name = name.clone();
+                }
+            }
+            Self::Collapse { id, collapsed } => {
+                if let Some(s) = sections.iter_mut().find(|s| &s.id == id) {
+                    s.collapsed = *collapsed;
+                }
+            }
+            Self::Delete { id } => sections.retain(|s| &s.id != id),
+            Self::Assign {
+                session_id,
+                section_id,
+                after,
+                before,
+            } => {
+                for s in sections {
+                    s.session_ids.retain(|id| id != session_id);
+                    if section_id.as_ref() == Some(&s.id) {
+                        let index = section_insert_index(&s.session_ids, after, before);
+                        s.session_ids.insert(index, session_id.clone());
+                        s.collapsed = false;
+                    }
+                }
+            }
+            Self::Import { .. } => {}
+            Self::Move { id, after, before } => {
+                let Some(from) = sections.iter().position(|s| &s.id == id) else {
+                    return;
+                };
+                let section = sections.remove(from);
+                let ids: Vec<String> = sections.iter().map(|s| s.id.clone()).collect();
+                sections.insert(section_insert_index(&ids, after, before), section);
+            }
+        }
+    }
+}
+
+pub fn section_insert_index(
+    ids: &[String],
+    after: &Option<String>,
+    before: &Option<String>,
+) -> usize {
+    before
+        .as_ref()
+        .and_then(|v| ids.iter().position(|i| i == v))
+        .or_else(|| {
+            after
+                .as_ref()
+                .and_then(|v| ids.iter().position(|i| i == v).map(|i| i + 1))
+        })
+        .unwrap_or(ids.len())
+}

@@ -1,4 +1,4 @@
-//! Preserve the provider's plan item and permission gate across zeron-harness's
+//! Preserve the provider's plan item and permission gate across zerune-harness's
 //! general-purpose text and question interfaces, including a CLI entering plan mode mid-run.
 use anyhow::{Context, Result, ensure};
 use serde_json::{Value, json};
@@ -6,9 +6,9 @@ use std::collections::HashMap;
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use zeron_harness::process::{Command, Stdio};
-use zeron_harness::{ClaudeHarness, CodexHarness, Harness};
-use zeron_proto::{AccessMode, RunRequest};
+use zerune_harness::process::{Command, Stdio};
+use zerune_harness::{ClaudeHarness, CodexHarness, Harness};
+use zerune_proto::{AccessMode, RunRequest};
 
 pub const GATE: &str = "RUNE_PLAN_GATE";
 const BINARY: &str = "RUNE_PLAN_PROVIDER_BINARY";
@@ -18,11 +18,11 @@ const AFTER: &str = "RUNE_PLAN_AFTER_MODE";
 const CUSTOM_ANSWER: &str = "\u{1e}rune-custom-answer\u{1f}";
 const SECRET_ANSWER: &str = "\u{1e}rune-secret-answer\u{1f}";
 
-pub fn timeline_question(q: &zeron_proto::UserInputQuestion) -> bool {
+pub fn timeline_question(q: &zerune_proto::UserInputQuestion) -> bool {
     q.header.ends_with(CUSTOM_ANSWER)
 }
 
-pub fn question_json(q: &zeron_proto::UserInputQuestion, claude_question: bool) -> Value {
+pub fn question_json(q: &zerune_proto::UserInputQuestion, claude_question: bool) -> Value {
     let mut field = json!(q);
     let header = q.header.strip_suffix(CUSTOM_ANSWER)
         .or_else(|| q.header.strip_suffix(SECRET_ANSWER));
@@ -242,7 +242,7 @@ pub async fn run() -> Result<()> {
         .context("missing plan permission mode")?;
     let gate = std::env::var_os(GATE).and_then(|v| v.into_string().ok());
     let mut cmd = Command::new(&binary);
-    zeron_harness::compose_child_path(&mut cmd, Path::new(&binary));
+    zerune_harness::compose_child_path(&mut cmd, Path::new(&binary));
     cmd.args(std::env::args_os().skip(1));
     crate::integrations::provider(&mut cmd);
     let mut child = cmd
@@ -354,8 +354,8 @@ impl Capture {
         }
     }
 
-    pub fn step(&mut self, event: &mut zeron_proto::AgentEvent) -> Option<String> {
-        use zeron_proto::{AgentEvent, DoneStatus};
+    pub fn step(&mut self, event: &mut zerune_proto::AgentEvent) -> Option<String> {
+        use zerune_proto::{AgentEvent, DoneStatus};
         match event {
             AgentEvent::TextDelta { text } => {
                 if text.starts_with(NATIVE_PLAN) {

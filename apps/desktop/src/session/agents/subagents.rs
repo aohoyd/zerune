@@ -129,7 +129,7 @@ pub(super) fn apply(s: &mut App, parent: &str, call: &str, child: &str, event: &
         "backgroundAck" => Event::BackgroundAck,
         "done" if event["status"] == "completed" && event["result"].is_null() && event["error"].is_null() => Event::EmptyCompletion,
         "done" => Event::Finish,
-        "sessionStarted" | "textDelta" | "reasoningDelta" | "toolCall" | "toolResult" | "error" => {
+        "sessionStarted" | "textDelta" | "reasoningDelta" | "toolCall" | "toolProgress" | "toolResult" | "error" => {
             Event::Activity
         }
         _ => return,

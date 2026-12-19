@@ -24,11 +24,19 @@ mod worktrees;
 
 use anyhow::{Context, Result, bail};
 use serde_json::json;
-use zeron_harness::{CancellationToken, ClaudeHarness, CodexHarness, Harness};
+use zerune_harness::{CancellationToken, ClaudeHarness, CodexHarness, Harness};
 
 #[tokio::main]
 async fn main() -> Result<()> {
     match std::env::args().nth(1).as_deref() {
+        Some("--zeron-notices") => {
+            print!(
+                "{}\n{}",
+                include_str!("../../../vendor/zeron/LICENSE"),
+                include_str!("../../../vendor/zeron/NOTICE.md"),
+            );
+            Ok(())
+        }
         Some("app-server" | "--print") => plan_wire::run().await,
         Some("worktree") => {
             let db = std::env::args_os().nth(2).ok_or_else(|| anyhow::anyhow!("missing database path"))?;

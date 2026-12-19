@@ -1,4 +1,4 @@
-//! zeron-harness opens a fresh thread for an unresumable run. Substitute a
+//! zerune-harness opens a fresh thread for an unresumable run. Substitute a
 //! native fork or resume + revert before it sees the thread and sends input.
 //! Keep the harness's configuration, MCP ownership and request ID intact.
 use crate::store::Store;

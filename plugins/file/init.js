@@ -22,6 +22,7 @@ module.exports = plugin.defineWindow((ctx) => {
         I18n,
         Layout,
         Workspace,
+        tree: require("./tree").attach(ctx, Workspace),
         Diff,
         changes: Contracts.Use("review.changes"),
         // Editor 0 of the built-in `file` plugin: synced by host `open_file_picker` prefills.
@@ -44,7 +45,7 @@ module.exports = plugin.defineWindow((ctx) => {
     // keeps its text.
     env.filter.Submitted.Connect((text) => {
         const session = Sessions.Routed();
-        const first = session ? panel.found(env, session.directory, text) : null;
+        const first = session ? panel.found(env, session, text) : null;
         if (session && first) {
             panel.open(env, session.id, first);
         }

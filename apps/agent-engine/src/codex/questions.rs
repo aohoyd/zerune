@@ -1,9 +1,9 @@
 //! Codex's core/src/tools/handlers/request_user_input_async.rs emits an ordinary
 //! agentMessage with a Markdown fallback and structured questions. There is no
-//! RPC to answer. Preserve the structure through zeron-harness's text-only stream.
+//! RPC to answer. Preserve the structure through zerune-harness's text-only stream.
 use serde_json::{Value, json};
 use uuid::Uuid;
-use zeron_proto::{AgentEvent, RunRequest};
+use zerune_proto::{AgentEvent, RunRequest};
 
 pub const ENV: &str = "RUNE_CODEX_QUESTION_TAG";
 

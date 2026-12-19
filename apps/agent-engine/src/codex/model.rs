@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::io::Read;
 use std::path::PathBuf;
 use tempfile::TempDir;
-use zeron_proto::{AgentEvent, RunRequest};
+use zerune_proto::{AgentEvent, RunRequest};
 
 pub const ENV: &str = "RUNE_CODEX_THREAD_MODEL";
 

@@ -1,0 +1,464 @@
+use std::path::Path;
+use std::time::Duration;
+
+use serde::Deserialize;
+use tokio::io::AsyncReadExt;
+use tokio::sync::Mutex;
+use tokio::time::Instant;
+
+use zerune_proto::{Model, ModelOption, ModelOptionChoice, ReasoningLevel};
+
+use crate::HarnessError;
+use crate::jsonrpc::{Incoming, RpcClient};
+use crate::process::{Command, Stdio};
+
+pub(super) async fn wait_for_model(
+    client: &RpcClient,
+    incoming: &mut tokio::sync::mpsc::Receiver<Incoming>,
+    session_id: &str,
+    response: &mut serde_json::Value,
+    model: &str,
+    members: &[String],
+    access: zerune_proto::AccessMode,
+) -> Result<String, HarnessError> {
+    let wait = async {
+        loop {
+            let advertised = super::models_from_session(response, &[]);
+            if let Some(id) = std::iter::once(model)
+                .chain(members.iter().map(String::as_str))
+                .find(|id| advertised.iter().any(|m| m.id == *id))
+            {
+                return Ok(id.to_owned());
+            }
+            match incoming.recv().await {
+                Some(Incoming::Notification { method, params })
+                    if method == "session/update"
+                        && params.get("sessionId").and_then(serde_json::Value::as_str)
+                            == Some(session_id)
+                        && params["update"]["sessionUpdate"] == "config_option_update" =>
+                {
+                    if params["update"]["configOptions"].is_array() {
+                        response["configOptions"] = params["update"]["configOptions"].clone();
+                    }
+                }
+                Some(Incoming::Request { id, method, params }) => {
+                    super::handle_server_request_unattended(client, id, &method, &params, access);
+                }
+                Some(_) => {}
+                None => {
+                    return Err(HarnessError::Protocol(
+                        "Devin exited while refreshing models".into(),
+                    ));
+                }
+            }
+        }
+    };
+    tokio::time::timeout(super::DEFAULT_MODEL_DISCOVERY_TIMEOUT, wait)
+        .await
+        .map_err(|_| {
+            HarnessError::Protocol(format!(
+                "Devin did not advertise requested model {model} after refreshing"
+            ))
+        })?
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(super) struct Selection {
+    pub members: Vec<String>,
+    pub effort: Option<ReasoningLevel>,
+    pub fast: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct Group {
+    members: Vec<Member>,
+    pair: Option<(String, String)>,
+}
+
+pub(super) const FUSION: &str = "fusion";
+
+#[derive(Debug, Clone, PartialEq)]
+struct Member {
+    id: String,
+    effort: Option<ReasoningLevel>,
+    fast: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Catalog {
+    latest: Mutex<Option<(Instant, Vec<Model>, Vec<Group>)>>,
+}
+
+impl Catalog {
+    pub(super) async fn refresh(
+        &self,
+        exe: &Path,
+        timeout: Duration,
+    ) -> Result<Vec<Model>, HarnessError> {
+        let requested_at = Instant::now();
+        let mut latest = self.latest.lock().await;
+        if let Some((completed_at, models, _)) = &*latest
+            && *completed_at >= requested_at
+        {
+            return Ok(models.clone());
+        }
+        let mut cmd = Command::new(exe);
+        cmd.args(["models", "list", "--format", "json"]);
+        crate::compose_child_path(&mut cmd, exe);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        let mut child = crate::process::spawn_agent(&mut cmd)?;
+        let mut stdout = child.stdout.take().expect("piped stdout");
+        let mut stderr = child.stderr.take().expect("piped stderr");
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+        let result = tokio::time::timeout(timeout, async {
+            let (status, _, _) = tokio::try_join!(
+                child.wait(),
+                stdout.read_to_end(&mut out),
+                stderr.read_to_end(&mut err)
+            )?;
+            Ok::<_, std::io::Error>(status)
+        })
+        .await;
+        crate::shutdown_child(&mut child, Duration::from_millis(250)).await;
+        let status = result
+            .map_err(|_| HarnessError::Protocol("Devin model discovery timed out".into()))??;
+        if !status.success() {
+            return Err(HarnessError::Protocol(format!(
+                "Devin models list failed ({}): {}",
+                status,
+                String::from_utf8_lossy(&err).trim()
+            )));
+        }
+        let (models, groups) = parse_catalog(&out)?;
+        *latest = Some((Instant::now(), models.clone(), groups));
+        Ok(models)
+    }
+
+    pub(super) async fn selection(
+        &self,
+        exe: &Path,
+        timeout: Duration,
+        model: &str,
+        options: &serde_json::Map<String, serde_json::Value>,
+    ) -> Option<Selection> {
+        let known = self.latest.lock().await.is_some();
+        if !known {
+            self.refresh(exe, timeout).await.ok()?;
+        }
+        let latest = self.latest.lock().await;
+        let (_, _, groups) = latest.as_ref()?;
+        if model == FUSION {
+            let (default_lead, default_sidekick) = groups.iter().find_map(|g| g.pair.clone())?;
+            let pick = |key: &str, default: String| {
+                options
+                    .get(key)
+                    .and_then(serde_json::Value::as_str)
+                    .map(str::to_owned)
+                    .unwrap_or(default)
+            };
+            let wanted = (
+                pick("lead", default_lead),
+                pick("sidekick", default_sidekick),
+            );
+            let group = groups.iter().find(|g| g.pair.as_ref() == Some(&wanted))?;
+            return Some(Selection {
+                members: group.members.iter().map(|m| m.id.clone()).collect(),
+                effort: None,
+                fast: false,
+            });
+        }
+        groups.iter().find_map(|group| {
+            let hit = group.members.iter().find(|m| m.id == model)?;
+            Some(Selection {
+                members: group.members.iter().map(|m| m.id.clone()).collect(),
+                effort: hit.effort,
+                fast: hit.fast,
+            })
+        })
+    }
+}
+
+#[derive(Deserialize)]
+struct ModelList {
+    families: Vec<Family>,
+}
+
+#[derive(Deserialize)]
+struct Family {
+    #[serde(default)]
+    family_label: String,
+    variants: Vec<Variant>,
+}
+
+#[derive(Deserialize)]
+struct Variant {
+    model_uid: String,
+    label: String,
+    cost_summary: Option<String>,
+}
+
+fn parse_variant(family: &str, label: &str) -> (String, Option<ReasoningLevel>, bool) {
+    let rest = label
+        .strip_prefix(family)
+        .filter(|r| r.is_empty() || r.starts_with(' '))
+        .unwrap_or(label)
+        .trim();
+    if let Some((primary, sidekick)) = rest
+        .strip_prefix('(')
+        .and_then(|r| r.strip_suffix(')'))
+        .and_then(|r| r.split_once(" + "))
+    {
+        let (base, effort, fast) = split_effort(primary);
+        let (sidekick, _, sidekick_fast) = split_effort_keep_level(sidekick);
+        return (
+            format!("({base} + {sidekick})"),
+            effort,
+            fast || sidekick_fast,
+        );
+    }
+    if rest.starts_with('(') || rest.contains('+') {
+        return (rest.to_owned(), None, false);
+    }
+    split_effort(rest)
+}
+
+fn effort_word(word: &str, next: Option<&&str>) -> Option<(ReasoningLevel, bool)> {
+    Some(match word {
+        "No" if next == Some(&"Thinking") => (ReasoningLevel::Minimal, true),
+        "None" | "Minimal" => (ReasoningLevel::Minimal, false),
+        "Low" => (ReasoningLevel::Low, false),
+        "Medium" => (ReasoningLevel::Medium, false),
+        "High" => (ReasoningLevel::High, false),
+        "XHigh" | "X-High" => (ReasoningLevel::XHigh, false),
+        "Max" => (ReasoningLevel::Max, false),
+        _ => return None,
+    })
+}
+
+fn split_effort(text: &str) -> (String, Option<ReasoningLevel>, bool) {
+    let mut effort = None;
+    let mut fast = false;
+    let mut rest = Vec::new();
+    let mut words = text.split_whitespace().peekable();
+    while let Some(word) = words.next() {
+        match effort_word(word, words.peek()) {
+            Some((level, consumes_next)) if effort.is_none() => {
+                effort = Some(level);
+                if consumes_next || words.peek() == Some(&"Thinking") {
+                    words.next();
+                }
+            }
+            _ if word == "Fast" => fast = true,
+            _ => rest.push(word),
+        }
+    }
+    (rest.join(" "), effort, fast)
+}
+
+fn split_effort_keep_level(text: &str) -> (String, Option<ReasoningLevel>, bool) {
+    let words: Vec<&str> = text.split_whitespace().collect();
+    let fast = words.last() == Some(&"Fast");
+    let kept = if fast {
+        &words[..words.len() - 1]
+    } else {
+        &words[..]
+    };
+    (kept.join(" "), None, fast)
+}
+
+fn slug(label: &str) -> String {
+    label
+        .to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
+}
+
+fn speed_option(label: &str) -> ModelOption {
+    ModelOption {
+        id: "speed".into(),
+        label: label.into(),
+        choices: vec![
+            ModelOptionChoice {
+                id: "standard".into(),
+                label: "Standard".into(),
+            },
+            ModelOptionChoice {
+                id: "fast".into(),
+                label: "Fast".into(),
+            },
+        ],
+        default_choice: "standard".into(),
+    }
+}
+
+fn choice_option(id: &str, label: &str, choices: &[(String, String)]) -> ModelOption {
+    ModelOption {
+        id: id.into(),
+        label: label.into(),
+        choices: choices
+            .iter()
+            .map(|(id, label)| ModelOptionChoice {
+                id: id.clone(),
+                label: label.clone(),
+            })
+            .collect(),
+        default_choice: choices[0].0.clone(),
+    }
+}
+
+fn parse_catalog(bytes: &[u8]) -> Result<(Vec<Model>, Vec<Group>), HarnessError> {
+    let catalog: ModelList = serde_json::from_slice(bytes)
+        .map_err(|error| HarnessError::Protocol(format!("invalid Devin model catalog: {error}")))?;
+    let mut models: Vec<Model> = Vec::new();
+    let mut groups: Vec<Group> = Vec::new();
+    let mut leads: Vec<(String, String)> = Vec::new();
+    let mut sidekicks: Vec<(String, String)> = Vec::new();
+    let mut fusion_levels: Vec<ReasoningLevel> = Vec::new();
+    let mut fusion_fast = false;
+    let mut fusion_label = None;
+    let mut fusion_description = None;
+    for family in catalog.families {
+        let mut family_groups: Vec<(String, String, Option<String>, Vec<Member>)> = Vec::new();
+        for variant in family.variants {
+            if variant.model_uid.trim().is_empty() || variant.label.trim().is_empty() {
+                return Err(HarnessError::Protocol(
+                    "invalid empty Devin model id or label".into(),
+                ));
+            }
+            if groups
+                .iter()
+                .map(|g| &g.members)
+                .chain(family_groups.iter().map(|g| &g.3))
+                .flatten()
+                .any(|m| m.id == variant.model_uid)
+            {
+                continue;
+            }
+            let (qualifier, effort, fast) = parse_variant(&family.family_label, &variant.label);
+            let member = Member {
+                id: variant.model_uid.clone(),
+                effort,
+                fast,
+            };
+            let pair = qualifier.contains(" + ");
+            let group = family_groups.iter_mut().find(|g| {
+                g.0 == qualifier
+                    && (effort.is_some() || fast)
+                    && g.3.iter().any(|m| m.effort.is_some() || m.fast)
+                    && (pair || !g.3.iter().any(|m| m.effort == effort && m.fast == fast))
+            });
+            match group {
+                Some(group) => group.3.push(member),
+                None => {
+                    let label = if effort.is_none() && !fast {
+                        variant.label.clone()
+                    } else if qualifier.is_empty() || family.family_label.is_empty() {
+                        if family.family_label.is_empty() {
+                            variant.label.clone()
+                        } else {
+                            family.family_label.clone()
+                        }
+                    } else {
+                        format!("{} {qualifier}", family.family_label)
+                    };
+                    family_groups.push((qualifier, label, variant.cost_summary, vec![member]));
+                }
+            }
+        }
+        for (qualifier, label, description, members) in family_groups {
+            let mut reasoning_levels: Vec<ReasoningLevel> =
+                members.iter().filter_map(|m| m.effort).collect();
+            reasoning_levels.sort();
+            reasoning_levels.dedup();
+            if let Some((lead, sidekick)) = qualifier
+                .strip_prefix('(')
+                .and_then(|q| q.strip_suffix(')'))
+                .and_then(|q| q.split_once(" + "))
+            {
+                let sidekick = sidekick
+                    .split_whitespace()
+                    .filter(|w| *w != "Thinking")
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let pair = (slug(lead), slug(&sidekick));
+                if !leads.iter().any(|(id, _)| *id == pair.0) {
+                    leads.push((pair.0.clone(), lead.to_owned()));
+                }
+                if !sidekicks.iter().any(|(id, _)| *id == pair.1) {
+                    sidekicks.push((pair.1.clone(), sidekick));
+                }
+                fusion_levels.extend(reasoning_levels);
+                fusion_fast |= members.iter().any(|m| m.fast);
+                fusion_label.get_or_insert_with(|| family.family_label.clone());
+                if fusion_description.is_none() {
+                    fusion_description = description;
+                }
+                groups.push(Group {
+                    members,
+                    pair: Some(pair),
+                });
+                continue;
+            }
+            let options = if members.iter().any(|m| m.fast) {
+                vec![speed_option("Speed")]
+            } else {
+                Vec::new()
+            };
+            models.push(Model {
+                default: false,
+                id: members
+                    .iter()
+                    .find(|m| !m.fast)
+                    .unwrap_or(&members[0])
+                    .id
+                    .clone(),
+                label,
+                provider: None,
+                description,
+                reasoning_levels,
+                options,
+            });
+            groups.push(Group {
+                members,
+                pair: None,
+            });
+        }
+    }
+    if !leads.is_empty() {
+        fusion_levels.sort();
+        fusion_levels.dedup();
+        let mut options = vec![
+            choice_option("lead", "Lead", &leads),
+            choice_option("sidekick", "Sidekick", &sidekicks),
+        ];
+        if fusion_fast {
+            options.push(speed_option("Fast Mode"));
+        }
+        let fusion = Model {
+            default: false,
+            id: FUSION.into(),
+            label: fusion_label.unwrap_or_else(|| "Fusion".into()),
+            provider: None,
+            description: fusion_description,
+            reasoning_levels: fusion_levels,
+            options,
+        };
+        let at = models
+            .iter()
+            .position(|m| m.id == "adaptive")
+            .map_or(0, |i| i + 1);
+        models.insert(at, fusion);
+    }
+    if models.is_empty() {
+        return Err(HarnessError::Protocol(
+            "Devin returned an empty model catalog".into(),
+        ));
+    }
+    Ok((models, groups))
+}

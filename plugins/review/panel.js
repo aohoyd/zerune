@@ -50,6 +50,7 @@ function evictSessions(env, keepSid) {
             delete env.docs[oldSid];
         }
         if (env.cache != null) {
+            env.cache[oldSid]?.tree.Close();
             delete env.cache[oldSid];
         }
     }
@@ -74,12 +75,12 @@ panel.doc = function (env, sid) {
     return doc;
 };
 
-function cacheStore(env) {
-    if (env.cache == null) {
-        env.cache = {};
-    }
-    return env.cache;
-}
+// Each Tree() reserves a native handle. Keep one per document even when
+// packages/desktop/plugins/review/panel.js only needs its current Version().
+panel.tree = function (env, sid, doc = panel.doc(env, sid)) {
+    const entry = env.cache[sid] || (env.cache[sid] = { tree: doc.Tree() });
+    return entry.tree;
+};
 
 // Single per-session cache deduplicating tree metadata (`kinds`, `marks`, `order` keyed on
 // `doc.Tree().Version()` / `Dep::DiffTree`) and full `files` snapshots (keyed on `doc.Version()`
@@ -87,13 +88,13 @@ function cacheStore(env) {
 panel.cached = function (env, sid) {
     const doc = panel.doc(env, sid);
     const v = doc.Version();
-    const store = cacheStore(env);
-    const cur = store[sid];
+    const cur = env.cache[sid];
     if (cur != null && cur.filesVersion === v && cur.files != null) {
         return cur;
     }
     const files = doc.Files();
-    const tv = doc.Tree().Version();
+    const tree = panel.tree(env, sid, doc);
+    const tv = tree.Version();
     if (cur != null && cur.treeVersion === tv) {
         cur.filesVersion = v;
         cur.files = files;
@@ -101,6 +102,7 @@ panel.cached = function (env, sid) {
     }
     const k = kinds.of(files);
     const built = {
+        tree,
         treeVersion: tv,
         filesVersion: v,
         files,
@@ -108,7 +110,7 @@ panel.cached = function (env, sid) {
         marks: kinds.marks(k),
         order: kinds.sorted(kinds.paths(files)),
     };
-    store[sid] = built;
+    env.cache[sid] = built;
     return built;
 };
 
@@ -116,15 +118,16 @@ panel.cached = function (env, sid) {
 // edits inside an already-modified file never re-marshal `doc.Files()` or dirty `review.changes`.
 panel.cachedTree = function (env, sid) {
     const doc = panel.doc(env, sid);
-    const tv = doc.Tree().Version();
-    const store = cacheStore(env);
-    const cur = store[sid];
-    if (cur != null && cur.treeVersion === tv) {
+    const tree = panel.tree(env, sid, doc);
+    const tv = tree.Version();
+    const cur = env.cache[sid];
+    if (cur.treeVersion === tv) {
         return cur;
     }
     const files = doc.Files();
     const k = kinds.of(files);
     const built = {
+        tree,
         treeVersion: tv,
         filesVersion: null,
         files: null,
@@ -132,7 +135,7 @@ panel.cachedTree = function (env, sid) {
         marks: kinds.marks(k),
         order: kinds.sorted(kinds.paths(files)),
     };
-    store[sid] = built;
+    env.cache[sid] = built;
     return built;
 };
 
@@ -475,7 +478,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
             if (allowed?.length === 0 && !threads?.general.length)
                 return sidebarMessage("review-tree-empty", threads?.statusLabel || env.I18n.T("comments.noFileComments"), true);
             const treeProps = {
-                tree: doc.Tree(),
+                tree: panel.tree(env, sid, doc),
                 allowed: allowed || env.request?.paths,
                 filter: query,
                 kinds: marks,

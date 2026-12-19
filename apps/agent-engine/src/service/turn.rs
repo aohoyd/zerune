@@ -3,7 +3,7 @@ use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use std::collections::HashMap;
 use tokio::sync::oneshot;
-use zeron_proto::UserInputAnswer;
+use zerune_proto::UserInputAnswer;
 
 pub(crate) const MAX_PENDING_INPUTS: usize = 64;
 

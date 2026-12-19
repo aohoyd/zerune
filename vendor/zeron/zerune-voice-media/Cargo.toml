@@ -1,0 +1,17 @@
+[package]
+name = "zerune-voice-media"
+version = "0.3.33"
+edition = "2024"
+license = "MIT AND Apache-2.0"
+publish = false
+
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+zerune-proto = { path = "../zerune-proto" }
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+serde_json = "1"
+semver = "1"

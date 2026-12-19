@@ -238,7 +238,7 @@ module.exports = plugin.defineWindow((ctx) => {
             return getPanel().cachedKinds(env, sid);
         },
         kindsVersion(sid) {
-            return getPanel().doc(env, sid).Tree().Version();
+            return getPanel().tree(env, sid).Version();
         },
         active(sid) {
             return getPanel().doc(env, sid).Active();
@@ -270,6 +270,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
     // A changed source or file set redraws the tab's title and the menu's count.
     ctx.Disposing.Connect(() => {
+        for (const entry of Object.values(env.cache)) entry.tree.Close();
         for (const doc of Object.values(env.docs)) {
             doc.Close();
         }

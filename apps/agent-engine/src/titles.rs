@@ -6,8 +6,8 @@ use anyhow::{Context, Result, bail, ensure};
 use futures::StreamExt;
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, oneshot};
-use zeron_harness::{CancellationToken, RunControls};
-use zeron_proto::{AgentEvent, DoneStatus, ReasoningLevel, SandboxLevel};
+use zerune_harness::{CancellationToken, RunControls};
+use zerune_proto::{AgentEvent, DoneStatus, ReasoningLevel, SandboxLevel};
 
 use crate::{driver, store::Store};
 
@@ -110,7 +110,7 @@ async fn run(job: &Request) -> Result<String> {
         })
         .with_context(|| format!("No {family} model available for session titles"))?;
     let scratch = tempfile::tempdir()?;
-    let instructions = zeron_harness::TITLE_INSTRUCTIONS;
+    let instructions = zerune_harness::TITLE_INSTRUCTIONS;
     let prompt = match &job.prompt {
         Prompt::Initial(text) => format!(
             "{instructions}\n\nSession request (JSON string):\n{}",

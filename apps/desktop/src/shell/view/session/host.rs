@@ -174,6 +174,10 @@ impl session_view::TimelineHost for App {
     }
     fn full_codemode(&self, session: &str) -> bool {
         let _paused = rune::tracked::Paused::new();
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::owns_or_fixture(self, session) {
+            return true;
+        }
         crate::session::meta::flags::full_codemode(self, session)
     }
     #[cfg(not(target_arch = "wasm32"))]

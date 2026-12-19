@@ -12,7 +12,7 @@ use std::fs::{File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
-use zeron_harness::CancellationToken;
+use zerune_harness::CancellationToken;
 
 #[derive(Deserialize, serde::Serialize)]
 enum Target {

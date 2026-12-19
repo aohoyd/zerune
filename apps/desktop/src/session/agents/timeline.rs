@@ -207,6 +207,19 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 super::subagents::apply(s, id, call_id, child, &serde_json::json!({"type":"spawn"}), now);
             }
         }
+        "toolProgress" => {
+            if event["metadata"]["toolCalls"].is_array()
+                && let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool(t)
+                    if t.name.as_str() == "execute" && t.status == ToolStatus::Running
+                    && Some(t.id.as_ref()) == event["id"].as_str()))
+            {
+                a.parts.update(index, |part| {
+                    if let Part::Tool(t) = part {
+                        t.payload.replace_metadata("execute", &event["metadata"]);
+                    }
+                });
+            }
+        }
         "toolResult" => {
             // OpenCode ACP reports completion of the launch immediately after its
             // background acknowledgement. The projected agent is still working.
@@ -237,9 +250,19 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                     let Part::Tool(t) = part else { return };
                     let (status, payload, name) = (&mut t.status, &mut t.payload, t.name.as_str());
                     // Once the child has spoken, its own events own the spawn's outcome.
-                    let metadata = payload.metadata();
-                    if name == "subagent" && (metadata["sessionID"].is_string() || metadata["status"] == "completed") { return; }
+                    if name == "subagent" {
+                        let metadata = payload.metadata();
+                        if metadata["sessionID"].is_string() || metadata["status"] == "completed" { return; }
+                    }
                     *status = if event["isError"] == true { ToolStatus::Error } else { ToolStatus::Completed };
+                    // packages/core/src/session/message-updater.ts replaces progress on completion.
+                    // Use the named scanner so nested tool calls and script file changes survive replay.
+                    if name == "execute" {
+                        let content = serde_json::json!([{"type":"text","text":event["output"]}]);
+                        let error = (*status == ToolStatus::Error).then_some(&event["output"]);
+                        payload.finish_call(name, Some(&event["metadata"]), error, &content);
+                        return;
+                    }
                     let mut metadata = event.clone();
                     if let Some(code) = event["exitCode"].as_i64() {
                         metadata["exit"] = code.into();

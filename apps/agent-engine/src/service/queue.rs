@@ -2,7 +2,7 @@ use super::{Command, Envelope, Manager, QueueEvent};
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::OwnedPermit;
-use zeron_harness::SteerMessage;
+use zerune_harness::SteerMessage;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Delivery {
@@ -10,7 +10,7 @@ pub(super) enum Delivery {
     Steer,
 }
 
-pub(super) fn steer(request: &zeron_proto::RunRequest, message: &str, reconfigure: bool) -> SteerMessage {
+pub(super) fn steer(request: &zerune_proto::RunRequest, message: &str, reconfigure: bool) -> SteerMessage {
     SteerMessage {
         prompt: request.prompt.clone(),
         message_id: Some(message.to_owned()),
