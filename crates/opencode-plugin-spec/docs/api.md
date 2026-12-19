@@ -471,6 +471,7 @@ Session changes for `ui.diffView` and read-only workspace change summaries. Halv
 | `.RevealLocal` | `Signal<[sessionId: string, path: string, clearFilter: boolean]>` | A verified navigation asks the bundled Review panel to show its local document. |
 | `.SelectionChanged` | `Signal<[]>` | The active review's completed user selection or owning session changed. Pointer drags do not notify until completion. |
 | `.Open` | `(spec: DiffOpenSpec) => DiffDocument` | Opens a set of changes. |
+| `.TurnReviewCount` | `(sessionId: string) => number \| null` | Available only in the bundled desktop Review window. The pinned turn’s changed file count for the tab title, or null when no turn is selected. Does not load a diff. |
 | `.Mode` | `() => DiffMode` | The mode diffs draw in now. A `SetMode` or `ui.diffView` `mode` change lands with a later frame, so what sizes around the diff reads this to change with it. |
 | `.SetMode` | `(mode: DiffMode) => void` | Draws every diff in `mode`. |
 | `.Summary` | `(sessionId?: string) => DiffSummary` | Read-only summary of the active session's (or `sessionId`'s) changed file count, line totals, status, and dirty flag. Since 1.14. |
@@ -3341,7 +3342,7 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 
 | Field | Type | Description |
 |---|---|---|
-| `diff` | `DiffDocument` | The changes, from `Diff.Open`. |
+| `diff` | `DiffDocument` | The changes to display, including a historical `TurnReviewDocument` in the bundled Review window. |
 | `mode` | `DiffMode` | Split or unified. |
 | `annotations` | `DiffAnnotation[] \| undefined` | Inline cards in a custom document, in display order. |
 | `continuous` | `boolean \| undefined` | Use the multi-file Review viewport. |
@@ -4146,6 +4147,12 @@ Which changes to open.
 | `source` | `DiffSource` | What to compare. |
 | `messageId` | `string \| undefined` | A `turn` source's user message. |
 
+### TurnReviewDocument
+
+A host-owned historical comparison with file navigation.
+
+`type TurnReviewDocument = Pick<DiffDocument, "Totals" | "Files" | "Source" | "Sources" | "Status" | "Error" | "Active" | "Tree" | "Loading" | "Version" | "Changed"> & { Focus: (path: string) => void }`
+
 ### DiffDocument
 
 A set of changes for `ui.diffView`.
@@ -4160,6 +4167,9 @@ A set of changes for `ui.diffView`.
 | `.CheckoutAsync` | `(withRefs?: boolean, targetRepo?: string, recheck?: boolean) => Promise<{ root: string, prefix: string, repository?: string, branch?: string, detached?: string, remote?: string, remotes?: string[], refs?: string[], defaultRef?: string, targetRemote?: string, requestPending?: boolean, request?: { forge: string, number: number, title: string, url: string, source: string, target: string, headBranch: string, baseBranch: string, refs: string[] } } \| null>` | Returns the local checkout root and the session directory relative to it. The prefix is empty at the root and otherwise ends in `/`. With refs, includes remote names, branch refs, the default ref, the remote matching an optional host/repository and a resolved open or draft request. Its source and target include the host. Its first ref is the remote target, followed by verified aliases. Only with `withRefs=true` does `recheck=true` schedule a watcher refresh. While `requestPending` is true, use the last published metadata for display only. Poll `CheckoutAsync(true)` with a delay and a retry limit until `requestPending` clears. An unchanged result leaves `BranchRefsRevision()` unchanged. Remote and custom documents return null. Async (`Promise`). |
 | `.BranchRefsRevision` | `() => number` | Changes when the visible local checkout HEAD, branch refs, remote configuration or resolved request change. |
 | `.HasBranchBases` | `() => boolean` | Whether this session supports choosing a local checkout comparison base. |
+| `.TurnReview` | `(list?: boolean) => { token: string, enabled: boolean, captureEnabled: boolean, selected?: string, status?: string, preview?: string, overlap?: boolean, document?: number, continuous?: boolean, turns?: { key: string, preview: string, status: string, files: number, added: number, removed: number, overlap: boolean }[] } \| null` | Available only on session documents in the bundled desktop Review window. Reads the routed local chat’s pinned comparison and optionally its latest summaries. The project preference is enabled; captureEnabled is the global switch. No patch bodies cross the plugin boundary. |
+| `.TurnReviewAction` | `(token: string, action: string, value?: string) => void` | Available only on session documents in the bundled desktop Review window. Use the current token to select a turn key, return to git, show a single file or continuous view, enable or disable capture, or clear this project’s history. |
+| `.TurnReviewDocument` | `(token: string) => TurnReviewDocument \| null` | Available only on session documents in the bundled desktop Review window. The currently mounted read-only historical document, released by the host when the selection closes. |
 | `.Selection` | `() => any` | Compact descriptor of the last completed user selection in the owning session, or null. Read after Diff.SelectionChanged. |
 | `.Viewed` | `() => string[]` | For custom documents in the bundled Review plugin, returns the paths marked Viewed. |
 | `.SuspendReview` | `() => number \| null` | For custom documents in the bundled Review plugin, detaches navigation and returns the last visible scroll offset, if available. Check Version before reuse. |

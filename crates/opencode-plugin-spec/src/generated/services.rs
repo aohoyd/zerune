@@ -377,6 +377,7 @@ pub static DIFF_SERVICE: ServiceSpec = ServiceSpec {
     fields: &[],
     methods: &[
         MethodSpec { name: "Open", yields: false, halves: &[], params: &[ParamSpec { name: "spec", ty: "DiffOpenSpec", optional: false }], ret: "DiffDocument" },
+        MethodSpec { name: "TurnReviewCount", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: false }], ret: "number?" },
         MethodSpec { name: "Mode", yields: false, halves: &[], params: &[], ret: "DiffMode" },
         MethodSpec { name: "SetMode", yields: false, halves: &[], params: &[ParamSpec { name: "mode", ty: "DiffMode", optional: false }], ret: "()" },
         MethodSpec { name: "Summary", yields: false, halves: &[], params: &[ParamSpec { name: "sessionId", ty: "string", optional: true }], ret: "DiffSummary" },

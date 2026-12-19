@@ -25,6 +25,7 @@ use crate::turns::{self, Entry};
 pub(super) struct SpanOut {
     pub chunks: Vec<Rc<[RowSpec]>>,
     pub turns: Vec<TurnMeta>,
+    pub answer_stamp: u64,
 }
 
 impl SpanOut {
@@ -180,6 +181,7 @@ impl SpanBuilder {
         SpanOut {
             chunks: self.chunks,
             turns: self.turns,
+            answer_stamp: 0,
         }
     }
 }
@@ -746,10 +748,12 @@ pub(super) fn project_with(host: &super::projection::ProjectHost<'_>, t: &Transc
         stopped: host.stopped, tiles: inp.timeline_tiles(), changed_from: host.changed_from,
     };
     let inner = project_impl::ProjectHost {
-        cache, sources_enabled: host.sources_enabled,
+        cache, answers: host.answers, sources_enabled: host.sources_enabled,
         has_host_waiting: last && host.has_host_waiting, inbox: host.inbox.filter(|_| last),
     };
-    project_impl::project_inner(&inner, t, inp, range, last)
+    let mut out = project_impl::project_inner(&inner, t, inp, range.clone(), last);
+    out.answer_stamp = super::projection::answers::stamp(host, t, &range);
+    out
 }
 
 /// The rows of messages `range` of `t`, spaced among themselves. A span that isn't the `last`

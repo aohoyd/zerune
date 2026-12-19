@@ -128,6 +128,7 @@ pub struct Signal {
 }
 
 pub struct Run {
+    pub seq: i64,
     pub title: crate::titles::AfterOutput,
     pub control: TurnControl,
     pub steering: mpsc::Receiver<SteerMessage>,

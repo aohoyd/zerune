@@ -397,7 +397,8 @@ fn member(o: &mut Out, owner: &str, m: &Member, default_any_pack: bool) -> Resul
         MemberKind::Method | MemberKind::Function | MemberKind::Library => {
             let s = parse_sig(m.sig.as_deref().unwrap_or("() -> ()"))?;
             let ret = sig::ts_return(&s.ret, m.yields, false);
-            format!("{}{type_params}({}): {ret};", m.name, sig::ts_params(&s.params))
+            let q = if m.optional { "?" } else { "" };
+            format!("{}{q}{type_params}({}): {ret};", m.name, sig::ts_params(&s.params))
         }
     };
     o.line(&format!("    {line}"));

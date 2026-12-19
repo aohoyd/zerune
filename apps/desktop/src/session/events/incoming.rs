@@ -9,11 +9,9 @@ use opencode_kit::model::{Project, SessionInfo};
 use rune::{Tracked, Tx};
 
 use crate::{App, Route, attachments, fork, permission, reconnect, status_toast, stop};
-
 mod batch;
 mod deleted;
 mod resync;
-
 #[cfg(feature = "perf-monitor")]
 pub(crate) use batch::backlog_bytes;
 pub(crate) use batch::{
@@ -21,7 +19,6 @@ pub(crate) use batch::{
     stream_slice_exhausted,
 };
 pub(crate) use resync::{alerts_held, flush_resync_sound, on_focus, on_hidden, on_minimized, on_power, on_visibility};
-
 fn has_session_tab(s: &App, server: &opencode_kit::servers::ServerKey, id: &str) -> bool {
     Tracked::untracked(&s.tabs).iter().any(|t| !t.is_draft() && t.server == *server && t.id == id)
 }
@@ -508,6 +505,10 @@ pub(crate) fn reply(s: &mut App, m: Incoming, tx: &mut Tx) -> bool {
             }
         }
         Incoming::LookupMissing(id) => {
+            // packages/desktop/apps/desktop/src/session/meta/open.rs can request
+            // lineage before journal metadata lands. Only its owner can confirm deletion.
+            #[cfg(not(target_arch = "wasm32"))]
+            if crate::session::agents::owns(s, &id) { return false; }
             if s.start_lookup_missing(&id, tx) {
                 return true;
             }

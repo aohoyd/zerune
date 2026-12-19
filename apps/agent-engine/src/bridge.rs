@@ -1,3 +1,4 @@
+mod turn_review;
 use std::io::{self, BufRead, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -80,6 +81,7 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
         out.flush()?;
     }
     let mut checkouts = crate::checkout_watch::Subscriptions::default();
+    let mut turns = turn_review::Reviews::start(path)?;
     let mut outstanding = 0usize;
     let mut previous_findings = Vec::new();
     let mut previous_reviews = None;
@@ -97,7 +99,8 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
         tokio::select! {
             line=lines.recv() => {
                 let Some(line)=line.transpose()? else {break};
-                let cmd:serde_json::Value=serde_json::from_str(&line)?;
+                let mut cmd:serde_json::Value=serde_json::from_str(&line)?;
+                if turns.submit(&mut cmd)? { continue; }
                 if cmd["op"]=="watchCheckouts" {
                     checkouts.replace(&cmd["directories"])?;
                     continue;
@@ -109,8 +112,14 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
                 store.enqueue(&client,&line)?;
                 outstanding+=1;
             }
+            Some(reply)=turns.replies.recv() => {
+                let mut out=io::stdout().lock();
+                reply.publish(&store,&mut out)?;
+                out.flush()?;
+            }
             _=tick.tick() => {
                 let mut out=io::stdout().lock();
+                turns.publish(&store,&mut out)?;
                 checkouts.publish(&mut out)?;
                 if outstanding>0{
                     for reply in store.replies(&client)? {writeln!(out,"{reply}")?;outstanding=outstanding.saturating_sub(1);}

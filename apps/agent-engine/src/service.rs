@@ -4,6 +4,7 @@ mod input;
 mod queue;
 mod rewind;
 mod turn;
+mod turn_review;
 pub(crate) use turn::MAX_PENDING_INPUTS;
 use turn::{Effect, Event, Turn, step};
 use input::Input;
@@ -89,6 +90,8 @@ enum Command {
     Rewind { session: String, boundary: Option<String> },
     Fork { session: String, destination: String, before: Option<String>, title: String },
     List,
+    ConfigureTurnReview { session: String, project: String, generation: i64, action: crate::store::turn_review::Event },
+    SetTurnCapture { enabled: bool },
     DecidePlan { session: String, proposal: String, feedback: Option<String> },
     CancelReview { session: String, revision: String },
     DecideReview { session: String, revision: String, feedback: Option<String> },
@@ -143,6 +146,7 @@ enum Command {
 
 struct Live {
     generation: String,
+    review: Option<turn_review::Ticket>,
     proposal: crate::plan_wire::Capture,
     control: TurnControl,
     stop_in_place: bool,
@@ -157,6 +161,7 @@ struct Manager {
     path: PathBuf,
     store: Store,
     live: HashMap<String, Live>,
+    reviews: turn_review::Reviews,
     signals: mpsc::UnboundedSender<Signal>,
 }
 
@@ -177,6 +182,10 @@ impl Manager {
                 break;
             };
             let response = match serde_json::from_str::<Envelope>(&line) {
+                Ok(Envelope { id, command: Command::ConfigureTurnReview { session, project, generation, action }, .. }) => {
+                    self.configure_turn_review(key, id, session, project, generation, action)?;
+                    continue;
+                }
                 Ok(Envelope { id, command: Command::Rename { session, title }, .. }) if title.is_empty() => {
                     match crate::titles::regenerate(&self.path, &self.store, &session, key, &id) {
                         Ok(()) => continue,
@@ -208,7 +217,8 @@ impl Manager {
     }
 
     fn busy(&self, session: &str) -> bool {
-        self.live.get(session).is_some_and(|live| !matches!(live.state, Turn::Settled(_)))
+        self.reviews.pending(session)
+            || self.live.get(session).is_some_and(|live| !matches!(live.state, Turn::Settled(_)))
     }
 
     fn submit(&mut self, command: Command, queue_if_busy: bool, line: &str) -> Result<Value> {
@@ -322,7 +332,8 @@ impl Manager {
                 result["cwd"] = json!(checkout);
                 Ok(result)
             }
-            Command::Shutdown | Command::Invocations { .. } | Command::Options { .. } => {
+            Command::SetTurnCapture { enabled } => self.set_turn_capture(enabled),
+            Command::Shutdown | Command::Invocations { .. } | Command::Options { .. } | Command::ConfigureTurnReview { .. } => {
                 unreachable!()
             }
             Command::Delete { session } => {
@@ -330,6 +341,7 @@ impl Manager {
                 let ids = self.store.family(&session)?;
                 self.store.delete_family(&ids)?;
                 for id in ids {
+                    self.drop_review(&id);
                     if let Some(run) = self.live.remove(&id) {
                         run.cancel.cancel();
                     }
@@ -347,11 +359,7 @@ impl Manager {
             Command::SetArchived { session, archived } => {
                 self.store.require_owned(&session)?;
                 ensure!(
-                    !archived
-                        || self
-                            .live
-                            .get(&session)
-                            .is_none_or(|live| matches!(live.state, Turn::Settled(_))),
+                    !archived || !self.busy(&session),
                     "session has an active turn"
                 );
                 self.store.append(
@@ -389,7 +397,7 @@ impl Manager {
                     return Ok(json!({"accepted":true}));
                 }
                 ensure!(
-                    self.live
+                    !self.reviews.pending(&session) && self.live
                         .get(&session)
                         .is_none_or(|live| {
                             matches!(live.state, Turn::Settled(_))
@@ -476,38 +484,26 @@ impl Manager {
                 // Reserve delivery before recording the user message. A rejected steer stays queued.
                 let permit = self.reserve_steer(&session, reuse)?;
                 self.store.queue_event(&session, QueueEvent::Begin)?;
-                self.store.append(
+                let seq = self.store.append(
                     &session,
                     &message,
                     &json!({"type":"user","rewoundFrom":boundary,"text":text,"options":options,"metadata":extras.metadata,
                         "imageToken":image_token,"imageInputs":request.attachments}),
                     None,
                 )?;
-                if let Some(reconfigure) = reuse
-                    && let Some(live) = self.live.get_mut(&session)
-                {
-                    let steer = SteerMessage {
-                        prompt: request.prompt.clone(),
-                        message_id: Some(message.clone()),
-                        attachments: request.attachments.clone(),
-                        config: reconfigure.then(|| Box::new(request.clone())),
-                    };
-                    let delivered = match permit {
-                        Some(permit) => { permit.send(steer); true }
-                        None => live.steering.try_send(steer).is_ok(),
-                    };
-                    if delivered {
-                        live.request = request;
-                        live.message = message;
-                        live.proposal = crate::plan_wire::Capture::new(&id, live.request.plan);
-                        step(&mut live.state, Event::Begin)?;
-                        return Ok(json!({"accepted":true}));
-                    }
+                if let Some(permit) = permit {
+                    let live = self.live.get_mut(&session).context("turn has ended")?;
+                    permit.send(queue::steer(&request, &message, reuse == Some(true)));
+                    live.request = request;
+                    live.message = message;
+                    live.proposal = crate::plan_wire::Capture::new(&id, live.request.plan);
+                    return Ok(json!({"accepted":true}));
                 }
                 let (sender, steering) = mpsc::channel(8);
                 let control = TurnControl::default();
                 let live = Live {
                     generation: message.clone(),
+                    review: None,
                     proposal: crate::plan_wire::Capture::new(&id, request.plan),
                     control: control.clone(),
                     request: request.clone(),
@@ -523,8 +519,8 @@ impl Manager {
                 if id == "codex" {
                     request.env.insert(crate::codex_history::ENV.into(), serde_json::to_string(&history)?);
                 }
-                let run = Run { control, steering, session: session.clone(), message, harness, request, title };
-                if let Some(prev) = self.live.get_mut(&session) {
+                let run = Run { seq, control, steering, session: session.clone(), message, harness, request, title };
+                if reuse.is_none() && let Some(prev) = self.live.get_mut(&session) {
                     self.store.close_children(Some(&session))?;
                     if id == "codex" {
                         step(&mut prev.state, Event::Replace(Box::new((live, run))))?;
@@ -533,7 +529,7 @@ impl Manager {
                     }
                     prev.cancel.cancel();
                 }
-                self.launch(live, run);
+                self.prepare_run(Box::new((live, run)), reuse);
                 Ok(json!({"accepted":true}))
             }
             Command::RemoveQueued { session, message } => {
@@ -547,6 +543,7 @@ impl Manager {
             }
             Command::Stop { session } => {
                 self.store.queue_event(&session, QueueEvent::Stop)?;
+                self.stop_pending(&session)?;
                 if let Some(live) = self.live.get_mut(&session)
                     && matches!(step(&mut live.state, Event::Stop)?, Effect::Interrupt)
                 {
@@ -607,6 +604,7 @@ impl Manager {
 
     fn fail_turn(&mut self, session: &str, operation: &'static str, error: &anyhow::Error) {
         crate::diagnostics::failure(&self.path, operation, error);
+        let _ = self.stop_pending(session);
         let Some(live) = self.live.remove(session) else { return };
         live.cancel.cancel();
         // Detach this generation before the driver sends its final events. Never
@@ -614,8 +612,12 @@ impl Manager {
         let done = json!({"type":"done","status":"errored",
             "error":"Could not record an agent event. Check the local session journal."});
         self.park_queue(session);
-        if let Err(e) = self.store.append(session, &live.message, &done, None) {
-            crate::diagnostics::failure(&self.path, "record failure", &e);
+        match self.store.append(session, &live.message, &done, None) {
+            Ok(seq) => self.abandon_review(session, seq),
+            Err(e) => {
+                self.drop_review(session);
+                crate::diagnostics::failure(&self.path, "record failure", &e);
+            }
         }
     }
 
@@ -626,17 +628,20 @@ impl Manager {
         if live.generation != generation {
             return Ok(());
         }
-        if matches!(live.state, Turn::Replacing(_) | Turn::ReplacementStopped(_) | Turn::InputRejected) {
+        if matches!(live.state, Turn::Replacing(_) | Turn::ReplacementStopped(_) | Turn::InputRejected(_)) {
             if matches!(update, Update::Closed(_)) {
                 let effect = step(&mut live.state, Event::Closed)?;
                 self.live.remove(session);
                 match effect {
                     Effect::Launch(next) => {
-                        let (live, run) = *next;
-                        self.launch(live, run);
+                        self.prepare_run(next, None);
                     }
                     Effect::Interrupted(message) => {
                         self.store.append(session, &message, &json!({"type":"done","status":"interrupted"}), None)?;
+                    }
+                    Effect::Rejected(seq) => {
+                        self.end_review(session, seq);
+                        self.store.close_children(Some(session))?;
                     }
                     Effect::None => self.store.close_children(Some(session))?,
                     _ => unreachable!(),
@@ -672,13 +677,14 @@ impl Manager {
             Update::AsyncQuestion(form) => (form, None),
             Update::Input(questions, reply) => {
                 if self.store.workspace_child(session)? {
-                    if matches!(step(&mut live.state, Event::RejectInput)?, Effect::Interrupt) {
+                    if matches!(live.state, Turn::Running | Turn::Awaiting(_)) {
                         live.cancel.cancel();
                         let _ = reply.send(Vec::new());
-                        self.store.append(session, message, &json!({
+                        let seq = self.store.append(session, message, &json!({
                             "type":"done", "status":"errored",
                             "error":"This turn needs interactive input or approval. Start it in Rune desktop to answer questions and review requests."
                         }), None)?;
+                        step(&mut live.state, Event::RejectInput(seq))?;
                     }
                     return Ok(());
                 }
@@ -725,8 +731,13 @@ impl Manager {
                 )
             }
         };
-        self.store
-            .append(session, message, &body, native.as_deref())?;
+        let seq = self.store.append(session, message, &body, native.as_deref())?;
+        if body["type"] == "turnResumed" {
+            let ticket = live.review.clone();
+            self.resumed_review(session, seq, ticket);
+        } else if body["type"] == "done" {
+            self.end_review(session, seq);
+        }
         if closed {
             self.live.remove(session);
         }
@@ -746,29 +757,35 @@ pub async fn serve(path: &Path) -> Result<()> {
         path: path.to_path_buf(),
         store: Store::open(path)?,
         live: HashMap::new(),
+        reviews: Default::default(),
         signals,
     };
     crate::store::migrate::before_daemon(&manager.store, path)?;
     manager.store.recover()?;
+    manager.recover_reviews();
     let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
     loop {
         tokio::select! {
             _ = tick.tick() => {
                 if !manager.process_commands()? {break;}
             }
+            Some(reply) = manager.reviews.jobs.join_next() => manager.review_reply(reply),
             signal = rx.recv() => {
                 let Some(signal) = signal else {bail!("session channel closed")};
                 manager.signal(signal);
             }
         }
     }
+    manager.stop_preparing()?;
     for live in manager.live.values_mut() {
         step(&mut live.state, Event::Stop)?;
         live.cancel.cancel();
     }
-    while !manager.live.is_empty() {
-        let signal = rx.recv().await.context("session channel closed")?;
-        manager.signal(signal);
+    while !manager.live.is_empty() || !manager.reviews.jobs.is_empty() {
+        tokio::select! {
+            Some(reply) = manager.reviews.jobs.join_next() => manager.review_reply(reply),
+            signal = rx.recv() => manager.signal(signal.context("session channel closed")?),
+        }
     }
     Ok(())
 }

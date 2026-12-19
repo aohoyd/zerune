@@ -13,6 +13,9 @@ use crate::{
 
 /// Host state and callbacks required by interactive timeline parts and overlays.
 pub trait TimelineHost: Sized + 'static {
+    /// Optional compact changed-file summaries keyed by completed assistant message.
+    fn answer_diffs(&self, _session: &str) -> Option<&dyn crate::turn_diff::AnswerDiffs> { None }
+    fn open_answer_diff(&mut self, _session: &str, _answer: &str, _key: i64, _tx: &mut rune::Tx) {}
     fn knobs(&self) -> &Knobs;
     fn clock(&self) -> f64;
     /// Current display refresh rate in Hz when the host knows it (e.g. from Rune's

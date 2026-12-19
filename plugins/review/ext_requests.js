@@ -309,6 +309,13 @@ function attach(ctx, panel, localEnv) {
     });
     return {
         source,
+        hostedGeneration(key) {
+            const info = live.Get()?.info(key);
+            return info && !showsLocal(key, info) ? info.generation ?? 0 : null;
+        },
+        suspend(key) {
+            release(key, true);
+        },
         count(key) {
             const api = live.Get(), info = api?.info(key);
             if (info?.kind !== "ready") return key === "board" ? 0 : null;

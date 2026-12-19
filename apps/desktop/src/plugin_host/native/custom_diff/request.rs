@@ -19,9 +19,14 @@ struct Notice {
 }
 
 #[derive(Hash)]
-pub(super) struct Notices(Box<[Notice]>);
+pub(in crate::plugin_host::native) struct Notices(Box<[Notice]>);
 
 impl Notices {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(in crate::plugin_host::native) fn historical(rows: impl Iterator<Item = (String, String)>) -> Self {
+        Self(rows.map(|(path, text)| Notice { path, text, incomplete: true }).collect())
+    }
+
     pub(super) fn read(a: &NodeArgs) -> Result<Self, String> {
         let notes: Vec<Notice> = a.data("reviewNotices").map(|v| v.decode()).transpose()
             .map_err(|e| format!("Invalid review notices: {e}"))?.unwrap_or_default();

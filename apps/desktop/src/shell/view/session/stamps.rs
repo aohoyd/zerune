@@ -480,6 +480,7 @@ pub(super) fn timeline_fx_stamp(s: &App, shown: &str) -> u64 {
     let inbox_stamp = session_inbox_stamp(s, shown);
 
     let turn_diffs = rune::Tracked::untracked(&s.turn_diffs).session_stamp(shown);
+    session_view::TimelineHost::answer_diffs(s, shown).map(|d| d.stamp()).hash(&mut h);
     let partial_len = rune::Tracked::untracked(&s.opening)
         .as_ref()
         .filter(|o| o.id == shown)

@@ -139,6 +139,8 @@ pub trait LineNotes<S> {
     }
     /// The view's selection changed under a gesture, or the gesture ended.
     fn handoff(&self, s: &mut S, path: &str, h: Handoff, tx: &mut Tx);
+    /// Accessible name when the gutter action does something other than add a comment.
+    fn plus_label(&self, _s: &S) -> Option<String> { None }
     /// Activate a line's comment action, including Return or C on a focused file row.
     fn plus(&self, s: &mut S, path: &str, side: Option<Side>, line: u32, tx: &mut Tx);
     /// A gutter `+` click or drag committed this range. Called once on release, without

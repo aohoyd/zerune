@@ -12,6 +12,8 @@ pub(super) mod continuous;
 pub(super) mod viewed;
 mod keys;
 mod state;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod turns;
 mod ui_view;
 mod versions;
 
@@ -76,6 +78,10 @@ fn resolve_diff_session<R>(
 /// `Diff` service registration (`Open`, `Mode`, `SetMode`, `Summary`, `Files`, `FromFiles`, `FromPatch`).
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     binding::register(ctx, obj, spec_half(vmx.half.kind), Rc::new(DiffServiceHost { vmx: vmx.clone() }))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if vmx.half.is_builtin("review") {
+        turns::install_count(ctx, obj);
+    }
     // Handwritten opt-out (`rust: false`): maps any non-`"unified"` string to `DiffMode::Split`.
     let set_mode_server = vmx.half.server.clone();
     method(ctx, obj, binding::KEY_SET_MODE.as_str(), move |ctx, args| {
@@ -276,6 +282,10 @@ fn document(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, sid: &str) -> JsResult<Val> {
     let obj = ctx.new_object(16);
     set_str_field(ctx, obj, "sessionId", sid);
     branch_base::install(ctx, obj, sid)?;
+    #[cfg(not(target_arch = "wasm32"))]
+    if vmx.half.is_builtin("review") {
+        turns::install(ctx, obj, sid, vmx);
+    }
     companion::reveal::install(ctx, obj, sid)?;
 
     doc_get(ctx, obj, sid, "Totals", Dep::DiffTotals, |app, id| crate::files::split::ready_module(app).map_or((0, 0, 0), |m| (m.diff_totals)(app, id)), |ctx, (files, added, removed)| {

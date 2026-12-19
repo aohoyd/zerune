@@ -10,6 +10,7 @@ mod titles;
 mod ownership;
 pub(crate) mod migrate;
 mod plan_review;
+pub(crate) mod turn_review;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -92,6 +93,7 @@ impl Store {
         migration.execute_batch("CREATE INDEX IF NOT EXISTS sidebar_session_events ON events(session,seq,json_extract(body,'$.type'),message)
             WHERE json_extract(body,'$.type') IN ('created','titleChanged','archiveChanged','user','done','sessionStarted','error')")?;
         titles::initialize(&migration)?;
+        turn_review::initialize(&migration)?;
         migration.commit()?;
         Ok(Self(db))
     }

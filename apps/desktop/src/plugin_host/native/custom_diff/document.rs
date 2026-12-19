@@ -24,7 +24,7 @@ fn file_status_str(status: FileStatus) -> &'static str {
     }
 }
 
-pub(super) fn document(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, id: u64) -> JsResult<Val> {
+pub(in super::super) fn document(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, id: u64) -> JsResult<Val> {
     let obj = ctx.new_object(16);
     let k_id = ctx.key("customDiffId");
     ctx.obj_set(obj, k_id, Val::from(id as i64));

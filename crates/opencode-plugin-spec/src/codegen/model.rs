@@ -142,6 +142,8 @@ pub struct Member {
     #[serde(default)]
     pub yields: bool,
     #[serde(default)]
+    pub optional: bool,
+    #[serde(default)]
     pub halves: Vec<String>,
     /// Per-method Rust codegen opt-out for `rust: true` services (`Some(false)` keeps the method
     /// handwritten alongside `binding::register` while still emitting its static `KEY_*`).

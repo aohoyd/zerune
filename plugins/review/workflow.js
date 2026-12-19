@@ -22,6 +22,7 @@ function attach(ctx, env, panel, refresh) {
     const requests = require("./ext_requests").attach(ctx, panel, env);
     env.Diff.RevealLocal.Connect((sid, path, clearFilter) => {
         if (Sessions.Routed()?.id !== sid) return;
+        env.turns.gitSource(sid);
         if (clearFilter) continuous.update(env, sid, "reveal");
         requests.selectLocal(sid);
         env.threads.focusPath(sid,path);
@@ -102,6 +103,7 @@ function attach(ctx, env, panel, refresh) {
                 }
                 return result;
             }
+            env.turns.gitSource(sid);
             requests.selectLocal(sid);
             if (args.view) {
                 panel.setStyle(env, args.view);
@@ -140,6 +142,7 @@ function attach(ctx, env, panel, refresh) {
             commentOnFile(sid, file) { return env.threads.addFile(sid, file); },
             focusComment(sid, id) {
                 if (!env.threads.focusThread(sid, id, panel.doc(env, sid))) return false;
+                env.turns.gitSource(sid);
                 requests.selectLocal(sid);
                 Layout.OpenPanel(TAB, { sessionId:sid });
                 return true;

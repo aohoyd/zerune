@@ -15,6 +15,7 @@ use crate::turns::{self, Entry};
 
 pub(super) struct ProjectHost<'a> {
     pub(super) cache: turn_cache::TurnCacheHost<'a>,
+    pub(super) answers: Option<&'a dyn crate::turn_diff::AnswerDiffs>,
     pub(super) sources_enabled: bool,
     pub(super) has_host_waiting: bool,
     pub(super) inbox: Option<&'a Inbox>,
@@ -54,7 +55,7 @@ pub(super) fn project_inner(
     let detail = &inp.detail;
     let script_diffs = inp.full_codemode();
     let flatten_cm = inp.flatten_code_mode();
-    let turn_diffs = inp.turn_diffs();
+    let turn_diffs = inp.turn_diffs() && host.answers.is_none();
     let mut turn_build = TurnBuild::Idle;
     // The run under way (`execution`): its first prompt and the files its steps changed.
     // Only needed when `turn_diffs` is enabled and an `Idle` notice inside `range` can flush it.
@@ -82,7 +83,7 @@ pub(super) fn project_inner(
     while let Some((mi, m)) = at.next() {
         if fork_at == Some(mi) {
             turn_build.flush(&host.cache, t, &mut out, mi, false, detail, script_diffs, flatten_cm, turn_diffs, !open.reply_emitted);
-            seal(host.sources_enabled, t, &mut out, &open, inp.hint_footer);
+            seal(host, t, &mut out, &open, inp.hint_footer);
             out.push(RowSpec { key: super::super::fork_origin::ROW_KEY.to_owned(), content: RowContent::ForkOrigin(Run::default()), streaming: false });
             open = Open {
                 turn: Box::from(m.id()),
@@ -319,7 +320,7 @@ pub(super) fn project_inner(
                     turn_diffs,
                     !open.reply_emitted,
                 );
-                seal(host.sources_enabled, t, &mut out, &open, inp.hint_footer);
+                seal(host, t, &mut out, &open, inp.hint_footer);
                 let has_prior = out.has_prior();
                 delivery::rows(
                     &mut out.pending,
@@ -359,7 +360,7 @@ pub(super) fn project_inner(
                     turn_diffs,
                     !open.reply_emitted,
                 );
-                seal(host.sources_enabled, t, &mut out, &open, inp.hint_footer);
+                seal(host, t, &mut out, &open, inp.hint_footer);
                 open = Open {
                     turn: Box::from(id.as_str()),
                     first: u32::try_from(out.len()).unwrap_or(u32::MAX),
@@ -430,7 +431,7 @@ pub(super) fn project_inner(
             turn_diffs,
             !open.reply_emitted,
         );
-        seal(host.sources_enabled, t, &mut out, &open, inp.hint_footer);
+        seal(host, t, &mut out, &open, inp.hint_footer);
         return out.finish(t);
     }
     let had_open_turn = turn_build.is_open();
@@ -469,6 +470,7 @@ pub(super) fn project_inner(
     let waits = !notices.is_empty();
     match inp.actions {
         Some(last_ix) => {
+            answer_diff(host, t, &mut out, &open);
             let last = last_ix.get();
             let has_pending_work = !inp.pending.is_empty()
                 || inp.queued.is_some()
@@ -546,7 +548,7 @@ pub(super) fn project_inner(
             }
         }
         None => {
-            seal(host.sources_enabled, t, &mut out, &open, inp.hint_footer);
+            seal(host, t, &mut out, &open, inp.hint_footer);
             out.pending.extend(notices);
         }
     }
@@ -611,14 +613,31 @@ pub(super) fn assistant_step_live(a: &model::Assistant, executing: bool) -> bool
         && (a.completed.is_none() || executing)
 }
 
+// As in packages/desktop/crates/session-view/src/timeline/span_project.rs,
+// place Changed files after the footer, including a tool-only turn with no reply.
+fn answer_diff(host: &ProjectHost<'_>, t: &Transcript, out: &mut SpanBuilder, open: &Open) {
+    let (Some(answers), Some(last)) = (host.answers, open.last_step) else { return };
+    let Message::Assistant(a) = &t.messages[last.get()] else { return };
+    if a.completed.is_none() || answers.for_answer(&a.id).is_none() { return; }
+    out.push(RowSpec {
+        key: format!("td-{}", a.id),
+        content: RowContent::TurnDiff {
+            from: open.turn.clone(),
+            detail: Box::new(TurnDiffDetail { idle: last.get_u32(), pt: 8.0, files: Box::default() }),
+        },
+        streaming: false,
+    });
+}
+
 /// Keep the tail key and position through the reply, interruption or final hint fade.
 fn seal(
-    sources_enabled: bool,
+    host: &ProjectHost<'_>,
     t: &Transcript,
     out: &mut SpanBuilder,
     open: &Open,
     hint: Option<MsgIx>,
 ) {
+    answer_diff(host, t, out, open);
     let fading =
         open.last_step.is_some() && hint.is_some_and(|i| t.messages[i.get()].id() == &*open.turn);
     if open.reply.is_none() && !open.aborted && !fading {
@@ -630,7 +649,7 @@ fn seal(
     let sources = !open.aborted
         && open
             .reply
-            .is_some_and(|i| has_sources(sources_enabled, t, i.get()));
+            .is_some_and(|i| has_sources(host.sources_enabled, t, i.get()));
     let extra = if open.reply.is_none() {
         out.tail_extra(t, at)
     } else {

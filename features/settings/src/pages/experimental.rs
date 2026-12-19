@@ -94,6 +94,18 @@ const fn exp_switch(
 
 /// Static descriptors shared between the Experimental page and Settings search (`search::index`).
 pub const PREFERENCES: &[PreferenceRow] = &[
+    // packages/desktop/features/settings/src/pages/experimental.rs shares these rows with search.
+    PreferenceRow::switch_host(
+        PreferencePage::Experimental,
+        PreferenceKey::new("settings-turn-capture", "turn-capture-switch"),
+        key!("rune.settings.experimental.row.turnCapture.title"),
+        key!("rune.settings.experimental.row.turnCapture.description"),
+        |_| true,
+        |host, enabled| host.set_turn_capture(enabled),
+    )
+    .read_host(|host| host.turn_capture().unwrap_or(false))
+    .visible(|_, host| host.turn_capture().is_some())
+    .keywords("chat turn review history changes capture diff git codex claude"),
     exp_switch("settings-new-code-mode-timeline", "new-code-mode-timeline-switch", key!("settings.experimental.row.newCodeModeTimeline.title"), key!("settings.experimental.row.newCodeModeTimeline.description"), Settings::new_code_mode_timeline, |x, on| x.new_code_mode_timeline = Some(on), "new code mode timeline flatten execute scripts tools"),
     exp_switch("settings-transcript-media", "transcript-media-switch", key!("settings.experimental.row.transcriptMedia.title"), key!("settings.experimental.row.transcriptMedia.description"), Settings::transcript_media, |x, on| x.transcript_media = Some(on), "media images video audio gallery screenshots timeline transcript"),
     exp_switch("settings-model-roles", "model-roles-switch", key!("settings.experimental.row.modelRoles.title"), key!("settings.experimental.row.modelRoles.description"), Settings::model_roles, |x, on| x.model_roles = Some(on), "roles subagents general explore title model overrides"),

@@ -73,7 +73,11 @@ pub(in crate::plugin_host::native) fn from_props(
         .unwrap_or_default();
     let mut hash = DefaultHasher::new();
     annotations.hash(&mut hash);
-    let notices = super::request::Notices::read(a)?;
+    let notices = match &document {
+        #[cfg(not(target_arch = "wasm32"))]
+        Origin::Custom(id) => super::super::diff::turns::notices(*id),
+        _ => None,
+    }.map_or_else(|| super::request::Notices::read(a), Ok)?;
     notices.hash(&mut hash);
     let focused_draft = a.string("focusedDraft").map(str::to_owned);
     focused_draft.hash(&mut hash);
@@ -120,6 +124,15 @@ impl Notes {
     // hands off the completed gutter drag. Preserve both ends even after
     // the viewer has cleared the transient selection.
     fn press_range(&self, s: &mut App, path: &str, selected: LineRange, tx: &mut Tx) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Origin::Custom(id) = self.document
+            && super::super::diff::turns::attach(s, id, path, selected, tx)
+        {
+            return;
+        }
+        if selected.crosses_sides() {
+            return self.plus(s, path, selected.side, selected.start, tx);
+        }
         let (start, end) = selected.ordered();
         let side = if selected.anchor_side() == Side::Old { "old" } else { "new" };
         self.press.run(s, tx, vec![
@@ -171,10 +184,16 @@ impl Notes {
 }
 
 impl LineNotes<App> for Notes {
+    #[cfg(not(target_arch = "wasm32"))]
+    fn plus_label(&self, s: &App) -> Option<String> {
+        let Origin::Custom(id) = self.document else { return None };
+        super::super::diff::turns::pinned(s, id)?;
+        Some(opencode_i18n::t!("rune.review.turn.attach").to_owned())
+    }
+
     fn plus_range(&self, s: &mut App, path: &str, range: LineRange, tx: &mut Tx) {
         match &self.document {
             Origin::Session(_, drafts) => drafts.plus_range(s, path, range, tx),
-            Origin::Custom(_) if range.crosses_sides() => self.plus(s, path, range.side, range.start, tx),
             Origin::Custom(_) => self.press_range(s, path, range, tx),
         }
     }
@@ -444,6 +463,10 @@ impl LineNotes<App> for Notes {
         self.press_range(s, path, selected, tx);
     }
     fn handoff(&self, s: &mut App, path: &str, h: Handoff, tx: &mut Tx) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let (Origin::Custom(id), Handoff::Ended(Some(range))) = (&self.document, h) {
+            super::super::diff::turns::attach(s, *id, path, range, tx);
+        }
         if let Origin::Session(_, drafts) = &self.document {
             drafts.handoff(s, path, h, tx);
             if let Origin::Session(sid, _) = &self.document {

@@ -13,9 +13,8 @@ use std::cell::{Cell, RefCell};
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::ops::Range;
 use std::rc::Rc;
-
 use opencode_kit::model::{self, Message, NoticeKind, Part, Transcript};
-
+pub(super) mod answers;
 mod assemble;
 mod host;
 mod iter;
@@ -85,6 +84,7 @@ pub(super) struct Kept {
 /// A session's projection as it stands.
 pub(super) struct Session {
     pub(super) global: Global,
+    answers: Option<u64>,
     /// The transcript's version and the newest span's inputs the rows were projected at.
     version: u64,
     pub(super) tail: Tail,
@@ -169,11 +169,11 @@ fn insert_session(m: &mut SessionLru<OwnedSessionKey, Session, KEPT>, key: Owned
     if CLIMBING_COUNT.get() < expected { bump_wanted(); }
 }
 
-fn lookup_cached(source_id: u64, session: &str, global: &GlobalRef<'_>, version: u64, tail: &TailRef<'_>, fork_at: Option<usize>) -> Option<Rc<Projection>> {
+fn lookup_cached(source_id: u64, session: &str, global: &GlobalRef<'_>, version: u64, tail: &TailRef<'_>, fork_at: Option<usize>, answers: Option<u64>) -> Option<Rc<Projection>> {
     let lookup = (source_id, session);
     SESSIONS.with_borrow_mut(|m| {
         m.get_mut(&lookup as &dyn SessionKey)
-            .filter(|k| k.global.matches(global) && k.version == version && k.tail.matches(tail) && k.fork_at == fork_at)
+            .filter(|k| k.global.matches(global) && k.version == version && k.tail.matches(tail) && k.fork_at == fork_at && k.answers == answers)
             .map(|k| k.rows.clone())
     })
 }
@@ -191,10 +191,9 @@ fn take_session(source_id: u64, session: &str) -> Option<Session> {
 
 pub(in crate::timeline) mod ops {
     use opencode_kit::model::{Inbox, Transcript};
-
     use super::{Inputs, TimelineHost};
-
     pub(in crate::timeline) trait ProjectionOps: 'static {
+        fn answer_diffs(&self, session: &str) -> Option<&dyn crate::turn_diff::AnswerDiffs>;
         fn active_session_id(&self) -> Option<&str>;
         fn transcript_source_id(&self) -> u64;
         fn transcript_version(&self, sid: &str) -> Option<u64>;
@@ -211,10 +210,9 @@ pub(in crate::timeline) mod ops {
         fn read_inputs(&self, t: &Transcript) -> Inputs<'_>;
         fn visit_transcript(&self, sid: &str, f: &mut dyn FnMut(&Transcript));
     }
-
     const _: Option<&dyn ProjectionOps> = None;
-
     impl<S: TimelineHost> ProjectionOps for S {
+        fn answer_diffs(&self, session: &str) -> Option<&dyn crate::turn_diff::AnswerDiffs> { TimelineHost::answer_diffs(self, session) }
         fn active_session_id(&self) -> Option<&str> { <S as TimelineHost>::active_session_id(self) }
         fn transcript_source_id(&self) -> u64 { <S as TimelineHost>::transcript_source_id(self) }
         fn transcript_version(&self, sid: &str) -> Option<u64> { <S as TimelineHost>::transcript_version(self, sid) }
@@ -251,7 +249,8 @@ fn rows_ops(s: &dyn ops::ProjectionOps, t: &Transcript) -> Rc<Projection> {
     // stands on.
     let partial = s.at_end(sid);
     let source_id = s.transcript_source_id();
-    if let Some(rows) = lookup_cached(source_id, sid, &global, version, &tail, inp.fork_at()) {
+    let answers = s.answer_diffs(sid);
+    if let Some(rows) = lookup_cached(source_id, sid, &global, version, &tail, inp.fork_at(), answers.map(|a| a.stamp())) {
         s.record_cache_lookup(true);
         return rows;
     }
@@ -260,6 +259,7 @@ fn rows_ops(s: &dyn ops::ProjectionOps, t: &Transcript) -> Rc<Projection> {
     let change_since = |since: u64| s.transcript_change_since(sid, since);
     let host = ProjectHost {
         source_id,
+        answers,
         version: Some(version),
         stopped: s.is_session_stopped(sid),
         sources_enabled: sources,
@@ -334,7 +334,7 @@ fn first(host: &ProjectHost<'_>, t: &Transcript, inp: &Inputs<'_>, global: Globa
     let top = messages.get(top).map(|m| m.id().to_owned());
     let mut newest_shapes = Vec::new();
     refresh_shapes(t, inp, start..shown, 0, &mut newest_shapes);
-    assemble(t, inp, Session { global, version, tail, spans, newest, newest_shapes, top, fork_at: inp.fork_at(), rows: Rc::default(), heights_generation: next_heights_generation(), wanted_gen: 0, fill: Fill::Idle })
+    assemble(t, inp, Session { global, answers: host.answers.map(|a| a.stamp()), version, tail, spans, newest, newest_shapes, top, fork_at: inp.fork_at(), rows: Rc::default(), heights_generation: next_heights_generation(), wanted_gen: 0, fill: Fill::Idle })
 }
 
 /// The transcript or the newest span's inputs changed: the spans above whose messages didn't
@@ -425,6 +425,7 @@ fn update(
         structure_dirty = true;
     }
     if k.fork_at != fork_at { return Err(k.global); }
+    let answers_changed = answers::refresh(&mut k, host, t, inp, &mut structure_dirty);
     // The newest span starts where the spans above end, and splits at each prompt since.
     let mut from = k.spans.last().map_or(k.newest.0.start, |sp| sp.range.end);
     if from > messages.len() || (from > 0 && !span::boundary(messages, from)) {
@@ -464,8 +465,9 @@ fn update(
     }
     if shifted { k.newest_shapes.clear(); }
     let changed = refresh_shapes(t, inp, range.clone(), if shifted { 0 } else { dirty }, &mut k.newest_shapes);
-    // A streamed word or pure prepend changes no row structure in `newest`; shift or reuse it.
-    if shifted || changed || tail_changed {
+    let new_summary = answers_changed && k.newest.1.answer_stamp != answers::stamp(host, t, &range);
+    if new_summary { k.heights_generation = next_heights_generation(); }
+    if shifted || changed || tail_changed || new_summary {
         k.newest = (range, span::project_with(host, t, inp, start..inp.shown(), true));
         structure_dirty = true;
     } else if can_shift_newest {

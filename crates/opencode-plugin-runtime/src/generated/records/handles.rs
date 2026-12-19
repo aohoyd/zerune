@@ -108,6 +108,9 @@ pub mod diff_document {
     pub const KEY_CHECKOUT_ASYNC: Key = Key::new("CheckoutAsync");
     pub const KEY_BRANCH_REFS_REVISION: Key = Key::new("BranchRefsRevision");
     pub const KEY_HAS_BRANCH_BASES: Key = Key::new("HasBranchBases");
+    pub const KEY_TURN_REVIEW: Key = Key::new("TurnReview");
+    pub const KEY_TURN_REVIEW_ACTION: Key = Key::new("TurnReviewAction");
+    pub const KEY_TURN_REVIEW_DOCUMENT: Key = Key::new("TurnReviewDocument");
     pub const KEY_SELECTION: Key = Key::new("Selection");
     pub const KEY_VIEWED: Key = Key::new("Viewed");
     pub const KEY_SUSPEND_REVIEW: Key = Key::new("SuspendReview");

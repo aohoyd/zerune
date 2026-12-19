@@ -54,6 +54,7 @@ module.exports = plugin.defineWindow((ctx) => {
 
     const workflow = require("./workflow").attach(ctx, env, getPanel(), () => reviewHandle.Refresh());
     const requests = workflow.requests;
+    env.turns = require("./turns").attach(ctx, env, getPanel(), requests);
     env.Diff.SetMode(env.style.Get().diffStyle);
 
     // Enter in the filter shows the first file that matches (`applyFileListKeyDown`).
@@ -92,7 +93,7 @@ module.exports = plugin.defineWindow((ctx) => {
         icon: "review",
         launcher: false,
         tabTitle(sid) {
-            const n = count(sid);
+            const n = env.Diff.TurnReviewCount?.(sid) ?? count(sid);
             return n > 0 ? I18n.T("tab.count", { count: n }) : I18n.T("tab.title");
         },
         // The split diff needs the wider session minimum while the side region is open: as the diffs
@@ -104,11 +105,14 @@ module.exports = plugin.defineWindow((ctx) => {
         closed: { title: I18n.T("tab.title"), icon: "review" },
         mobile: { title: I18n.T("mobile.title", { count: 0 }), order: 10, kind: "tab" },
         onClose(props) {
+            env.turns.close(props.sessionId);
             if (props.sessionId !== "board" && props.sessionId === Sessions.Routed()?.id) env.bases.reset();
             if (props.sessionId !== "board") env.threads.forget(props.sessionId);
             requests.release(props.sessionId);
         },
         render(view, props) {
+            const history = env.turns.render(view, props);
+            if (history) return history;
             const source = requests.source(view, props);
             if (source && props.sessionId === env.routedId) env.threads.suspend();
             if (!source && props.sessionId === "board") return null;
@@ -240,6 +244,7 @@ module.exports = plugin.defineWindow((ctx) => {
             return getPanel().doc(env, sid).Active();
         },
         focus(sid, path) {
+            env.turns.gitSource(sid);
             show(sid);
             getPanel().focus(env, sid, path);
         },

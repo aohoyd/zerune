@@ -162,7 +162,15 @@ impl session_view::TimelineHost for App {
         self.running_jobs_untracked().find(|j| j.id == job_id).cloned()
     }
     fn turn_diffs(&self) -> bool {
-        self.settings.turn_diffs
+        self.settings.turn_diffs.unwrap_or(false)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn answer_diffs(&self, session: &str) -> Option<&dyn session_view::turn_diff::AnswerDiffs> {
+        crate::session::agents::turn_review::answer_diffs(self, session)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    fn open_answer_diff(&mut self, session: &str, answer: &str, key: i64, tx: &mut Tx) {
+        crate::session::agents::turn_review::open_answer(self, session, answer, key, tx);
     }
     fn full_codemode(&self, session: &str) -> bool {
         let _paused = rune::tracked::Paused::new();

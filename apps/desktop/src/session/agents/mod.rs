@@ -14,6 +14,7 @@ pub(crate) mod checkout_tabs;
 pub(crate) mod startup_candidates;
 pub(crate) mod watch_activity;
 pub(crate) mod saved_review;
+pub(crate) mod turn_review;
 mod review_findings;
 pub(crate) mod queue;
 mod plan;
@@ -105,6 +106,7 @@ impl Feature<App> for Agents {
     }
     fn register(&self, b: &mut KernelBuilder<App>) {
         b.register_slot(&STATE);
+        turn_review::register(b);
         integrations::register(b);
         b.register_slot(&queue::QUEUES);
         b.register_slot(&checkout_tabs::LINK);
@@ -374,7 +376,8 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     if updates.len() == 512 || updates.last().is_some_and(|update| update["replayEnds"].is_object()) {
         tx.wake_after(std::time::Duration::ZERO);
     }
-    for update in updates {
+    for mut update in updates {
+        if turn_review::receive(s, &mut update) { continue; }
         if let Some(ends) = update["replayEnds"].as_object() {
             if let Ok(snapshot) = serde_json::from_value(update["ownership"].clone()) {
                 ownership::receive(snapshot);

@@ -138,6 +138,7 @@ const _: () = {
 /// Stack-allocated, type-erased host snapshot passed into non-generic projection helpers.
 pub(in crate::timeline) struct ProjectHost<'a> {
     pub(in crate::timeline) source_id: u64,
+    pub(in crate::timeline) answers: Option<&'a dyn crate::turn_diff::AnswerDiffs>,
     pub(in crate::timeline) version: Option<u64>,
     pub(in crate::timeline) stopped: bool,
     pub(in crate::timeline) sources_enabled: bool,
@@ -172,6 +173,7 @@ impl<'a> ProjectHost<'a> {
             .flatten();
         Self {
             source_id: s.transcript_source_id(),
+            answers: s.answer_diffs(sid),
             version: s.transcript_version(sid),
             stopped: s.is_session_stopped(sid),
             sources_enabled: s.sources_enabled(),

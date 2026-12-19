@@ -66,6 +66,18 @@ The comment button in the **Review** header shows the number of open comments wh
 
 In this view, each commented range appears with a few surrounding lines of code. Use the toolbar arrows to move to the previous or next comment, even within the same file.
 
+### Review a chat turn
+
+In a local Codex or Claude Code chat in a Git worktree, open **Review**, click **Git changes** and choose **Chat turns**. Browse recent turns, newest first, including turns with **No changes**. Search matches the first 160 characters of each prompt.
+
+You can also click the file count and line totals below an answer that changed files. If the summary is hidden, enable **Settings → Preferences → Timeline → Changed files**. This setting only controls visibility. Either route pins the saved diff while new answers arrive. Choose **Git changes** in the picker to return to your previous branch comparison.
+
+Click a line number or the gutter `+` to attach that line directly to your draft. To attach a range, drag across line numbers or drag the `+` on one side of the diff. Your draft keeps the saved text, path, side, line range and turn, even if the file changes or the diff expires. Reviewing a turn never restores or reverts files.
+
+Zerune automatically saves full text for changed files, including unchanged lines that may contain secrets. The diff can include anyone’s edits. **Overlapping chats** means another chat used the same worktree during the turn.
+
+Turn off **Settings → Experimental → Capture chat turn changes** to stop capture across all local projects. Saved diffs stay available. Turning capture back on preserves each project’s preference. To manage one project, use **Disable capture for this project** or **Clear project history** in the Review picker. See [capture and storage limits](apps/agent-engine/README.md#turn-capture-and-storage).
+
 ### Review pull and merge requests
 
 On desktop, install and sign in with `gh` for GitHub or `glab` for GitLab. For self-managed GitLab, authenticate `glab` with the instance that hosts the repository.

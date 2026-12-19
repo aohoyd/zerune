@@ -16,6 +16,8 @@ use crate::code_view::{DiffDocState, ExpandMode};
 
 mod create;
 mod document;
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) use {create::next_id, document::document as turn_document};
 mod render;
 mod retention;
 pub(crate) use retention::trim_review;
@@ -394,6 +396,10 @@ pub(crate) fn file_paths_owned_impl(app: &App, plugin: &str, id: u64) -> Option<
 }
 
 pub(crate) fn totals_impl(app: &App, plugin: &str, id: u64) -> (usize, usize, usize) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if plugin == "review" && let Some(totals) = super::diff::turns::totals(app, id) {
+        return totals;
+    }
     with_owned_entry(app, plugin, id, |e| {
         let (mut a, mut d) = (0usize, 0usize);
         for f in e.review.diffs.files() { a = a.saturating_add(f.additions()); d = d.saturating_add(f.deletions()); }

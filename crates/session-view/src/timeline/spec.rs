@@ -156,8 +156,8 @@ pub enum RowContent {
         end: u32,
         tools: Box<[String]>,
     },
-    /// Changed files: the run that ended at message `detail.idle` (its idle marker), from prompt
-    /// `from`, which changed `detail.files`.
+    /// Changed files for the run from `from`. The message at `detail.idle` is either
+    /// the idle marker for `detail.files` or the assistant for a host summary.
     /// `detail.pt`: the room over Changed files (`pt-4`, less what the reply's footer leaves under it).
     TurnDiff {
         from: Box<str>,

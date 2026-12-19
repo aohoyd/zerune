@@ -27,8 +27,9 @@ pub const SERVICE: &str = "Diff";
 pub const HALVES: &[spec::Half] = &[spec::Half::Window];
 pub const SIGNALS: &[&str] = &["RevealLocal", "SelectionChanged", "Changed"];
 /// Methods opted out with `"rust": false` in `contract.json` (registered manually alongside [`register`]).
-pub const HANDWRITTEN: &[&str] = &["SetMode"];
+pub const HANDWRITTEN: &[&str] = &["TurnReviewCount", "SetMode"];
 pub const KEY_OPEN: Key = Key::new("Open");
+pub const KEY_TURN_REVIEW_COUNT: Key = Key::new("TurnReviewCount");
 pub const KEY_MODE: Key = Key::new("Mode");
 pub const KEY_SET_MODE: Key = Key::new("SetMode");
 pub const KEY_SUMMARY: Key = Key::new("Summary");
@@ -55,7 +56,7 @@ pub trait Service: 'static {
 }
 
 /// Registers the contract-bound `Diff` methods on `obj` using static keys after checking `half`.
-/// Handwritten opt-outs (attach separately): "SetMode".
+/// Handwritten opt-outs (attach separately): "TurnReviewCount", "SetMode".
 pub fn register<S: Service>(ctx: &mut HostCtx<'_>, obj: Val, half: spec::Half, svc: Rc<S>) -> JsResult<()> {
     check_service_half(SERVICE, HALVES, half)?;
     let svc_0 = Rc::clone(&svc);

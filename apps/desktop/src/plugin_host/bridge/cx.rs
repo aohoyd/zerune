@@ -346,6 +346,10 @@ pub enum Dep {
     DiffTree(String),
     /// A session's change status, source, active path and available sources.
     DiffMeta(String),
+    #[cfg(not(target_arch = "wasm32"))]
+    TurnReview,
+    #[cfg(not(target_arch = "wasm32"))]
+    TurnReviewCount(String),
     /// A session's narrow Changes list: the files open in it and the line comments drawn in it.
     NarrowReview(String),
     /// A session's workspace files: its tree, finds and open files (`Workspace`).

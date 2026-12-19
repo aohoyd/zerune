@@ -21,6 +21,10 @@ use super::super::super::vm::Vmx;
 
 static NEXT_CUSTOM_DIFF_ID: AtomicU64 = AtomicU64::new(1);
 
+pub(in super::super) fn next_id() -> u64 {
+    NEXT_CUSTOM_DIFF_ID.fetch_add(1, Ordering::Relaxed)
+}
+
 const MAX_FILES_PER_DOC: usize = 64;
 const MAX_BYTES_PER_FILE: usize = 512 * 1024;
 const MAX_LINES_PER_FILE: usize = 10_000;
@@ -192,7 +196,7 @@ fn file_diff_from_spec(item: spec::CustomDiffFile) -> FileDiff {
 }
 
 fn create_custom_diff(vmx: &Rc<Vmx>, file_diffs: Vec<FileDiff>, input_bytes: usize) -> JsResult<u64> {
-    let id = NEXT_CUSTOM_DIFF_ID.fetch_add(1, Ordering::Relaxed);
+    let id = next_id();
     let plugin = vmx.half.id.to_string();
     let vm = vmx.vm.get();
     with_app("Diff.FromFiles", |app| {

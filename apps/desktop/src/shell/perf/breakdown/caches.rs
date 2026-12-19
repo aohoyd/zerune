@@ -48,6 +48,8 @@ pub(super) fn review_retention(app: &App) -> ReviewRetention {
 #[inline(never)]
 pub(super) fn collect(app: &App, (custom_diff_bytes, tree_tls_bytes): (usize, usize), push: &mut dyn FnMut(&'static str, usize)) {
     let slots = &app.kernel.slots;
+    #[cfg(not(target_arch = "wasm32"))]
+    push("app.review.turns", crate::session::agents::turn_review::retained_bytes(app));
     push("app.plugins.request_bookmarks", slots
         .try_untracked(&crate::plugin_host::services::comments::reviews::handoff::BOOKMARKS)
         .map_or(0, |s| s.estimated_bytes()));

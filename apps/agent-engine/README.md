@@ -64,6 +64,23 @@ To check Codex image delivery manually, attach a red square to the first prompt 
 
 To check journal replay manually, start a Codex or Claude Code chat and open the same session in a second window while a reply is streaming. Close and reopen its tab in one window. Both windows should show one copy of each turn and the same final status.
 
+## Turn capture and storage
+
+For [Chat turns](../../README.md#review-a-chat-turn), the engine automatically captures the Git worktree just before it sends a prompt and again when the turn ends. Queued prompts start capture when they run. Steering stays in the active turn. Stopped or failed turns can show edits if both captures succeed.
+
+The comparison covers the whole worktree, including manual edits, other processes and branch switches. **Overlapping chats** flags known concurrent chats in that worktree. Capture skips ignored untracked files, symlinks and submodules. Binary files and files over 2 MiB appear by name without a text preview. **Diff unavailable** means Zerune couldn’t capture the worktree, compare the snapshots, or load or display the diff. The chat continues.
+
+The engine uses a private Git index and object directory, then discards the temporary trees. It stores compressed diffs in the local SQLite database. These can contain the entire text of changed files on both sides, including secrets on unchanged lines.
+
+Zerune keeps up to **20 turns per chat**, including empty and failed captures, and **256 MiB of compressed diffs across projects**. Temporary files and database overhead use additional disk space. The oldest turns expire first. **Expired** means the saved diff is gone. If a diff expires while open, you can still read it until you close the view, switch chats, disconnect from the engine or change the project’s capture setting.
+
+**Settings → Experimental → Capture chat turn changes** defaults to on. Turning it off cancels pending captures across projects and keeps saved diffs. When you turn it back on, capture resumes on the next turn in each enabled project.
+
+In the **Review** picker, these controls apply to all chats and linked worktrees in the project.
+
+- **Disable capture for this project** cancels pending captures and keeps saved turns. **Enable capture for this project** resumes with the next turn.
+- **Clear project history** cancels pending captures, closes affected views and permanently removes saved diffs. It leaves chat messages, attached excerpts, the capture setting and your checkout intact.
+
 ## MCP setup and shutdown
 
 Open **Settings → Extensions → MCP → Agent integrations**. New managed Codex and Claude Code sessions default to **Prefer v2** (MCP `2026-07-28` with legacy fallback). Choose **Require v2** to reject legacy clients or **Legacy** to request the older handshake.

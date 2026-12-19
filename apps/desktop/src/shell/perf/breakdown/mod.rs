@@ -697,11 +697,7 @@ fn deps_bytes(deps: &Vec<crate::plugin_host::cx::Dep>) -> usize {
             | Dep::Tooltip(s)
             | Dep::Contract(s)
             | Dep::Dev(s)
-            | Dep::Diff(s)
-            | Dep::DiffView(s)
-            | Dep::DiffTotals(s)
-            | Dep::DiffTree(s)
-            | Dep::DiffMeta(s)
+            | Dep::Diff(s) | Dep::DiffView(s) | Dep::DiffTotals(s) | Dep::DiffTree(s) | Dep::DiffMeta(s)
             | Dep::NarrowReview(s)
             | Dep::Files(s)
             | Dep::FilesTree(s) | Dep::FilesTreeView(s)
@@ -717,6 +713,10 @@ fn deps_bytes(deps: &Vec<crate::plugin_host::cx::Dep>) -> usize {
             | Dep::Embed(_, s)
             | Dep::AuxWindow(_, s)
             | Dep::Video(_, s) => s.capacity(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Dep::TurnReviewCount(s) => s.capacity(),
+            #[cfg(not(target_arch = "wasm32"))]
+            Dep::TurnReview => 0,
             Dep::Model(a, b) | Dep::FilesMissing(a, b) | Dep::FilesDoc(a, b) => {
                 a.capacity().saturating_add(b.capacity())
             }

@@ -570,6 +570,10 @@ pub fn dep_version(app: &App, dep: &Dep) -> u64 {
         Dep::DiffTotals(session) => super::native::diff::totals_version(app, session).hash(&mut h),
         Dep::DiffTree(session) => (super::native::diff::tree_version(app, session), app.kernel.slots.version(&super::native::tree::PLUGIN_TREE_HANDLES)).hash(&mut h),
         Dep::DiffMeta(session) => super::native::diff::meta_version(app, session).hash(&mut h),
+        #[cfg(not(target_arch = "wasm32"))]
+        Dep::TurnReview => super::native::diff::turns::version(app).hash(&mut h),
+        #[cfg(not(target_arch = "wasm32"))]
+        Dep::TurnReviewCount(sid) => super::native::diff::turns::count(app, sid).hash(&mut h),
         Dep::NarrowReview(session) => super::native::diff::narrow_version(app, session).hash(&mut h),
         Dep::Files(session) => super::native::files::version(app, session).hash(&mut h),
         Dep::FilesMissing(session, path) => {

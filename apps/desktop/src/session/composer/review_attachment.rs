@@ -11,6 +11,9 @@ use opencode_kit::{
 };
 use rune::Tx;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod turn;
+
 const ORIGIN: &str = "review-selection";
 
 pub(crate) fn selected(app: &mut App, sid: &str, selection: Option<Descriptor>, tx: &mut Tx) {

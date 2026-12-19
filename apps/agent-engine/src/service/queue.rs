@@ -10,12 +10,21 @@ pub(super) enum Delivery {
     Steer,
 }
 
+pub(super) fn steer(request: &zeron_proto::RunRequest, message: &str, reconfigure: bool) -> SteerMessage {
+    SteerMessage {
+        prompt: request.prompt.clone(),
+        message_id: Some(message.to_owned()),
+        attachments: request.attachments.clone(),
+        config: reconfigure.then(|| Box::new(request.clone())),
+    }
+}
+
 impl Manager {
     pub(super) fn dispatch_queue(&mut self) -> Result<()> {
         // A follow-up waits for the current turn (packages/app/src/composer/model.ts).
         // Keep the entire wire request so attachments and command invocations survive a restart.
         for (session, message) in self.store.queued_heads()? {
-            if self.busy(&session) { continue; }
+            if self.busy(&session) || self.reviews.finishing(&session) { continue; }
             if let Err(error) = self.dispatch_head(&session, &message) {
                 // Preserve an unreadable prompt for recovery without blocking other sessions.
                 crate::diagnostics::failure(&self.path, "dispatch queue", &error);

@@ -3,6 +3,10 @@ use crate::App;
 use opencode_kit::model::{Assistant, Message, ModelRef, Part, ToolStatus, Transcript};
 use serde_json::Value;
 
+pub(super) fn assistant_id(message: &str) -> String {
+    format!("{message}_assistant")
+}
+
 pub(super) fn outcome(status: Option<&str>, failed: bool) -> &'static str {
     match status {
         Some("interrupted") => "interrupted",
@@ -59,7 +63,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
         s.running.insert(id.into());
         return;
     }
-    let aid = format!("{message}_assistant");
+    let aid = assistant_id(message);
     let i = t
         .messages
         .iter()

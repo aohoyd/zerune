@@ -8,6 +8,7 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 
 pub struct Connection {
+    pub(super) owner: u64,
     pub(super) commands: Arc<Sender<(Value, Option<super::attachments::Payload>)>>,
     pub events: Receiver<Value>,
     pub(super) findings: Arc<std::sync::Mutex<super::review_findings::Delivery>>,
@@ -184,7 +185,7 @@ pub(super) fn connect(mut cmd: Command, data: PathBuf, wake: Option<rune::Waker>
     let (commands, rx) = channel::<(Value, Option<super::attachments::Payload>)>();
     let (tx, events) = channel::<Value>();
     let findings = Arc::new(std::sync::Mutex::new(super::review_findings::Delivery::default()));
-    let client = Connection { findings: findings.clone(), commands: Arc::new(commands), events, errors: tx.clone(), wake: wake.clone(), data: data.clone(), checkout_revision: None };
+    let client = Connection { owner: super::turn_review::identity(), findings: findings.clone(), commands: Arc::new(commands), events, errors: tx.clone(), wake: wake.clone(), data: data.clone(), checkout_revision: None };
     let errors = tx.clone();
     let writer_wake = wake.clone();
     std::thread::spawn(move || {

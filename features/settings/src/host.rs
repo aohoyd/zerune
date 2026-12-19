@@ -34,6 +34,11 @@ use crate::types::{ReduceMotion, Renderer, RendererOverride, TextRenderer};
 pub trait SettingsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback + opencode_kernel::AppOverlays {
     fn settings(&self) -> &Settings;
     fn settings_mut(&mut self) -> &mut Settings;
+    fn show_turn_diffs(&self) -> bool {
+        self.settings().turn_diffs.unwrap_or(false)
+    }
+    fn turn_capture(&self) -> Option<bool> { None }
+    fn set_turn_capture(&mut self, _enabled: bool) {}
     fn settings_open(&self) -> bool;
     fn set_settings_open(&mut self, open: bool);
     fn settings_pages(&self) -> &pages::State;

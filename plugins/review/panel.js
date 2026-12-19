@@ -164,6 +164,8 @@ panel.title = function (env, view, sid, key) {
     const request = env.request;
 
     const doc = panel.doc(env, sid);
+    if (env.turn || (!request && env.turnPicker === sid))
+        return env.turns.title(env.turn?.doc || doc, key, !!env.turn);
     const sources = request ? request.localSources() : doc.Sources();
     // No source to name yet (`ReviewTitle`, `parts.tsx`: nothing until `canReview` and an option):
     // the session isn't listed, so its saved source can't be read.
@@ -395,8 +397,8 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
     const themeKey = `${env.Theme.Current().id}:${String(view.dark)}`;
     const look = `${env.I18n.Locale().id}:${themeKey}`;
     // Keep the title and picker inline as in packages/desktop/plugins/review/panel.js.
-    const titleNode = view.Memo("review-title-sidebar-slot", `${sid}:${doc.Source()}:${doc.Sources().length}:${base?.version ?? ""}:${look}`, () =>
-        base?.omitTitle ? base.button() :
+    const titleNode = view.Memo("review-title-sidebar-slot", `${sid}:${doc.Source()}:${doc.Sources().length}:${base?.version ?? ""}:${look}:${env.turnPicker === sid}`, () =>
+        base?.omitTitle && env.turnPicker !== sid ? base.button() :
             ui.row({ align: "center", shrink: true, minW: 0 }, [panel.title(env, view, sid, "review-mode-btn"), ...(base ? [base.button()] : [])])
     );
     const headerEnd = [];
@@ -516,7 +518,7 @@ function toolbar(env, view, sid, doc, order, active, opened, treeVer, side, comp
     let shutMeta = "";
     if (!opened) {
         const totals = doc.Totals();
-        shutMeta = `${doc.Source()}:${doc.Sources().length}:${totals.added}:${totals.removed}:${base?.version ?? ""}`;
+        shutMeta = `${doc.Source()}:${doc.Sources().length}:${totals.added}:${totals.removed}:${base?.version ?? ""}:${env.turnPicker === sid}`;
     }
     return view.Memo(
         "review-toolbar-slot",

@@ -21,10 +21,7 @@ impl Store {
             [source], |r| r.get(0),
         )?;
         let mut info: Value = serde_json::from_str(&created)?;
-        let end: Option<i64> = before.map(|id| tx.query_row(
-            "SELECT seq FROM events WHERE session=? AND message=? AND json_extract(body,'$.type')='user'",
-            params![source,id], |r| r.get(0),
-        )).transpose()?;
+        let end = before.map(|id| super::rewind::prompt_seq(&tx, source, id)).transpose()?;
         tx.execute(
             "INSERT INTO sessions(id,harness,cwd) SELECT ?,harness,cwd FROM sessions WHERE id=?",
             params![destination, source],
@@ -39,6 +36,7 @@ impl Store {
             SELECT ?1,?1 || '_' || message,json_remove(body,'$.projectedSession'),at FROM events WHERE session=?2 AND (?3 IS NULL OR seq<?3)
             AND json_extract(body,'$.type') IN ('user','textDelta','reasoningDelta','toolCall','toolResult','done','error')
             ORDER BY seq", params![destination,source,end])?;
+        // A fork can reuse native history, but only its own new turns have worktree captures.
         super::codex::copy_turns(&tx, source, destination, end)?;
         tx.execute(
             "INSERT INTO events(session,message,body) VALUES(?,'',?)",

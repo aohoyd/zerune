@@ -7390,8 +7390,8 @@ interface UiDiffViewProps {
      * @since 1.10
      */
     cursor?: "default" | "pointer" | "text" | "grab" | "grabbing" | "not-allowed" | "move" | "col-resize" | "row-resize" | "ew-resize" | "ns-resize" | "nwse-resize" | "nesw-resize" | "crosshair" | "cell" | "zoom-in" | "zoom-out";
-    /** The changes, from `Diff.Open`. */
-    diff: DiffDocument;
+    /** The changes to display, including a historical `TurnReviewDocument` in the bundled Review window. */
+    diff: DiffDocument | TurnReviewDocument;
     /** Split or unified. */
     mode: DiffMode;
     /** Inline cards in a custom document, in display order. */
@@ -9021,6 +9021,9 @@ interface DiffOpenSpec {
     messageId?: string;
 }
 
+/** A host-owned historical comparison with file navigation. */
+type TurnReviewDocument = Pick<DiffDocument, "Totals" | "Files" | "Source" | "Sources" | "Status" | "Error" | "Active" | "Tree" | "Loading" | "Version" | "Changed"> & { Focus: (path: string) => void };
+
 /** A set of changes for `ui.diffView`. */
 interface DiffDocument {
     /** Its size. */
@@ -9039,6 +9042,12 @@ interface DiffDocument {
     BranchRefsRevision(): number;
     /** Whether this session supports choosing a local checkout comparison base. */
     HasBranchBases(): boolean;
+    /** Available only on session documents in the bundled desktop Review window. Reads the routed local chat’s pinned comparison and optionally its latest summaries. The project preference is enabled; captureEnabled is the global switch. No patch bodies cross the plugin boundary. */
+    TurnReview?(list?: boolean): { token: string, enabled: boolean, captureEnabled: boolean, selected?: string, status?: string, preview?: string, overlap?: boolean, document?: number, continuous?: boolean, turns?: { key: string, preview: string, status: string, files: number, added: number, removed: number, overlap: boolean }[] } | null;
+    /** Available only on session documents in the bundled desktop Review window. Use the current token to select a turn key, return to git, show a single file or continuous view, enable or disable capture, or clear this project’s history. */
+    TurnReviewAction?(token: string, action: string, value?: string): void;
+    /** Available only on session documents in the bundled desktop Review window. The currently mounted read-only historical document, released by the host when the selection closes. */
+    TurnReviewDocument?(token: string): TurnReviewDocument | null;
     /** Compact descriptor of the last completed user selection in the owning session, or null. Read after Diff.SelectionChanged. */
     Selection(): any;
     /** For custom documents in the bundled Review plugin, returns the paths marked Viewed. */
@@ -13060,6 +13069,8 @@ interface DiffService {
     readonly SelectionChanged: Signal<[]>;
     /** Opens a set of changes. */
     Open(spec: DiffOpenSpec): DiffDocument;
+    /** Available only in the bundled desktop Review window. The pinned turn’s changed file count for the tab title, or null when no turn is selected. Does not load a diff. */
+    TurnReviewCount?(sessionId: string): number | null;
     /** The mode diffs draw in now. A `SetMode` or `ui.diffView` `mode` change lands with a later frame, so what sizes around the diff reads this to change with it. */
     Mode(): DiffMode;
     /** Draws every diff in `mode`. */

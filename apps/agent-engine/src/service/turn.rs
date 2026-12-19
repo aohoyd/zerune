@@ -20,7 +20,7 @@ pub(super) enum Turn {
     Running,
     Awaiting(HashMap<String, Pending>),
     Stopping,
-    InputRejected,
+    InputRejected(i64),
     Settled(std::time::Instant),
 }
 
@@ -30,7 +30,7 @@ pub(super) enum Event {
     Ask(oneshot::Sender<Vec<UserInputAnswer>>, Input),
     Answer(String, Vec<UserInputAnswer>),
     Stop,
-    RejectInput,
+    RejectInput(i64),
     Done,
     Begin,
 }
@@ -38,6 +38,7 @@ pub(super) enum Event {
 pub(super) enum Effect {
     Launch(Box<(Live, Run)>),
     Interrupted(String),
+    Rejected(i64),
     None,
     Request(String),
     Decline(oneshot::Sender<Vec<UserInputAnswer>>),
@@ -60,6 +61,7 @@ pub(super) fn step(state: &mut Turn, event: Event) -> Result<Effect> {
             Ok(Effect::None)
         }
         Event::Closed => Ok(match std::mem::replace(state, Turn::Stopping) {
+            Turn::InputRejected(seq) => Effect::Rejected(seq),
             Turn::Replacing(next) => Effect::Launch(next),
             Turn::ReplacementStopped(message) => Effect::Interrupted(message),
             _ => Effect::None,
@@ -99,9 +101,9 @@ pub(super) fn step(state: &mut Turn, event: Event) -> Result<Effect> {
             *state = Turn::Stopping;
             Ok(Effect::Interrupt)
         }
-        Event::RejectInput if matches!(state, Turn::Running | Turn::Awaiting(_)) => {
-            *state = Turn::InputRejected;
-            Ok(Effect::Interrupt)
+        Event::RejectInput(seq) if matches!(state, Turn::Running | Turn::Awaiting(_)) => {
+            *state = Turn::InputRejected(seq);
+            Ok(Effect::None)
         }
         Event::Begin if matches!(state, Turn::Settled(_)) => {
             *state = Turn::Running;

@@ -20,6 +20,7 @@ pub(super) fn ts_record_generics(name: &str) -> &'static str {
 
 pub(super) fn ts_record_field_override(record_name: &str, field_name: &str) -> Option<&'static str> {
     match (record_name, field_name) {
+        ("UiDiffViewProps", "diff") => Some("DiffDocument | TurnReviewDocument"),
         ("ServerSourceSpec", "connect") => Some("(id: string) => boolean | Promise<boolean>"),
         ("ServerResponse" | "HttpResponse" | "Resource", "json") => Some("T"),
         ("ServerEvent", "data") => Some("T"),

@@ -2,6 +2,8 @@
 
 pub use opencode_feature_review::*;
 mod transfer;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod turns;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod stories;

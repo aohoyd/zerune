@@ -176,7 +176,7 @@ pub struct Settings {
     pub timeline_detail: opencode_runtime::detail::Detail,
     pub timeline_width: TimelineWidth,
     pub background_activity: BackgroundActivity,
-    pub turn_diffs: bool,
+    pub turn_diffs: Option<bool>,
     pub wrap_code_blocks: bool,
     /// Preferences › Timeline › Scroll to bottom on submit (Rune's own `scrollToBottomOnSubmit`).
     pub scroll_to_bottom_on_submit: bool,
@@ -249,7 +249,7 @@ impl Default for Settings {
             timeline_detail: opencode_runtime::detail::Detail::default(),
             timeline_width: TimelineWidth::default(),
             background_activity: BackgroundActivity::default(),
-            turn_diffs: false,
+            turn_diffs: None,
             wrap_code_blocks: false,
             scroll_to_bottom_on_submit: true,
             file_links: FileLinks::default(),
@@ -329,7 +329,7 @@ impl Settings {
         m.insert("timelineDetail".into(), self.timeline_detail.to_json());
         m.insert("timelineWidth".into(), json!(self.timeline_width.name()));
         m.insert("backgroundActivity".into(), json!(self.background_activity.name()));
-        m.insert("showTurnDiffs".into(), json!(self.turn_diffs));
+        if let Some(on) = self.turn_diffs { m.insert("showTurnDiffs".into(), json!(on)); }
         m.insert("wrapCodeBlocks".into(), json!(self.wrap_code_blocks));
         m.insert("scrollToBottomOnSubmit".into(), json!(self.scroll_to_bottom_on_submit));
         m.insert("fileLinks".into(), json!(self.file_links.name()));
@@ -422,7 +422,7 @@ impl Settings {
             timeline_detail: opencode_runtime::detail::Detail::from_json(&v["timelineDetail"]),
             timeline_width: TimelineWidth::parse(v["timelineWidth"].as_str()),
             background_activity: BackgroundActivity::parse(v["backgroundActivity"].as_str()),
-            turn_diffs: v["showTurnDiffs"].as_bool().unwrap_or(false),
+            turn_diffs: v["showTurnDiffs"].as_bool(),
             wrap_code_blocks: v["wrapCodeBlocks"].as_bool().unwrap_or(false),
             scroll_to_bottom_on_submit: v["scrollToBottomOnSubmit"].as_bool().unwrap_or(d.scroll_to_bottom_on_submit),
             file_links: FileLinks::parse(v["fileLinks"].as_str()),

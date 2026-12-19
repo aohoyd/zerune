@@ -5713,6 +5713,7 @@ dependencies = [
  "anyhow",
  "cap-std",
  "chrono",
+ "flate2",
  "futures",
  "notify",
  "reqwest",

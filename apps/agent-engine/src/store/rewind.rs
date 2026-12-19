@@ -2,7 +2,7 @@
 //! available for Undo. The replacement user message commits the cut in its transaction.
 use super::Store;
 use anyhow::{Result, ensure};
-use rusqlite::{OptionalExtension, Transaction, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::{Value, json};
 
 impl Store {
@@ -27,9 +27,14 @@ impl Store {
     }
 }
 
+pub(super) fn prompt_seq(db: &Connection, session: &str, message: &str) -> Result<i64> {
+    Ok(db.query_row("SELECT seq FROM events WHERE session=? AND message=? AND json_extract(body,'$.type')='user'",
+        params![session,message], |row| row.get(0))?)
+}
+
 pub(super) fn commit(tx: &Transaction<'_>, session: &str, message: &str) -> Result<()> {
-    let seq: i64 = tx.query_row("SELECT seq FROM events WHERE session=? AND message=? AND json_extract(body,'$.type')='user'",
-        params![session,message], |row| row.get(0))?;
+    let seq = prompt_seq(tx, session, message)?;
+    super::turn_review::rewind(tx, session, seq)?;
     let event = json!({"type":"rewind","committed":message});
     tx.execute("INSERT INTO events(session,message,body) VALUES(?,'',?)", params![session,event.to_string()])?;
     tx.execute("DELETE FROM events WHERE session=? AND seq>=? AND message!=''", params![session,seq])?;
