@@ -105,6 +105,10 @@ fn bottom_pane_max<H: PanelsHost + 'static>(host: &H, cx: &Cx<H>) -> f32 {
             .flatten()
         })
         .unwrap_or_else(|| 820.0 / host.zoom());
+    if host.maximized() == Some(crate::Maximized::Pane(SessionPane::Bottom)) {
+        let chrome = host.panel_chrome();
+        return (h - chrome.top - chrome.foot - 8.0).max(0.0);
+    }
     (h * 0.7).round()
 }
 
@@ -153,16 +157,17 @@ fn bottom_dock_inner(
         reset_bottom_motion(host);
         return None;
     }
-    let open = bottom_open(host);
-    let h = bottom_height(host);
+    let full = host.maximized() == Some(crate::Maximized::Pane(SessionPane::Bottom));
+    let open = bottom_open(host) && (full || host.maximized().is_none());
     // Skip the layout read once the dock is completely closed and settled; reopening reads it fresh.
     let max_h = if bottom_dock_active(host) {
         (hooks.max_h)()
     } else {
-        h.max(BOTTOM_MIN_H)
+        bottom_height(host).max(BOTTOM_MIN_H)
     };
-    let pane_w = side.laid_w.get() - host.sidebar_shown_w() - 16.0;
-    let compact = crate::width::active_compact_in_pane(host, SessionPane::Bottom);
+    let h = if full { max_h } else { bottom_height(host) };
+    let pane_w = side.laid_w.get() - 16.0 - if full { 0.0 } else { host.sidebar_shown_w() };
+    let compact = if full { None } else { crate::width::active_compact_in_pane(host, SessionPane::Bottom) };
     let compact_key = compact
         .as_ref()
         .filter(|(sid, _)| sid == &reg.session_id)
@@ -387,8 +392,8 @@ fn bottom_dock_inner(
         })
         .pl(8.0)
         .pr(8.0)
-        .child(col().w_full().pb(8.0).child(handle).child(card));
-    let target_h = if open { h + 16.0 } else { 0.0 };
+        .child(col().w_full().pb(8.0).children((!full).then_some(handle)).child(card));
+    let target_h = if full { h + 8.0 } else if open { h + 16.0 } else { 0.0 };
     let animate = side.pane_flight.get() == PaneFlight::Owed;
     let outer = (hooks.wire_outer)(outer, target_h, animate, open && resizing_h);
     Some(if open {

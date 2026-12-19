@@ -3,6 +3,7 @@
 mod dispatch;
 mod fast_keys;
 mod focus;
+pub(crate) mod maximize;
 mod root_cache;
 mod tabs_stamp;
 pub(crate) use focus::{
@@ -68,6 +69,7 @@ thread_local! {
 }
 
 impl PanelsHost for App {
+    fn maximized(&self) -> Option<Maximized> { maximize::target(self) }
     crate::kernel::impl_app_slot_methods!(SIDE => get: side, untracked: side_untracked, mut: side_mut -> SideState);
     crate::kernel::delegate_app_host_methods!(
         settings_open,
@@ -773,6 +775,7 @@ impl Feature<App> for PanelsFeature {
             .when(|s| s.in_root_session() && !s.narrow()),
         );
         focus::register(builder);
+        maximize::register(builder);
         builder.schedule(
             crate::tick::stage::REACT_PANELS,
             "panels.poll",

@@ -152,7 +152,7 @@ pub(super) fn register(builder: &mut KernelBuilder<App>) {
             if s.kernel.slots.get(&SIDE).focus.would_change(sync) {
                 changed |= s.kernel.slots.get_mut(&SIDE).focus.sync_composer(composing, in_terminal);
             }
-            changed
+            changed | super::maximize::reconcile(s)
         })
         .after("speech.poll");
 }

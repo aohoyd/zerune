@@ -72,11 +72,11 @@ pub fn side_toggle<H: PanelsHost + 'static>(host: &H, p: &Pal) -> Option<El> {
 }
 
 /// Whether the floating top-end `side-toggle` chrome button is shown: active session header in a
-/// wide non-settings window outside Storybook `--stage` captures (matching `shell/view/header.rs`
-/// and `view/pane.rs`, where neither slot is reserved on stage).
+/// wide non-settings window with no maximized view, outside Storybook `--stage` captures
+/// (matching `shell/view/header.rs` and `view/pane.rs`, where neither slot is reserved on stage).
 fn side_toggle_shown(host: &dyn PanelsHost) -> bool {
     let Some(sid) = host.active_session_id() else { return false };
-    !host.settings_open() && !host.narrow() && !host.stage_active() && host.session_has_header(sid)
+    host.maximized().is_none() && !host.settings_open() && !host.narrow() && !host.stage_active() && host.session_has_header(sid)
 }
 
 /// Whether the open side region's first strip reserves the toggle's slot and Tab stop instead of

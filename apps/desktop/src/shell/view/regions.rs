@@ -29,7 +29,9 @@ pub(super) fn pin_to_main(
     top: Option<f32>,
     bottom: f32,
 ) -> El {
-    if sidebar::docked_flight(s) && measured_w > 0.0 {
+    if crate::panels::maximize::target(s).is_some() {
+        node.pin(Some(0.0), top, Some(0.0), Some(bottom))
+    } else if sidebar::docked_flight(s) && measured_w > 0.0 {
         let lv = s.kernel.slots.untracked(&sidebar::SIDEBAR_LIVE);
         // The window can resize while the cached sidebar never rebuilds. Seed the
         // outgoing geometry until its layout callback starts all tracks together.

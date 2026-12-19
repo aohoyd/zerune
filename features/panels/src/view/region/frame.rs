@@ -94,8 +94,10 @@ pub(super) fn prepare_side_frame(
     let window_resized =
         zoomed_w > 0.0 && prev_slot_laid_w > 0.0 && (laid_w - prev_slot_laid_w).abs() > 0.01;
     let on_session = host.active_session_id().is_some() && !host.settings_open();
-    let w = side_width(host, laid_w);
-    let col_open = on_session && side_open(host) && w > 0.0;
+    let maximized = host.maximized();
+    let full = maximized.and_then(crate::Maximized::side).is_some();
+    let w = if full { (laid_w - 16.0).max(0.0) } else { side_width(host, laid_w) };
+    let col_open = (maximized.is_none() || full) && on_session && side_open(host) && w > 0.0;
     let in_strip = toggle_in_strip(host);
     let chrome = host.panel_chrome();
     let slot_w = if col_open { side_slot_width(w) } else { 0.0 };
@@ -110,7 +112,7 @@ pub(super) fn prepare_side_frame(
     let side_phase = side.live_size.side_motion.phase.get();
     // An already open pane takes the space the sidebar gives back. Let its slot
     // start on the same frame as the sidebar instead of resizing chat up front.
-    let sidebar_flying = host.sidebar_flying();
+    let sidebar_flying = maximized.is_none() && host.sidebar_flying();
     let follow_sidebar = col_open
         && sidebar_flying
         && match side_phase {
@@ -415,6 +417,7 @@ pub(super) fn prepare_open_side_body<'a>(
             rune_kit::mermaid::web_ready_generation(),
         ),
         (
+            host.maximized(),
             pane_visible,
             body_in_strip,
             compact_bar,
@@ -538,6 +541,7 @@ pub(super) fn finish_side_region(
         .child(col_area)
         .child(bottom_spacer);
     el().key("side-region-wrap")
+        .ml(if host.maximized().and_then(crate::Maximized::side).is_some() { 8.0 } else { 0.0 })
         .h_full()
         .paint_contained(main)
         .child(outer.child(clip))
@@ -745,11 +749,15 @@ pub(super) fn assemble_region_body(
     handle: Option<El>,
 ) -> El {
     let side = host.side_untracked();
+    let split = pane_els[1].is_some();
     for (idx, pane_el) in pane_els.into_iter().enumerate() {
         let Some(pane_el) = pane_el else { continue };
         // The lower pane takes its height from the split, under a 1 px `border-base` rule.
         let sized = if idx == 0 {
             pane_el.grow(1.0).min_h(0.0)
+        } else if host.maximized() == Some(crate::Maximized::Pane(SessionPane::Split)) {
+            col().key("side-split-lower").w_full().grow(1.0).min_h(0.0)
+                .paint_contained_self().child(pane_el.grow(1.0).min_h(0.0))
         } else {
             // Keep authored `.h(...)` on `body_split_h` so `side-body-{id}` debug reuse checks
             // match across live-size drags while `live_height` drives exact `split_h`
@@ -767,7 +775,8 @@ pub(super) fn assemble_region_body(
             }
             lower
         };
-        body = body.child(sized);
+        // Keep both keyed paths mounted while only the focused pane participates in layout.
+        body = body.child(if split { crate::maximize::split_child(host, sized, idx, prep.split_h) } else { sized });
     }
     if let Some(handle) = handle {
         body = body.child(handle);

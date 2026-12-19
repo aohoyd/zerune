@@ -1,4 +1,5 @@
 {
+  "command.panel.maximize": "Toggle Maximize Panel",
   "rune.openIn.zedPreview": "Zed Preview",
   "rune.review.attachToChat": "Discuss",
   "rune.review.contextFallback": "Line {{line}} · Inline context unavailable",

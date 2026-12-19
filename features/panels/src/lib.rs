@@ -16,6 +16,8 @@ pub mod drag;
 pub mod host;
 pub mod keys;
 pub mod menus;
+mod maximize;
+pub use maximize::Maximized;
 pub mod persist;
 pub mod resize;
 #[cfg(target_arch = "wasm32")]

@@ -565,6 +565,7 @@ fn region_body(host: &dyn PanelsHost, ops: &dyn BodyOps, p: &Pal, input: RegionB
     let prep = prepare_region_body(host, panes.len(), col_h, body_col_h, ratio, pose_target);
     let body = ops.wire_body_background_press(empty_side_body());
     let mut pane_els: [Option<El>; 2] = [None, None];
+    let full = host.maximized().and_then(crate::Maximized::side);
     for (idx, &pane) in panes.iter().enumerate() {
         let (pane_held, pane_compact) = if pane == SessionPane::Split {
             (held.1, compact.1)
@@ -576,16 +577,16 @@ fn region_body(host: &dyn PanelsHost, ops: &dyn BodyOps, p: &Pal, input: RegionB
             PaneBoxInput {
                 reg,
                 pane,
-                pane_size: (width, prep.pane_hs[idx]),
+                pane_size: (width, if full == Some(pane) { body_col_h } else { prep.pane_hs[idx] }),
                 env_scale,
                 pose_owner: prep.pose_owner,
                 held: pane_held,
-                compact_key: pane_compact,
-                flags: (idx == 0, pane_visible, in_strip, unlisted),
+                compact_key: pane_compact.filter(|_| full != Some(pane)),
+                flags: (idx == 0 && host.maximized().is_none(), pane_visible && host.maximized().is_none_or(|t| t.shows(pane)), in_strip, unlisted),
             },
         ));
     }
-    let handle = (panes.len() > 1).then(|| ops.split_handle(col_h, prep.split_h, prep.anchor_h));
+    let handle = (panes.len() > 1 && full.is_none()).then(|| ops.split_handle(col_h, prep.split_h, prep.anchor_h));
     assemble_region_body(host, p, body, &prep, pane_els, handle)
 }
 

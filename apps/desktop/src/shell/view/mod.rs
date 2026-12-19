@@ -1,20 +1,13 @@
 //! Views: the shell (sidebar + panel), session pages and settings. Values follow
 //! OpenCode Desktop's v2 styles (`packages/app`, `packages/session-ui`, `packages/ui` tokens).
 
-use crate::pickers::PickerHost as _;
-
-use rune::{
-    Color, Cursor, Cx, Drag, El, Icon, Key, Phase,
-    Align, Side, Spring, TextStyle, Tx, col, el, icon, row, spacer, text,
-};
-
+use rune::{Align, Color, Cursor, Cx, Drag, El, Icon, Key, Phase, Side, Spring, TextStyle, Tx, col, el, icon, row, spacer, text};
 use rune_theme_opencode::icons as ic;
-use opencode_ui::focus::FocusExt;
-use opencode_ui::tab::TabExt;
+use opencode_ui::{focus::FocusExt, tab::TabExt};
 use opencode_kit::model::{self, SessionInfo, Transcript};
 use crate::palette::{Elevate as _, Pal, pal};
 use crate::{App, Route, TabStatus};
-use crate::pickers::Kind;
+use crate::pickers::{Kind, PickerHost as _};
 
 mod chrome;
 mod composer;
@@ -186,7 +179,7 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
     session_view::style::set_safe_area(safe);
     opencode_ui::style::set_keyboard_inset(cx.keyboard_inset() / zoom);
     opencode_ui::style::set_keyboard_resizes_viewport(kb_resizes);
-    let reserve_row = crate::plugin_host::ui::slots::pills::has_persistent_titlebar_items(s);
+    let reserve_row = crate::plugin_host::ui::slots::pills::has_persistent_titlebar_items(s) || crate::panels::maximize::target(s).is_some();
     set_chrome(cx.chrome_insets(), zoom, cx.env().scale, layout, narrow, s.settings.mobile_titlebar == crate::settings::TitlebarPosition::Bottom, safe[0] > 0.0, reserve_row);
     if crate::plugin_host::has_running_slot(s, opencode_plugin_spec::SlotName::WindowTop)
         && let Some([_, h]) = cx.layout_size("plugin-window-top")
@@ -280,12 +273,14 @@ pub fn app(s: &App, cx: &mut Cx<App>) -> El {
                 changed |= crate::panels::disarm_close_guard(s);
             }
             crate::shell::navigation::note_key_preview(s, ev, tx);
+            if crate::panels::maximize::key(s, ev, tx) { return true; }
             if !changed { tx.live_only(); }
             false
         })
         .on_any_press(|s: &mut App, _, at, tx| {
             crate::tabs::navigation::cancel(s);
             let changed = crate::panels::on_window_press(s, [at.window_x, at.window_y])
+                | crate::panels::maximize::press(s, tx)
                 | crate::key_sequence::disarm_leader(s, tx)
                 | crate::background::cancel_row_handoff(s, tx);
             *crate::shell::navigation::state(s).deferred_focus.borrow_mut() = crate::shell::navigation::DeferredFocus::Idle;
@@ -402,9 +397,9 @@ pub(crate) fn root_document_active(s: &App) -> bool {
 
 /// Whether the routed session's conversation timeline is currently drawn in [`shell`] (not
 /// occluded by inline Settings at `:381`, a standalone Settings window, a narrow mobile panel tab,
-/// or a held tab transition).
+/// a maximized panel, or a held tab transition).
 pub(crate) fn session_timeline_visible(s: &App) -> bool {
-    if s.window.is_settings() || s.settings_open() {
+    if s.window.is_settings() || s.settings_open() || matches!(crate::panels::maximize::target(s), Some(crate::panels::Maximized::Pane(_))) {
         return false;
     }
     let Route::Session { id, .. } = &*s.route else {
@@ -426,7 +421,8 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     let w = sidebar::effective_w(s);
     let sidebar_drag = *s.gestures.sidebar_drag;
     let sidebar_dragging = matches!(sidebar_drag, sidebar::Resize::Dragging(_));
-    let side_tabs = s.shows_sidebar();
+    let maximized = crate::panels::maximize::target(s);
+    let side_tabs = maximized.is_none() && s.shows_sidebar();
     // A narrow window's panel runs edge to edge, 1 pt clear for its outline (`--shell-inline-inset`).
     let inset = if s.narrow() { 1.0 } else { 8.0 };
     let open = *s.sidebar_open && side_tabs;
@@ -454,7 +450,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     .filter(|cached| cached.is_finite() && *cached > 0.0);
     let measured_w = if let Some(cached) = chat_drag_cached {
         cached
-    } else if side_mounted || bottom_needs_w || covered || sidebar_dragging || window_slots::has_right_edge(s) {
+    } else if maximized.is_some() || side_mounted || bottom_needs_w || covered || sidebar_dragging || window_slots::has_right_edge(s) {
         let measured = cx
             .layout_with("window-main", |r| r[2])
             .or_else(|| cx.layout_with("zoom", |r| r[2]))
@@ -480,7 +476,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     // The bottom pane's reserve and the pane itself read the side region's tabs, which ask every
     // panel's plugin: once per view.
     let side_reg = bottom_candidate.then(|| s.resolve_side_region()).flatten();
-    let bottom_reserve = crate::panels::view::bottom_reserve_height(s, side_reg.as_deref());
+    let bottom_reserve = if maximized.is_some() { 0.0 } else { crate::panels::view::bottom_reserve_height(s, side_reg.as_deref()) };
     let dock = crate::panels::view::bottom_dock(s, side_reg.as_deref(), p, cx);
     // Resolve global plugin edge slots (`window.bottom` and `window.right`) as top-level
     // `RetainedRegion` siblings so isolated telemetry refreshes skip root `view::app()`, and
@@ -513,6 +509,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     // its content sits on the pixel below where its own position would round. What Desktop puts
     // in `<main>` snaps against it here too.
     let main_x = match sidebar_drag {
+        _ if maximized.is_some() => 0.0,
         sidebar::Resize::Dragging(from) if open => from,
         _ => s.sidebar_shown_w(),
     };
@@ -605,8 +602,8 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
         // The hover peek's zones only listen for the pointer, which reaches them under anything:
         // under the sidebar and the page, a right-click lands on the row under the pointer
         // rather than on them, and its menu opens.
-        .children(sidebar::peek(s))
-        .child(sidebar_region(s, p))
+        .children(maximized.is_none().then(|| sidebar::peek(s)).into_iter().flatten())
+        .children(maximized.is_none().then(|| sidebar_region(s, p)))
         // `paint_contained` establishes its children's pixel grid. The painted frame is
         // itself inside <main> (shell.tsx:304), not the element establishing containment.
         // Keep its ring, shadow and clip on the same grid as the content they surround.
@@ -617,7 +614,8 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
                 side.live_size.bottom_reserve_h.snap(bottom_reserve);
                 bottom_spacer = bottom_spacer.live_height(&side.live_size.bottom_reserve_h);
             }
-            col().key("main-content").grow(1.0).min_w(0.0).h_full().paint_contained(main).child(panel).child(bottom_spacer)
+            let content = col().key("main-content").grow(1.0).min_w(0.0).h_full().paint_contained(main).child(panel).child(bottom_spacer);
+            crate::panels::maximize::chat(s, content, measured_w)
         })
         // Toggle review is pinned at the header's trailing edge and painted via `paint_order(1)`;
         // placing it after `main-content` keeps it out of Tab order ahead of left-side header
@@ -658,7 +656,7 @@ fn shell(s: &App, p: &Pal, cx: &mut Cx<App>, zoom: f32) -> El {
     if open {
         root = root.child(resize_handle(s, w));
     }
-    if let Some(handle) = crate::panels::view::resize_handle(s, p, win_w) {
+    if maximized.is_none() && let Some(handle) = crate::panels::view::resize_handle(s, p, win_w) {
         root = root.child(handle);
     }
     // Without a titlebar row, the toggle rides the sidebar header's line (`sidebar-toggle.tsx`).

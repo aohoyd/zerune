@@ -328,7 +328,9 @@ pub fn try_close_side_tab(host: &mut dyn PanelsHost, tx: &mut Tx) -> bool {
         return false;
     };
 
-    if bottom_open(host)
+    let maximized = host.maximized();
+    if maximized.is_none_or(|target| target.shows(SessionPane::Bottom))
+        && bottom_open(host)
         && host.side().focus.is_focused()
         && host.side().active_pane_focus == SessionPane::Bottom
     {
@@ -338,10 +340,12 @@ pub fn try_close_side_tab(host: &mut dyn PanelsHost, tx: &mut Tx) -> bool {
         }
     }
 
-    if side_open(host) {
+    if maximized.is_none_or(|target| target.side().is_some()) && side_open(host) {
         let reg = resolve_side_region(host);
         for pane in side_close_panes(host, &sid, reg.as_deref()).into_iter().flatten() {
-            if close_pane_active_tab(host, &sid, pane, reg.as_deref(), now, tx) {
+            if maximized.is_none_or(|target| target.shows(pane))
+                && close_pane_active_tab(host, &sid, pane, reg.as_deref(), now, tx)
+            {
                 return true;
             }
         }

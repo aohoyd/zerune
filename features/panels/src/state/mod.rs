@@ -691,7 +691,11 @@ pub fn tab_state(host: &dyn PanelsHost, session: &str, key: &str) -> u64 {
         SessionPane::Bottom => st.bottom_open,
         SessionPane::Side | SessionPane::Split => session_side_open(host, session),
     };
-    if shown { 3 } else { 2 }
+    if shown && host.maximized().is_none_or(|target| target.shows(pane) || host.panel_session_id() != Some(root)) {
+        3
+    } else {
+        2
+    }
 }
 
 /// The tab pane `pane` of the routed session shows, if any.
@@ -719,7 +723,7 @@ pub fn side_tab_visible(host: &dyn PanelsHost, key: &str) -> bool {
     } else {
         session_side_open(host, sid)
     };
-    if !open {
+    if !open || host.maximized().is_some_and(|target| !target.shows(pane)) {
         return false;
     }
     // `resolve_side_region_for` only inserts tabs absent from `tabs.all` when `tab.pinned`, and

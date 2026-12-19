@@ -307,7 +307,7 @@ fn new_tab_view_in_pane_inner(
         )
 }
 
-fn pane_scope_key(pane: SessionPane) -> &'static str {
+pub fn pane_scope_key(pane: SessionPane) -> &'static str {
     match pane {
         SessionPane::Side => "pane-side",
         SessionPane::Split => "pane-split",

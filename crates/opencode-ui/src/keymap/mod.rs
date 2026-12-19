@@ -53,6 +53,7 @@ pub enum Bind {
     Home,
     Sidebar,
     SideToggle,
+    MaximizePanel,
     OpenProject,
     NoProject,
     SelectProject,
@@ -271,6 +272,7 @@ fn table() -> Vec<Binding> {
         row(Sidebar, "sidebar.toggle", key!("command.sidebar.toggle"), General, on("mod+shift+b")),
         // ⌥⌘B is Ctrl+Alt+B off macOS, the Browser's launcher; there only `review.toggle`'s chord.
         row(SideToggle, "review.toggle", key!("command.review.toggle"), Session, on("mod+alt+b, mod+shift+r").on(Windows, "mod+shift+r").on(Linux, "mod+shift+r")),
+        row(MaximizePanel, "panel.maximize", key!("command.panel.maximize"), Session, on("shift+escape")),
         // ⌘O opens Quick Open; Open project keeps it inside the project dialog and picker, where
         // Desktop registers `project.open` while its location dialog is mounted.
         scoped(OpenProject, "project.open", key!("command.project.open"), General, view(base::Bind::OpenProject)),
@@ -542,6 +544,7 @@ impl Bind {
         use KeyScope as S;
         match self {
             Self::SideToggle
+            | Self::MaximizePanel
             | Self::AutoAccept
             | Self::JumpToMessage
             | Self::MessagePrev

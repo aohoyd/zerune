@@ -37,10 +37,11 @@ use split::FIND_SPLIT;
 pub(crate) static FIND: Slot<Find> = Slot::new();
 
 fn timeline_visible(s: &App) -> bool {
-    !s.narrow() || s.narrow_view() == crate::narrow::CONVERSATION
+    !crate::panels::maximize::chat_hidden(s) && (!s.narrow() || s.narrow_view() == crate::narrow::CONVERSATION)
 }
 
 fn reveal_timeline(s: &mut App, session: &str, tx: &mut Tx) {
+    crate::panels::maximize::reveal_chat(s);
     if !s.narrow() {
         return;
     }

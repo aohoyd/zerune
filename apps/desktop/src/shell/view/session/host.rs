@@ -471,7 +471,7 @@ impl session_view::TimelineHost for App {
     }
     fn reply_media_width(&self) -> f32 {
         let width = self.content_width();
-        if self.narrow() || !self.side_open() { return width; }
+        if self.narrow() || !self.side_open() || crate::panels::maximize::target(self) == Some(crate::panels::Maximized::Chat) { return width; }
         let window = self.kernel.slots.untracked(&crate::panels::SIDE).laid_w.get();
         if window <= 0.0 { return width; }
         // The bento uses absolute frames, unlike prose which wraps to the available chat width.

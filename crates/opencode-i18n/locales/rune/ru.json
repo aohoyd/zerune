@@ -1,4 +1,5 @@
 {
+  "command.panel.maximize": "Развернуть или восстановить панель",
   "rune.session.finishedWork": "Завершённая работа",
   "rune.session.noFinishedWork": "Нет завершённой работы",
   "rune.activity.showSubchats": "Показать дочерние чаты ({{count}})",

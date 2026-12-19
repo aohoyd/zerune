@@ -351,6 +351,7 @@ fn chord_of(ev: &KeyEvent, tx: &Tx) -> Option<Chord> {
             };
             ChordKey::Char(c.to_ascii_lowercase())
         }
+        Key::Escape => ChordKey::Escape,
         Key::Enter => ChordKey::Enter,
         Key::Tab => ChordKey::Tab,
         Key::Backspace => ChordKey::Backspace,
@@ -468,7 +469,7 @@ fn key_impl(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
         || ev.mods.logo
         || tx.key_modifier_state().hyper());
     let event = match &ev.key {
-        Key::Escape => Event::Escape,
+        Key::Escape if bare => Event::Escape,
         Key::Backspace | Key::Delete if bare => Event::Backspace,
         Key::Modifier { .. } => return true,
         _ => {

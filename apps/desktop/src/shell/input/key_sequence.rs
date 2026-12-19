@@ -53,6 +53,10 @@ pub(crate) fn is_pending(s: &App) -> bool {
     s.kernel.slots.try_untracked(&SEQUENCE).is_some_and(|st| st.machine.is_pending())
 }
 
+pub(crate) fn prefix_pending(s: &App) -> bool {
+    s.kernel.slots.try_untracked(&SEQUENCE).is_some_and(|st| st.leader_armed || st.machine.is_pending())
+}
+
 /// Cancels any pending multi-stroke chord sequence in `s`, returning `true` if one was active.
 pub(crate) fn cancel(s: &mut App, tx: &mut Tx) -> bool {
     if !is_pending(s) {

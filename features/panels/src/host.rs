@@ -61,6 +61,7 @@ pub trait PanelsHost: opencode_kernel::AppEnv {
     fn stage_active(&self) -> bool {
         false
     }
+    fn maximized(&self) -> Option<crate::Maximized> { None }
     /// Currently shown left sidebar width in zoomed window points.
     fn sidebar_shown_w(&self) -> f32 {
         0.0
