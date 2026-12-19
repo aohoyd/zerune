@@ -393,11 +393,10 @@ fn view_inner(s: &dyn SettingsHost, ops: &dyn ExtensionsOps, p: &Pal) -> El {
         ExtensionsTab::Plugins => (plugins_header_actions(s, ops, p), plugins_body(s, ops, p)),
         ExtensionsTab::Skills => (ops.skills_link(p), skills_body(s, ops, p)),
     };
-    let extra = (tab == ExtensionsTab::Plugins).then(|| s.plugin_extensions_section(p)).flatten();
-    let tab_id = match tab {
-        ExtensionsTab::Mcps => "mcps",
-        ExtensionsTab::Plugins => "plugins",
-        ExtensionsTab::Skills => "skills",
+    let (tab_id, extra) = match tab {
+        ExtensionsTab::Mcps => ("mcps", s.mcp_extensions_section(p)),
+        ExtensionsTab::Plugins => ("plugins", s.plugin_extensions_section(p)),
+        ExtensionsTab::Skills => ("skills", None),
     };
     extensions_page_frame(
         p,
