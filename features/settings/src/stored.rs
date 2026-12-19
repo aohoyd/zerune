@@ -172,6 +172,9 @@ fn legacy_navigation(v3: &Value) -> Option<Value> {
     let tab_layout = v3.get("appearance").and_then(|a| a.get("tabLayout")).and_then(Value::as_str).or(Some("horizontal"));
     let proto_nav = v3.get("appearance").and_then(|a| a.get("navigation")).and_then(Value::as_str);
     let organize = v3.get("general").and_then(|g| g.get("sidebarOrganize")).and_then(Value::as_str);
+    if crate::new_navigation::NavigationSettings::legacy_projects(tab_layout, organize) {
+        return Some(json!({ "mode": crate::new_navigation::NavMode::Projects.name() }));
+    }
     match organize {
         Some("consolidated") if proto_nav == Some("tabs") => Some(json!({
             "mode": "tabs",

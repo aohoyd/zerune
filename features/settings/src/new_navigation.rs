@@ -262,13 +262,18 @@ impl NavigationSettings {
 }
 
 impl NavigationSettings {
-    // Before packages/desktop switched to Navigation, Zerune stored the Projects
-    // choice in sidebarOrganize. Once selected, the new mode takes precedence.
+    // Before packages/desktop switched to Navigation, Zerune used this choice
+    // only in the vertical layout. Horizontal and Inbox keep their own layout.
+    pub(super) fn legacy_projects(layout: Option<&str>, organize: Option<&str>) -> bool {
+        layout == Some("vertical") && organize == Some(NavMode::Projects.name())
+    }
+
+    // Profiles from before the settings.v3 split still have flat keys.
     pub(super) fn from_saved(settings: &Value) -> Self {
         let saved = &settings["newNavigation"];
         let mut nav = Self::from_json(saved);
-        if settings["sidebarOrganize"].as_str() == Some("projectPanel")
-            && (saved["enabled"] == false || saved["mode"].is_null())
+        if (saved["enabled"] == false || saved["mode"].is_null())
+            && Self::legacy_projects(settings["tabLayout"].as_str(), settings["sidebarOrganize"].as_str())
         {
             nav.mode = NavMode::Projects;
         }
