@@ -453,9 +453,11 @@ impl App {
         self.inboxes.get(session).filter(|i| !i.items.is_empty() || i.waiting_notices().next().is_some())
     }
 
-    /// Dispatches `Request::Inbox` for `session` on the active live request channel, recording an
-    /// owner-scoped pending read only when `r.send(...)` succeeds (rolling back and pruning on failure).
+    /// Only server sessions have an HTTP inbox (packages/desktop/crates/opencode-kit/src/client/worker.rs).
+    /// Local agents receive their queue from the journal bridge.
     pub(crate) fn send_inbox_request(&mut self, session: &str) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        if crate::session::agents::owns(self, session) { return false; }
         let Source::Live { requests: Some(r), .. } = rune::Tracked::untracked(&self.source) else { return false };
         let r = r.clone();
         let owner = crate::windows::peer::token(self);

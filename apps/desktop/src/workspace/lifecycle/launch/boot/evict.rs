@@ -220,6 +220,7 @@ pub(super) fn finish_connect(s: &mut App, active_srv: &ServerKey, tx: &mut Tx) {
         if inline
             && let (Route::Session { id, server: on }, Source::Live { server, .. }) = (&*s.route, &*s.source)
             && *on == *active_srv
+            && !crate::session::agents::owns(s, id)
         {
             let (id, server) = (id.clone(), server.clone());
             if !s.transcripts.contains_key(&id)

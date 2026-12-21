@@ -112,11 +112,13 @@ impl Feature<App> for Agents {
         turn_review::register(b);
         integrations::register(b);
         b.register_slot(&queue::QUEUES);
+        b.register_slot(&queue::NOTICE);
         b.register_slot(&checkout_tabs::LINK);
         b.register_slot(&watch_activity::ACTIVITY);
         b.register_slot(&crate::session::inbox::branches::requests::WATCHES);
         b.register_slot(&usage::WINDOWS);
         b.schedule(crate::tick::stage::INGEST_STREAM, "local_agents.poll", poll);
+        b.schedule(crate::tick::stage::INGEST_STREAM, "local_agents.queue_notice", queue::poll_notice).after("local_agents.poll");
         b.schedule(crate::tick::stage::INGEST_STREAM, "watch_activity.poll", watch_activity::poll).after("local_agents.poll");
         b.schedule(crate::tick::stage::INGEST_STREAM, "local_checkouts.poll", checkout_tabs::poll).after("watch_activity.poll");
     }
@@ -273,7 +275,11 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
         Route::Session { id, .. } if managed(id) => (id.clone(), None),
         _ => return false,
     };
-    if only.is_none() && !s.composer_ext.attach.uploads.is_empty() {
+    // Match packages/desktop/apps/desktop/src/session/inbox/send.rs.
+    // A new session still owns uploads under its draft key.
+    if only.is_none() && s.composer_ext.attach.has_pending_uploads_for(
+        crate::servers::runtime::active(s), crate::restore::draft_key_ref(&s.route),
+    ) {
         crate::status_toast::say(s, opencode_i18n::t!("rune.send.uploading.title"), opencode_i18n::t!("rune.send.uploading.description"));
         return true;
     }
@@ -464,7 +470,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             } else if let Some(pending) = pending {
                 pending.finish(s, scope, starting::Event::Accepted);
                 if update["result"]["queued"] == true {
-                    crate::status_toast::say(s, "Prompt queued", "");
+                    queue::acknowledge(s, scope);
                 }
                 let shown = matches!(&*s.route, Route::Draft(id) | Route::Session { id, .. } if id == scope);
                 if shown {
@@ -477,8 +483,9 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
                     }
                     forget_draft_pick(s, scope);
                     if shown { s.park_shown_draft(); }
-                    let key = opencode_kit::servers::TabKey::session(opencode_kit::servers::ServerKey::sidecar(), id).composer_key();
-                    s.kernel.slots.get_mut(&crate::restore::RESTORE).promote_parked_draft(scope, &key);
+                    let server = opencode_kit::servers::ServerKey::sidecar();
+                    s.composer_ext.attach.promote_uploads(&server, scope, id);
+                    crate::restore::Restore::promote_session_draft(s, &server, scope, id);
                     let directory = update["result"]["cwd"].as_str().unwrap_or_default();
                     if let Some(project) = update["id"]["worktreeProject"].as_str()
                         && !directory.is_empty()

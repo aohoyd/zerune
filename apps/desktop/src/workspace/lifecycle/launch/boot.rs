@@ -560,7 +560,9 @@ pub(super) fn spawn_probe_waking(s: &App, beta_tabs: bool, fallback_fixture: boo
         // The session the window restores, when it's the app's own server's: its newest page is
         // read with the first reads, not a round trip after them.
         let page = match &*s.route {
-            Route::Session { id, server } if server == crate::servers::runtime::active(s) && own => Some(newest_page(id)),
+            // Defer to the normal open path until restore can rule out a local journal.
+            Route::Session { id, server } if own && server == crate::servers::runtime::active(s)
+                && crate::restore::RestoreHost::uses_transcript_cache(s, server, id) => Some(newest_page(id)),
             _ => None,
         };
         // The launch's first probe takes up what `head_start` asked for from the top of `main`.

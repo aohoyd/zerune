@@ -523,19 +523,14 @@ pub(in crate::shell::view) fn composer_dock_hash(
     };
     let missing = !is_child && crate::location_missing::replaces_composer(s);
     let free_limited = !is_child && !missing && crate::free_limit::shown(s);
-    let session_chrome = (is_child || missing)
-        .then(|| {
-            session_id.map(|id| {
-                known_session_chrome
-                    .filter(|(k, _)| *k == id)
-                    .map_or_else(|| super::super::session::session_chrome_stamp(s, id), |(_, v)| v)
-            })
-        })
-        .flatten();
+    let session_chrome = session_id.filter(|_| is_child || missing).map(|id| {
+        known_session_chrome.filter(|(k, _)| *k == id)
+            .map_or_else(|| super::super::session::session_chrome_stamp(s, id), |(_, v)| v)
+    });
     #[cfg(not(target_arch = "wasm32"))]
-    let queue_version = s.kernel.slots.version(&crate::session::agents::queue::QUEUES);
+    let agent_queue = crate::session::agents::queue::panel_stamp(s, session_id);
     #[cfg(target_arch = "wasm32")]
-    let queue_version = 0u64;
+    let agent_queue = ();
     let queue_key = (!is_child && !missing)
         .then(|| {
             session_id.and_then(|id| {
@@ -561,7 +556,7 @@ pub(in crate::shell::view) fn composer_dock_hash(
     let queue_stamp = (!is_child && !missing)
         .then(|| {
             let mut qh = DefaultHasher::new();
-            (pal_key, locale_id, dock_w_bits, queue_key, queue_version, s.kernel.slots.version(&crate::surfaces::plan_review::REVIEWS), crate::keymap::overrides::version()).hash(&mut qh);
+            (pal_key, locale_id, dock_w_bits, queue_key, agent_queue, s.kernel.slots.version(&crate::surfaces::plan_review::REVIEWS), crate::keymap::overrides::version()).hash(&mut qh);
             qh.finish()
         })
         .unwrap_or(0);
@@ -586,7 +581,7 @@ pub(in crate::shell::view) fn composer_dock_hash(
         dock_w_bits,
         composer_surfaces_ver,
         (route_server, checkout_server, session_id, is_child, missing, free_limited, session_chrome, queue_key, body_hash),
-        (go_stamp, pending_stamp, active_dock.map(|d| d.state), selected_badge, before_hash, s.kernel.slots.version(&crate::surfaces::plan_review::REVIEWS)),
+        (go_stamp, pending_stamp, active_dock.map(|d| d.state), selected_badge, before_hash, agent_queue, s.kernel.slots.version(&crate::surfaces::plan_review::REVIEWS)),
     );
     let mut h = DefaultHasher::new();
     inputs.hash(&mut h);

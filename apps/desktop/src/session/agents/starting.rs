@@ -115,12 +115,20 @@ fn current(s: &App) -> Option<&Submission> {
     workspace(s, id)
 }
 
+// Two drafts can be creating worktrees at once. The message owns the preview
+// even when both rows have the same localized status.
+pub(crate) fn progress_stamp(s: &App) -> Option<(&'static str, &str)> {
+    let pending = current(s)?;
+    let title = match pending.state {
+        State::Creating => t!("session.new.worktree.creating"),
+        State::Starting => t!("session.new.starting"),
+        State::Sending => return None,
+    };
+    Some((title, &pending.draft.message))
+}
+
 pub(crate) fn status(s: &App) -> Option<&'static str> {
-    match current(s)?.state {
-        State::Creating => Some(t!("session.new.worktree.creating")),
-        State::Starting => Some(t!("session.new.starting")),
-        State::Sending => None,
-    }
+    progress_stamp(s).map(|(title, _)| title)
 }
 
 pub(crate) fn progress(s: &App, p: &crate::palette::Pal) -> Option<El> {

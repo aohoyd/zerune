@@ -48,10 +48,11 @@ impl App {
             return false;
         };
         let review::Snapshot::Hosted { review: owner, .. } = &comment.snapshot else { return false };
+        let server = crate::servers::runtime::active(self);
         if self.active_session_id() != Some(&owner.session)
-            || crate::servers::runtime::active(self).scope().as_str() != owner.server
+            || server.scope().as_str() != owner.server
             || self.opening.is_some()
-            || !self.composer_ext.attach.uploads.is_empty()
+            || self.composer_ext.attach.has_pending_uploads_for(server, Some(&owner.session))
             || self.kernel.slots.get(&crate::add_menu::ADD_MENU).shell()
             || crate::dictation::is_active(self)
             || self.unsent.pending_comment(&owner.session, id)
@@ -102,4 +103,19 @@ pub(crate) fn accept_review_comments(
             super::saved::accepted(store, server, session, id, &note.comment);
         }
     }
+}
+
+pub(crate) fn receipt(app: &mut App, id: &str, result: opencode_feature_inbox::send_failed::SendResult) {
+    use opencode_feature_inbox::send_failed::SendResult;
+    if result == SendResult::Accepted
+        && let Some(sent) = app.unsent.get(id)
+        && let Some(prompt) = &sent.prompt
+    {
+        let server = crate::servers::runtime::active(app).scope();
+        accept_review_comments(
+            &mut app.kernel.slots.get_mut(&crate::line_comments::LINE_COMMENTS),
+            server.as_str(), &sent.session, &prompt.comments,
+        );
+    }
+    crate::line_comments::local::receipt(app, id, result);
 }

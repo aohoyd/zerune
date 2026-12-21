@@ -2,6 +2,7 @@
 //! [`session_view::composer::attachments`] and [`session_view::images`].
 
 mod handles;
+mod promote;
 pub mod reply_image;
 pub mod toast;
 mod transfer;

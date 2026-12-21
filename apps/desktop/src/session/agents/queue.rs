@@ -19,6 +19,70 @@ pub(crate) struct Prompt {
 
 pub(crate) static QUEUES: Slot<HashMap<String, Vec<Prompt>>> = Slot::new();
 
+// Keep the acknowledgement with the session showing the queue, like
+// packages/desktop/apps/desktop/src/session/events/react.rs.
+#[derive(Default)]
+pub(super) enum Notice {
+    #[default]
+    Hidden,
+    Visible { session: Box<str>, toast: u64 },
+}
+
+pub(super) static NOTICE: Slot<Notice> = Slot::new();
+
+enum Event {
+    Shown(Box<str>, u64),
+    Closed,
+    Left,
+}
+
+fn step(state: &mut Notice, event: Event) -> Option<u64> {
+    match event {
+        Event::Shown(session, toast) => *state = Notice::Visible { session, toast },
+        Event::Closed => *state = Notice::Hidden,
+        Event::Left => {
+            if let Notice::Visible { toast, .. } = std::mem::take(state) {
+                return Some(toast);
+            }
+        }
+    }
+    None
+}
+
+fn showing(s: &App, session: &str) -> bool {
+    matches!(rune::Tracked::untracked(&s.route), crate::Route::Session { server, id }
+        if server.is_sidecar() && id == session)
+}
+
+pub(super) fn acknowledge(s: &mut App, session: &str) {
+    use crate::status_toast::{DURATION, Entry, show};
+    if !showing(s, session) { return; }
+    let toast = show(s, Entry::new("Prompt queued", None, false), Some(DURATION));
+    step(s.kernel.slots.get_mut(&NOTICE), Event::Shown(session.into(), toast));
+}
+
+pub(crate) fn toast_closed(s: &mut App, id: u64) {
+    if matches!(s.kernel.slots.untracked(&NOTICE), Notice::Visible { toast, .. } if *toast == id) {
+        step(s.kernel.slots.get_mut(&NOTICE), Event::Closed);
+    }
+}
+
+pub(super) fn poll_notice(s: &mut App, _: f64, _: &mut rune::Tx) -> bool {
+    let Notice::Visible { session, .. } = s.kernel.slots.untracked(&NOTICE) else { return false };
+    if showing(s, session) { return false; }
+    let Some(id) = step(s.kernel.slots.get_mut(&NOTICE), Event::Left) else { return false };
+    crate::status_toast::dismiss_id(s, id);
+    true
+}
+
+// Match the per-session rows in packages/desktop/features/inbox/src/queue/edit.rs.
+// Switching chats can change the panel without changing the engine's queue snapshot.
+pub(crate) fn panel_stamp<'a>(s: &App, session: Option<&'a str>) -> Option<(&'a str, u64)> {
+    let id = session?;
+    (s.kernel.slots.untracked(&QUEUES).contains_key(id) && super::owns(s, id))
+        .then(|| (id, s.kernel.slots.version(&QUEUES)))
+}
+
 pub(super) fn receive(s: &mut App, update: &Value) -> bool {
     let Some(snapshot) = update.get("promptQueue") else {
         return false;

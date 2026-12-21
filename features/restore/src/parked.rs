@@ -758,10 +758,12 @@ pub fn land_upload(host: &mut dyn RestoreHost, server: &opencode_kit::servers::S
     let redirected = key.and_then(|k| resolve_promoted_draft(host, server, k));
     let key = redirected.as_deref().or(key);
     let same_server = host.same_peer_key(&host.active_server(), server);
+    let composer = key.and_then(|k| promote::upload_composer_key(server, k));
     match key {
         Some(k) if same_server && composer_holds(host, k) => host.add_attach_path(r),
+        Some(_) if same_server && composer.as_deref().is_some_and(|k| composer_holds(host, k)) => host.add_attach_path(r),
         Some(k) if can_park_attachment(host, server, k, same_server) => {
-            push_parked_upload(host.window_id(), server, k, r);
+            push_parked_upload(host.window_id(), server, composer.as_deref().unwrap_or(k), r);
             host.restore().note_parked_drafts_changed();
         }
         Some(_) => {}

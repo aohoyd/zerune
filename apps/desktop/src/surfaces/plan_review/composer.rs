@@ -56,7 +56,7 @@ pub(crate) fn submit_composer(app: &mut App, tx: &mut Tx) -> bool {
     if app.composer.pills().next().is_some()
         || app.composer_ext.attach.any()
         || !app.composer_ext.attach.context.is_empty()
-        || !app.composer_ext.attach.uploads.is_empty()
+        || app.composer_ext.attach.has_pending_uploads_for(&owner.0, Some(&owner.1))
         || app.kernel.slots.get(&crate::quote::QUOTE).any()
     {
         crate::status_toast::say(

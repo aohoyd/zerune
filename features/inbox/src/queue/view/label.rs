@@ -72,7 +72,7 @@ impl RowLabel {
     }
 }
 
-pub(super) fn collapse_ws(s: &str) -> String {
+pub fn collapse_ws(s: &str) -> String {
     let mut words = s.split_whitespace();
     let Some(first) = words.next() else {
         return String::new();

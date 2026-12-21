@@ -238,6 +238,8 @@ impl ToastHost for App {
         crate::updater::toast_closed(self, id);
         #[cfg(not(target_arch = "wasm32"))]
         crate::servers::sidecar::toast_closed(self, id);
+        #[cfg(not(target_arch = "wasm32"))]
+        crate::session::agents::queue::toast_closed(self, id);
     }
 
     fn reveal_path(&mut self, path: &Path) {

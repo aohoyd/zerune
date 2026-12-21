@@ -5,6 +5,7 @@
 //! 1-line to non-generic functions.
 
 mod label;
+pub use label::collapse_ws;
 mod reveal;
 #[cfg(not(target_arch = "wasm32"))]
 mod row;
