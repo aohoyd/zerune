@@ -3,6 +3,8 @@
 //! what the egg does to the composer. At rest it's the plain wordmark and two invisible hit areas
 //! in the "e"; the rest exists only while the egg is out.
 
+pub mod splash;
+
 use rune::{Anim, Curve, Cursor, El, Easing, PointerEvent, Transition, Tx, el, row, text};
 use opencode_ui::palette::Pal;
 use opencode_ui::virtual_key::with_u64_key;
