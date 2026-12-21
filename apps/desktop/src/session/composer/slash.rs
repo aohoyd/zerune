@@ -198,6 +198,10 @@ impl SlashHost for App {
     }
 
     fn builtin_slash_stamp(&self) -> u64 {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(stamp) = crate::session::agents::invocations::projection_stamp(self) {
+            return stamp;
+        }
         use std::hash::{DefaultHasher, Hash, Hasher};
         let mut h = DefaultHasher::new();
         let route = rune::Tracked::untracked(&self.route);

@@ -71,7 +71,7 @@ pub fn commands_view<H: SlashHost + SuggestionsHost + 'static>(
     let spec = ComposerPopupSpec {
         key: "commands",
         label,
-        empty: opencode_i18n::t!("ui.promptInput.noMatchingItems"),
+        empty: s.command_empty(),
         width,
         boundary: timeline_h,
         search,

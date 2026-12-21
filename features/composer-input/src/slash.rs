@@ -3,6 +3,7 @@
 //! then the app's own (those with a `/name`), filtered by the draft's first word.
 //! Picking an app command runs it at once; a server command fills in `/name `.
 
+mod item;
 mod view;
 mod wire;
 
@@ -72,20 +73,6 @@ pub struct Item {
     row_key: String,
     label: String,
     keycaps: Vec<String>,
-}
-
-impl Item {
-    pub fn external(id: String, name: String, description: String) -> Self {
-        Self { id, title: name.clone(), name, description, keys: Vec::new(), builtin: None, args: true,
-            row_key: String::new(), label: String::new(), keycaps: Vec::new() }
-    }
-}
-
-impl PartialEq for Item {
-    fn eq(&self, other: &Self) -> bool {
-        (&self.id, &self.name, &self.title, &self.description, &self.keys, self.builtin, self.args)
-            == (&other.id, &other.name, &other.title, &other.description, &other.keys, other.builtin, other.args)
-    }
 }
 
 /// Per-`(ServerKey, directory)` fetch state for `GET /api/command?location[directory]=…`
@@ -532,9 +519,10 @@ fn ensure_projection(host: &dyn SlashHost) {
     let mut arena = opencode_search::SearchArena::default();
     #[cfg(target_arch = "wasm32")]
     let mut non_ascii = false;
+    let prefix = host.command_prefix();
     for row in &mut list {
         row.row_key = format!("command-{}", row.id);
-        row.label = format!("/{}", row.name);
+        row.label = format!("{prefix}{}", row.name);
         row.keycaps = opencode_ui::keymap::sequence::caps(&row.keys);
         #[cfg(target_arch = "wasm32")]
         if !non_ascii { non_ascii = !row.name.is_ascii() || !row.title.is_ascii(); }

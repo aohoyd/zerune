@@ -6,6 +6,7 @@ use crate::{App, slash::Item};
 use rune::Tx;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 struct Key {
@@ -49,6 +50,7 @@ enum Effect {
 pub(super) struct Catalog {
     view: View,
     cached: HashMap<Key, Vec<Item>>,
+    revision: u64,
 }
 
 impl Catalog {
@@ -71,6 +73,7 @@ impl Catalog {
                 match result {
                     Ok(items) => {
                         self.cached.insert(key.clone(), items);
+                        self.revision = self.revision.wrapping_add(1);
                         self.view = View::Ready(key);
                         return Effect::Loaded;
                     }
@@ -159,6 +162,16 @@ fn key(s: &App) -> Option<Key> {
         cwd,
         prefix: prefix(s),
     })
+}
+
+/// Like packages/desktop/features/composer-input/src/slash.rs on a successful
+/// command fetch, invalidate the projected rows before refreshing the selection.
+pub(crate) fn projection_stamp(s: &App) -> Option<u64> {
+    let key = key(s)?;
+    let mut stamp = DefaultHasher::new();
+    key.hash(&mut stamp);
+    s.kernel.slots.get(&STATE).invocations.revision.hash(&mut stamp);
+    Some(stamp.finish().max(1))
 }
 
 pub(crate) fn items(s: &App) -> Option<Vec<Item>> {
