@@ -327,7 +327,7 @@ fn collect_server<'a>(
             }
             let root = index.root_of(session);
             family_attention_ids.insert(root);
-            let target = if show_subagents && index.get(session).is_some_and(|i| !crate::view::is_automation(&i.title)) {
+            let target = if show_subagents && index.get(session).is_some_and(|i| !crate::view::is_automation(&i.title) && super::projects::chat_kind(s, snap.server, i).is_some()) {
                 session.as_str()
             } else {
                 root
@@ -358,6 +358,7 @@ fn collect_server<'a>(
         if crate::view::is_automation(&info.title) {
             continue;
         }
+        let Some(kind) = super::projects::chat_kind(s, snap.server, info) else { continue };
         let (has_perm, has_form) = requests_by_id.get(info.id.as_str()).copied().unwrap_or((false, false));
         let st = if has_perm {
             Status::Approval
@@ -417,8 +418,10 @@ fn collect_server<'a>(
                 .or_else(|| info.busy.get())
                 .unwrap_or(info.created)
         });
-        let activity = snap.recent_page.time(info);
+        let activity = super::projects::activity(s, info).unwrap_or_else(|| snap.recent_page.time(info));
         let archived = info.is_archived();
+        // Archived roots belong to Archive independently of their project header.
+        let skip_closed = !(archived && s.settings.new_navigation.projects()) && current_root_id != Some(info.id.as_str());
         // A timed hide holds until `hide::show_expired` clears it, so the row comes back on the
         // list's springs rather than the moment the minute turns.
         let hidden = crate::session_menu::preferences::hidden(snap.server, &info.id)
@@ -434,10 +437,11 @@ fn collect_server<'a>(
             && c.raw_dir == info.directory
         {
             // A closed project's sessions stay out of the list until used again, except the one on screen (`opencode#69108`).
-            if c.nav.project_id.as_deref().is_some_and(is_closed) && current_root_id != Some(info.id.as_str()) {
+            if skip_closed && c.nav.project_id.as_deref().is_some_and(is_closed) {
                 continue;
             }
             if c.nav.title == info.title
+                && c.nav.kind == kind
                 && c.nav.parent_id == info.parent
                 && c.nav.branch.as_deref() == branch_str
                 && c.nav.detached == detached
@@ -456,7 +460,7 @@ fn collect_server<'a>(
             let branch = if c.nav.branch.as_deref() == branch_str { c.nav.branch.clone() } else { branch_str.map(Rc::from) };
             let updated = Rc::new(NavSession {
                 key: Rc::clone(&c.nav.key), uid: Rc::clone(&c.nav.uid), server: snap.server.clone(),
-                id: c.nav.id.clone(), parent_id: info.parent.clone(), title: info.title.clone(),
+                id: c.nav.id.clone(), parent_id: info.parent.clone(), kind, title: info.title.clone(),
                 directory: c.nav.directory.share(), project_id: c.nav.project_id.clone(),
                 project_name: Rc::clone(&c.nav.project_name), branch, detached, worktree: c.nav.worktree.clone(),
                 running_children, status: st, request_since, run_since, activity, archived, hidden, hidden_at,
@@ -480,7 +484,7 @@ fn collect_server<'a>(
             .map(|np| Rc::clone(&np.id))
             .or_else(|| project.map(|p| Rc::from(p.id.as_str())))
             .or_else(|| (!projectless && !info.project.is_empty() && info.project != "global").then(|| Rc::from(info.project.as_str())));
-        if project_id.as_deref().is_some_and(is_closed) && current_root_id != Some(info.id.as_str()) {
+        if skip_closed && project_id.as_deref().is_some_and(is_closed) {
             continue;
         }
         let project_name: Rc<str> = nav_proj
@@ -507,6 +511,7 @@ fn collect_server<'a>(
             server: snap.server.clone(),
             id: info.id.clone(),
             parent_id: info.parent.clone(),
+            kind,
             title: info.title.clone(),
             directory: info.directory.share(),
             project_id, project_name, branch: branch_str.map(Rc::from), detached, worktree,
@@ -525,6 +530,9 @@ fn collect_server<'a>(
     }
 
     sc.projects_stamp = snap.projects_stamp;
+    if show_subagents {
+        super::projects::order_children(&mut sessions[before_len..], snap.sessions);
+    }
     let added = sessions.len() - before_len;
     if sc.by_id.len() > added.saturating_mul(2).max(64) {
         let live: FxHashSet<&str> = sessions[before_len..].iter().map(|n| n.id.as_str()).collect();
@@ -571,11 +579,7 @@ fn resolve_selected_with(
     match rune::Tracked::untracked(&s.route) {
         Route::Session { server, id } if server_filter.includes(server) => {
             let target = if server == here {
-                if show_subagents && !s.session_untracked(id).is_some_and(|i| crate::view::is_automation(&i.title)) {
-                    id.as_str()
-                } else {
-                    s.root_of(id)
-                }
+                if show_subagents { super::projects::selected(s, id) } else { s.root_of(id) }
             } else {
                 id.as_str()
             };
@@ -597,7 +601,7 @@ fn resolve_selected_with(
 pub(super) fn resolve_selected(s: &App) -> Option<String> {
     let here = crate::servers::runtime::active(s);
     let server_filter = ServerFilter::new(s);
-    let show_subagents = rune::Tracked::untracked(&s.settings).new_navigation.subagents;
+    let show_subagents = rune::Tracked::untracked(&s.settings).new_navigation.projects();
     resolve_selected_with(s, here, show_subagents, &server_filter)
 }
 
@@ -625,7 +629,7 @@ pub fn collect_input(s: &App) -> ViewInput {
         ordered_keys.push(key);
     }
 
-    let show_subagents = s.settings.new_navigation.subagents;
+    let show_subagents = s.settings.new_navigation.projects();
     let sandboxes_ver = opencode_kit::model::project_sandboxes_version();
     let archives = &s.sidebar_inbox.state_untracked().archives;
 
@@ -741,6 +745,7 @@ pub fn collect_input(s: &App) -> ViewInput {
     let now = s.now_minute_ms();
     let drafts = super::drafts::collect_drafts_with(s, now, |key| server_filter.includes(key));
 
+    let projects = super::projects::inventory(s, projects, &drafts);
     let mut pin_keys = Vec::new();
     for item in &pins::state(s).doc.items {
         match item {
@@ -773,7 +778,7 @@ pub fn collect_input(s: &App) -> ViewInput {
         now,
         servers: SharedSlice::from(servers),
         projects,
-        collapsed: nav_state.collapsed.share(),
+        collapsed: super::projects::pin_folds(s, nav_state.collapsed.share()),
         subagents,
         user_sections: crate::tabs::sections::state(s)
             .doc

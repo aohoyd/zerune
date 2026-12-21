@@ -18,7 +18,6 @@ pub(crate) enum NavSurface {
     Sessions,
     /// Tabs: pins and open tabs, at the side or the top.
     Tabs,
-    ProjectPanel,
 }
 
 impl App {
@@ -754,7 +753,6 @@ impl App {
     /// The Sidebar sorted by Manual is side tabs (`NavSurface::Tabs` in the vertical layout).
     pub(crate) fn nav_surface(&self) -> NavSurface {
         if self.narrow() { return NavSurface::Narrow; }
-        if self.settings.new_navigation.mode == crate::settings::new_navigation::NavMode::Projects { return NavSurface::ProjectPanel; }
         if self.settings.new_navigation.recent_list() { NavSurface::Sessions } else { NavSurface::Tabs }
     }
 
@@ -762,7 +760,6 @@ impl App {
     /// the active sidebar or titlebar layout, read from the same helpers each view renders.
     pub(crate) fn nav_order(&self) -> Vec<String> {
         let order = match self.nav_surface() {
-            NavSurface::ProjectPanel => crate::view::sidebar::project_panel::visible_uids(self),
             NavSurface::Sessions => crate::shell::navigation::list::visible_uids(self),
             NavSurface::Tabs => crate::shell::navigation::tabs::visible_uids(self),
             NavSurface::Narrow => crate::shell::narrow::nav_order(self),
@@ -778,7 +775,7 @@ impl App {
             return self.current_tab();
         }
         let target = match surface {
-            NavSurface::Sessions if self.settings.new_navigation.subagents && !self.session(id).is_some_and(|i| crate::view::is_automation(&i.title)) => id.as_str(),
+            NavSurface::Sessions => crate::shell::navigation::projects::selected(self, id),
             _ => self.root_of(id),
         };
         Some(tabs::session_uid(server, target))

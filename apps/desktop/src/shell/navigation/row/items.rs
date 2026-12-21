@@ -8,10 +8,10 @@ use rune::{El, TextStyle};
 use super::super::view_model::{NavServer, SessionRow, Status};
 use crate::App;
 
-pub(super) const SUB_META: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0);
+pub(in super::super) const SUB_META: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0);
 
 /// The sidebar's status dots (`status_dot`), so switching layouts keeps them.
-pub(super) fn status_mark(p: &Pal, st: Status) -> Option<El> {
+pub(in super::super) fn status_mark(p: &Pal, st: Status) -> Option<El> {
     use session_view::style::{DOT, Dot, status_dot};
     match st {
         // `ActivityRing`'s 14 (`navigation/row.tsx`).

@@ -327,8 +327,7 @@ impl App {
             self.select_tab_mode(id, mode, tx);
             return;
         }
-        if self.nav_surface() == NavSurface::ProjectPanel {
-            self.open_inbox_session(id, tx);
+        if self.nav_surface() == NavSurface::Sessions && crate::shell::navigation::projects::open_archive(self, id, mode, tx) {
             return;
         }
         if let Some((server, sid)) = self.resolve_session_uid(id) {

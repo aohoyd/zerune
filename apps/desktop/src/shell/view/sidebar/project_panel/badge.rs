@@ -16,7 +16,7 @@ const CLOSED: Icon = Icon {
 
 // Zeron plugins-builtin/github/badge.luau; the surrounding session tab follows
 // packages/app/src/shell/titlebar/recent-sessions.tsx.
-pub(super) fn request_badge(s: &App, p: &Pal, info: &SessionInfo) -> Option<El> {
+pub(crate) fn request_badge(s: &App, p: &Pal, info: &SessionInfo) -> Option<El> {
     let request = match &*s.source {
         crate::Source::Fixture => s
             .kernel

@@ -125,6 +125,7 @@ pub struct NavSession {
     pub server: ServerKey,
     pub id: SharedStr,
     pub parent_id: OptParentId,
+    pub kind: crate::session::inbox::archive::ChatKind,
     pub title: Box<str>,
     pub directory: InternedDir,
     pub project_id: Option<Rc<str>>,
@@ -150,6 +151,7 @@ impl Clone for NavSession {
             server: self.server.clone(),
             id: self.id.clone(),
             parent_id: self.parent_id.clone(),
+            kind: self.kind,
             title: self.title.clone(),
             directory: self.directory.share(),
             project_id: self.project_id.clone(),
@@ -228,7 +230,7 @@ pub struct ViewInput {
 }
 
 #[inline]
-fn rc_eq<T: PartialEq>(a: &Rc<T>, b: &Rc<T>) -> bool {
+fn rc_eq<T: PartialEq + ?Sized>(a: &Rc<T>, b: &Rc<T>) -> bool {
     Rc::ptr_eq(a, b) || *a == *b
 }
 
@@ -239,7 +241,7 @@ impl ViewInput {
         self.now == other.now
             && self.selected == other.selected
             && self.sessions.len() == other.sessions.len()
-            && Rc::ptr_eq(&self.projects, &other.projects)
+            && rc_eq(&self.projects, &other.projects)
             && (self.pins.ptr_eq(&other.pins) || self.pins == other.pins)
             && (self.drafts.ptr_eq(&other.drafts) || self.drafts == other.drafts)
             && (self.servers.ptr_eq(&other.servers) || self.servers == other.servers)
@@ -308,6 +310,7 @@ pub enum SectionHeading {
     /// A person's own section (`tabs::sections`), drawn with side tabs' header.
     User { id: String, name: String },
     Running,
+    Archive,
     Hidden,
 }
 
@@ -386,6 +389,7 @@ pub struct SessionRow {
     pub session: Rc<NavSession>,
     pub status: Status,
     pub depth: usize,
+    pub guides: u64,
     pub subagents: Option<SubagentView>,
     pub pinned: bool,
     /// Listed in the Hidden section.
@@ -410,10 +414,10 @@ impl SessionRow {
         format!("nav-vrow-{sec_id}\0{}\0{}", self.uid(), self.epoch)
     }
 
-    /// Whether this row supports archive/restore actions: root sessions always do; subagents only
-    /// when locally hidden (never archived independently of their root).
+    /// Roots and independently owned chats can move to Archive. Hidden agents
+    /// can only be shown again.
     pub fn can_archive(&self) -> bool {
-        if self.session.parent_id.is_none() {
+        if self.session.kind.owns_archive() {
             return true;
         }
         self.archived
@@ -503,6 +507,7 @@ impl NavLine {
 
 #[derive(Clone)]
 pub struct Section {
+    pub footer: Option<super::projects::Footer>,
     pub id: String,
     pub vhdr_key: String,
     pub kind: SectionKind,
@@ -531,7 +536,7 @@ pub struct ListView {
     pub lines_shelf: (Rc<[NavLine]>, u64),
     /// Index of the `SectionKind::Working` section in `sections`, if present.
     pub shelf_idx: Option<usize>,
-    /// Pinned sessions placed in `Zone::Hidden` (including subagents hidden via a hidden ancestor).
+    /// Pins excluded from the pin area by visibility, archive or Projects child filters.
     pub hidden_pins: Rc<[(ServerKey, SharedStr)]>,
 }
 

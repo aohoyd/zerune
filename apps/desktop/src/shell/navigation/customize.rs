@@ -65,7 +65,7 @@ fn reopen(s: &mut App, server: &ServerKey, id: &str, tx: &mut Tx) {
 
 /// Sort: Recent (every session) or Manual (your open tabs, like side tabs).
 fn sort_menu(s: &App) -> Menu {
-    let current = s.settings.new_navigation.sidebar_sort;
+    let current = if s.settings.new_navigation.projects() { SidebarSort::Recent } else { s.settings.new_navigation.sidebar_sort };
     let sort = SidebarSort::ALL.into_iter().fold(Menu::new(t!("rune.navigation.sort.title")).min_width(160.0), |m, o| {
         m.item(Item::new(format!("navv:sort:{}", o.name()), o.label()).radio(o == current))
     });
@@ -130,15 +130,18 @@ fn build_menu(s: &App) -> Menu {
     }
     let nav = &s.settings.new_navigation;
     let servers = crate::servers::registry::visible(s).len();
-    let eff_group = nav.group_by.effective(servers);
+    let eff_group = if nav.projects() { GroupBy::Project } else { nav.group_by.effective(servers) };
     let group_by = GroupBy::for_servers(servers).into_iter().fold(
         Menu::new(t!("navigation.setting.groupBy.title")).min_width(160.0),
         |m, g| m.item(Item::new(format!("navv:groupBy:{}", g.name()), g.label()).radio(g == eff_group)),
     );
 
-    sort_menu(s)
-        .submenu_value("navv:groupBy", t!("navigation.setting.groupBy.title"), eff_group.label(), group_by)
-        .submenu("navv:row", t!("rune.navigation.view.row"), row_menu(s))
+    let menu = sort_menu(s)
+        .submenu_value("navv:groupBy", t!("navigation.setting.groupBy.title"), eff_group.label(), group_by);
+    if nav.projects() {
+        return super::projects::options(menu, nav);
+    }
+    menu.submenu("navv:row", t!("rune.navigation.view.row"), row_menu(s))
         .submenu("navv:actions", t!("rune.navigation.view.actions"), actions_menu(s, false))
 }
 
@@ -146,7 +149,7 @@ fn handle_pick(s: &mut App, picked: &str, tx: &mut Tx) {
     let Some(rest) = picked.strip_prefix("navv:") else { return };
     if let Some(v) = rest.strip_prefix("sort:") {
         let next = SidebarSort::parse(Some(v));
-        s.change_settings(|x| x.new_navigation.sidebar_sort = next);
+        s.change_settings(|x| x.new_navigation.select_sort(next));
         s.sync_tab_layout(tx);
         return;
     }
@@ -157,7 +160,7 @@ fn handle_pick(s: &mut App, picked: &str, tx: &mut Tx) {
     }
     if let Some(v) = rest.strip_prefix("groupBy:") {
         let next = GroupBy::parse(Some(v));
-        s.change_settings(|x| x.new_navigation.group_by = next);
+        s.change_settings(|x| x.new_navigation.select_group(next));
         return;
     }
     if let Some(v) = rest.strip_prefix("hide:") {
@@ -179,6 +182,7 @@ fn handle_pick(s: &mut App, picked: &str, tx: &mut Tx) {
         });
         return;
     }
+    if super::projects::pick(s, rest,tx) { return; }
     match rest {
         "toggle:time" => s.change_settings(|x| x.new_navigation.show_time = !x.new_navigation.show_time),
         "toggle:project" => s.change_settings(|x| x.new_navigation.show_project = !x.new_navigation.show_project),
@@ -191,7 +195,7 @@ fn handle_pick(s: &mut App, picked: &str, tx: &mut Tx) {
 /// The List options menu with Recent's Open project rows, `targets` taking each one's project.
 fn full_menu(s: &App, targets: &mut Vec<(ServerKey, String)>) -> Menu {
     let menu = build_menu(s);
-    if !(s.settings.new_navigation.recent_list() && s.settings.new_navigation.group_by == GroupBy::Project) {
+    if !s.settings.new_navigation.projects() {
         return menu;
     }
     let projects = closed_projects(s, targets);

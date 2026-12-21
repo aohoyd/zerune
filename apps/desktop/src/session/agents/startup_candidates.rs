@@ -6,7 +6,7 @@ use opencode_kit::{model::SessionInfo, servers::{ServerKey, TabKey}};
 use rune::Tracked;
 
 use super::checkout_tabs::local_tab;
-use crate::{App, tabs::Tab, view::sidebar::project_panel::visible_checkout_dirs};
+use crate::{App, tabs::Tab, shell::navigation::projects::visible_checkout_dirs};
 
 #[derive(Default)]
 pub(crate) struct StartupCandidates {
@@ -110,7 +110,7 @@ impl Projects {
 fn visible_projects(s: &App) -> bool {
     !s.window.is_settings() && s.shows_sidebar()
         && (*s.sidebar_open || s.peek_state().shown())
-        && s.nav_surface() == crate::tabs::actions::NavSurface::ProjectPanel
+        && s.settings.new_navigation.projects() && !s.narrow()
         && local_tab(s, crate::servers::runtime::active(s))
 }
 

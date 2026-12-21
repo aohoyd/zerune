@@ -6,6 +6,7 @@ use opencode_kit::servers::ServerKey;
 use rune::Tx;
 
 use crate::App;
+use crate::session::inbox::archive::ChatKind;
 use crate::session_menu::preferences::{self, Kind};
 use crate::tabs::pins;
 
@@ -30,7 +31,7 @@ pub(crate) fn unarchive_selected(s: &mut App, tx: &mut Tx) {
         crate::servers::runtime::with_server(s, &target.server, |s| {
             if s.session(&id)
                 .or_else(|| s.inbox_archived().iter().find(|a| a.id == id))
-                .is_none_or(|i| i.parent.is_none() && i.is_archived())
+                .is_none_or(|i| i.is_archived() && ChatKind::of(s, &target.server, i).owns_archive())
             {
                 s.unarchive_session(&id);
             }

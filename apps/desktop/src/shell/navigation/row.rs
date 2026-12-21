@@ -6,7 +6,7 @@ use opencode_i18n::t;
 use opencode_ui::focus::FocusExt;
 use opencode_ui::palette::Pal;
 use opencode_ui::virtual_key::{format_u64, with_prefixed_key, with_stack_key_parts};
-use rune::{Color, El, GrowthSpec, TextStyle, Tx, col, el, icon, row, text};
+use rune::{Color, El, GrowthSpec, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
 use super::row_actions::{ArchiveAction, ROW_END_PAD, STATUS_OVERHANG, actions_clear, inline_actions, open_session_menu, visible_action_count};
@@ -24,7 +24,8 @@ mod pinned;
 
 pub(crate) use design::{Design, LINE_GAP, Shown, TWO_LINE_H, slot_age_el, slot_age_width};
 pub(crate) use pinned::{PinActions, PinDetails, PinTitle};
-use items::{SUB_META, session_project, status_mark};
+pub(super) use items::{SUB_META, status_mark};
+use items::session_project;
 use nesting::{Nesting, guides, nesting_of, row_start, stem};
 
 /// Side tabs' rows sit 3 pt apart (`SLOT_H`, `sections/model.rs`); Recent's match.
@@ -47,7 +48,12 @@ pub(super) fn render_row(
     virtual_band: bool,
 ) -> El {
     let el = match r {
-        Row::Draft(d) => render_draft_row(s, p, d, selected, pos, size),
+        Row::Draft(d) => {
+            let item = render_draft_row(s, p, d, selected, pos, size);
+            if under_project && shown.project_lines.is_some() {
+                super::projects::guides::draft(p, item, pos < size)
+            } else { item }
+        }
         Row::Session(sr) => {
             let row_el = render_session_row(s, p, sr, selected, next_depth, pos, size, shown, servers, under_project, under_server, actions);
             if sr.more.is_empty() {
@@ -107,6 +113,7 @@ pub(super) fn slot(s: &App, wrap: El) -> El {
 fn render_draft_row(s: &App, p: &Pal, d: &DraftRow, selected: bool, pos: usize, size: usize) -> El {
     // Keep the fixed-height wrapper on both selected and inactive rows so `nav-draft-{id}` keeps one path.
     let wrap = col().key(format!("nav-draft-wrap-{}", d.draft.id)).w_full().h(28.0);
+    let wrap = super::projects::draft_menu(s, wrap, d);
     if selected
         && !s.settings_open()
         && let Some(slot) = s.kernel.slots.try_untracked(&crate::view::COMPOSER_EDITOR_REGION)
@@ -169,7 +176,7 @@ fn render_draft_row_inner(p: &Pal, uid: &str, id: &str, title: String, selected:
 
 const TOGGLE_SIZE: f32 = 20.0;
 
-fn subagent_toggle(p: &Pal, sr: &SessionRow, view: SubagentView) -> El {
+pub(super) fn subagent_toggle(p: &Pal, sr: &SessionRow, view: SubagentView) -> El {
     let key = sr.session.key.clone();
     let name = t!("navigation.setting.subagents.title");
     let label = if view.folded() { t!("navigation.section.expand", name = name) } else { t!("navigation.section.collapse", name = name) };
@@ -180,14 +187,13 @@ fn subagent_toggle(p: &Pal, sr: &SessionRow, view: SubagentView) -> El {
         .expanded(!view.folded())
         .focusable(true)
         .focus_inset(p)
-        .pin(None, None, Some(ROW_END_PAD), None)
-        .size(TOGGLE_SIZE, TOGGLE_SIZE)
+        .size(TOGGLE_SIZE, 16.0)
         .radius(4.0)
         .center()
         .hover(p.layer2)
         .on_press(move |s: &mut App, tx: &mut Tx| {
             tx.instant();
-            super::subagents::set(s, &key, view.step(SubagentAction::ToggleBranch));
+            super::projects::toggle(s, &key, view);
         })
         .child(icon(&ic::CHEVRON_DOWN, 14.0).color(p.icon_muted)
             .icon_rotation(if view.folded() { -std::f32::consts::FRAC_PI_2 } else { 0.0 })
@@ -276,9 +282,11 @@ fn render_session_row(
         (0.0, false)
     };
     let heard = s.session_browser_heard(&info.server, &info.id);
+    let editing = shown.project_lines.is_some() && crate::session_menu_view::field(s, p, &target_mark, UI_MED).is_some();
     let row_ver = {
         use std::hash::{Hash, Hasher};
         let mut h = std::hash::DefaultHasher::new();
+        if shown.project_lines.is_some() { super::projects::row::hash(s, sr, &mut h); }
         (
             (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
             opencode_i18n::locale().id(),
@@ -299,22 +307,13 @@ fn render_session_row(
 
     let h = design.height();
     let row_el = with_prefixed_key("nav-row-", sr.uid(), |row_key| {
-        rune::memo(row_key, row_ver, || {
+        let highlighted = selected || multi_selected;
+        let content = || {
             let title = crate::tabs::tab_title(&info.title);
-            // Reserve the trailing slot beside the status column; the title stays at its
-            // usual depth when the last running subagent disappears.
-            let end_pad = ROW_END_PAD + if sr.subagents.is_some() { TOGGLE_SIZE + 4.0 } else { 0.0 };
-            let (srv_open, id_open) = (info.server.clone(), info.id.clone());
-            let (srv_hover, id_hover) = (info.server.clone(), info.id.clone());
-            let (srv_menu, id_menu, archived, pinned, archive_action) = (
-                info.server.clone(),
-                info.id.clone(),
-                sr.archived,
-                sr.pinned,
-                ArchiveAction::for_row(sr),
-            );
-            let uid_menu = sr.uid().to_owned();
-            let act_menu = info.activity;
+            if shown.project_lines.is_some() {
+                let (leading, stack) = super::projects::row::content(s, p, sr, servers, highlighted, muted, has_draft);
+                return (title, leading, stack);
+            }
             let act_count = visible_action_count(&super::row_actions::ActionRow::of(sr), actions);
             // The actions take the status column's place, ending on it, and cover the time column
             // beside it; the title only gives way to whatever reaches past those.
@@ -345,7 +344,6 @@ fn render_session_row(
                 (actions_clear(act_count) - STATUS_OVERHANG - trail).max(0.0)
             };
             let inline = inline_actions(p, sr, actions, always_show_actions, 16.0);
-            let highlighted = selected || multi_selected;
             // Active rows use text ink; inactive rows stay calm muted ink.
             let title_color = if sr.archived { p.faint } else { section_head::row_ink(p, highlighted) };
             let meta = if highlighted { p.muted } else { p.faint };
@@ -417,6 +415,25 @@ fn render_session_row(
                 el().key("avatar").size(16.0, 16.0).center().child(crate::icons::badge(s, p, project_ref.as_deref(), &info.project_name))
             });
 
+            (title, leading, stack)
+        };
+        let build = || {
+            let (title, leading, stack) = content();
+            // Reserve the trailing slot beside the status column; the title stays at its
+            // usual depth when the last running subagent disappears.
+            let end_pad = ROW_END_PAD + if shown.project_lines.is_none() && sr.subagents.is_some() { TOGGLE_SIZE + 4.0 } else { 0.0 };
+            let (srv_open, id_open) = (info.server.clone(), info.id.clone());
+            let (srv_hover, id_hover) = (info.server.clone(), info.id.clone());
+            let (srv_menu, id_menu, archived, pinned, archive_action) = (
+                info.server.clone(),
+                info.id.clone(),
+                sr.archived,
+                sr.pinned,
+                ArchiveAction::for_row(sr),
+            );
+            let branch = sr.subagents;
+            let uid_menu = sr.uid().to_owned();
+            let act_menu = info.activity;
             let sel_press = format!("nav:{}", sr.session.key);
             let sel_ctx = sel_press.clone();
             let uid_press = sr.uid().to_owned();
@@ -428,7 +445,7 @@ fn render_session_row(
                 .position_in_set(pos, size)
                 .w_full()
                 .min_h(h)
-                .pl(row_start(nesting, sr.depth))
+                .pl(if shown.project_lines.is_some() { super::projects::guides::start(sr.depth) } else { row_start(nesting, sr.depth) })
                 .pr(end_pad)
                 .pt(if stacked { 6.0 } else { 0.0 })
                 .pb(if stacked { design.pad_bottom() } else { 0.0 })
@@ -449,6 +466,7 @@ fn render_session_row(
                     if crate::view::sidebar::selection::handle_press(s, &sel_press, tx) {
                         return;
                     }
+                    if super::projects::row::activate(s, &uid_press, archive_action, branch, tx) { return; }
                     // Opening a hidden session shows it again, as opening it from search does.
                     if archive_action == ArchiveAction::ShowAgain {
                         super::hide::unhide(s, &srv_open, &id_open);
@@ -471,7 +489,7 @@ fn render_session_row(
                 .children(leading)
                 .child(stack)
                 .children(heard.map(|tab| crate::view::sidebar::pins::speaker_mark(p, tab)))
-                .children(sr.subagents.map(|view| subagent_toggle(p, sr, view)));
+                .children(sr.subagents.filter(|_| shown.project_lines.is_none()).map(|view| subagent_toggle(p, sr, view)));
             let row_el = if draggable { pinned_drag(row_el, sr.uid(), drag_offset, drag_lifted) } else { row_el };
             if muted || has_draft {
                 let tab_status = match sr.status {
@@ -485,10 +503,14 @@ fn render_session_row(
             } else {
                 row_el
             }
-        })
+        };
+        if editing || crate::tab_hints::shown(s) { build() } else { rune::memo(row_key, row_ver, build) }
     });
 
     let has_child_next = next_depth.is_some_and(|d| d > sr.depth);
+    if shown.project_lines.is_some() {
+        return super::projects::guides::session(p, row_el, sr, under_project, has_child_next);
+    }
     // Start the parent stem 2 pt below the project tile the children nest under and pin it to the
     // row's bottom edge so it connects down to the first child without crossing text. Rows without
     // a tile draw no stem; the guide starts cleanly at the first child row.

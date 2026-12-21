@@ -170,7 +170,7 @@ pub fn holds(s: &App, tab: &Tab) -> bool {
 pub fn visible_in_group<'a>(s: &App, group: &'a PinGroup) -> Vec<&'a PinRef> {
     let collapsed = state(s).doc.collapsed.get(&group.id).copied().unwrap_or(false);
     if collapsed {
-        group.sessions.iter().filter(|r| is_current(s, r)).collect()
+        group.sessions.iter().filter(|r| crate::shell::navigation::projects::pins::keeps_group_open(s, r)).collect()
     } else {
         group.sessions.iter().collect()
     }
@@ -216,7 +216,7 @@ pub fn is_visible_pin(s: &App, server: &ServerKey, root: &str) -> bool {
         PinItem::Group(g) => g.sessions.iter().any(|r| {
             r.server == *server
                 && r.session_id == root
-                && (!doc.collapsed.get(&g.id).copied().unwrap_or(false) || is_current(s, r))
+                && (!doc.collapsed.get(&g.id).copied().unwrap_or(false) || crate::shell::navigation::projects::pins::keeps_group_open(s, r))
                 && ref_visible(s, r)
         }),
     })

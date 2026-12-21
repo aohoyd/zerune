@@ -31,11 +31,11 @@ pub(crate) fn branch_dirs(s: &App, needs_observe: impl Fn(&ServerKey, &str) -> b
     if !s.settings.new_navigation.recent_list() {
         return (false, Vec::new());
     }
-    let shows_branch = s
+    let shows_branch = super::super::projects::remote_branches(s).unwrap_or_else(|| s
         .settings
         .new_navigation
         .shown_layout()
-        .is_some_and(|l| [&l.line1, &l.line2, &l.line3].into_iter().any(|lane| lane.contains(&RowItem::Branch)));
+        .is_some_and(|l| [&l.line1, &l.line2, &l.line3].into_iter().any(|lane| lane.contains(&RowItem::Branch))));
     if !shows_branch {
         return (false, Vec::new());
     }

@@ -21,7 +21,7 @@ pub(super) fn finish(
     // Today can't collapse: at midnight its sessions would slide into a collapsed Yesterday.
     let collapsible = item.heading.is_some() && !matches!(item.heading, Some(SectionHeading::Date(DateSection::Today)));
     // Hidden starts folded: its id in `collapsed` means it was opened.
-    let collapsed = collapsible && input.collapsed.contains(&item.id) != (item.kind == super::SectionKind::Hidden);
+    let collapsed = collapsible && input.collapsed.contains(&item.id) != matches!(item.heading, Some(SectionHeading::Hidden | SectionHeading::Archive));
     let selected_key = input.selected.as_deref();
     let vhdr_key = format!("nav-vhdr-{}", item.id);
     let (rows, hidden_mark, hidden_sessions, unread, read, running) = match item.entries {
@@ -45,13 +45,13 @@ pub(super) fn finish(
             }
             // A collapsed section keeps only the selected row, except the Running tray, which folds
             // away entirely.
-            let keep_selected = item.kind != super::SectionKind::Working;
+            let keep_selected = item.kind != super::SectionKind::Working && !matches!(item.heading, Some(SectionHeading::Archive));
             let mut rows = Vec::with_capacity(if collapsed { 1 } else { entries.len() });
             let mut hidden_mark = None;
             let mut hidden_sessions: Vec<(ServerKey, SharedStr)> = Vec::new();
             for mut e in entries {
                 let ses = &input.sessions[e.idx];
-                if !collapsed {
+                if !collapsed || matches!(item.heading, Some(SectionHeading::Project { .. })) {
                     rows.push(make_session_row(e));
                     continue;
                 }
@@ -74,5 +74,5 @@ pub(super) fn finish(
             (rows, hidden_mark, Rc::from(hidden_sessions), Rc::from(unread), Rc::from(read), running)
         }
     };
-    Section { id: item.id, vhdr_key, kind: item.kind, heading: item.heading, collapsible, collapsed, rows, hidden_mark, hidden_sessions, unread, read, running }
+    Section { footer: None, id: item.id, vhdr_key, kind: item.kind, heading: item.heading, collapsible, collapsed, rows, hidden_mark, hidden_sessions, unread, read, running }
 }

@@ -25,16 +25,19 @@ pub(super) const STATUS_OVERHANG: f32 = (ACTION_BTN - 16.0) * 0.5;
 pub(super) enum ArchiveAction {
     None,
     Archive,
+    ArchiveChild,
     Unarchive,
     ShowAgain,
 }
 
 impl ArchiveAction {
     pub(super) fn for_row(sr: &SessionRow) -> Self {
-        if sr.session.parent_id.is_some() {
-            if sr.can_archive() { Self::ShowAgain } else { Self::None }
+        if !sr.can_archive() {
+            Self::None
         } else if sr.archived {
             if sr.session.archived { Self::Unarchive } else { Self::ShowAgain }
+        } else if sr.session.parent_id.is_some() {
+            Self::ArchiveChild
         } else {
             Self::Archive
         }
@@ -309,6 +312,7 @@ pub(super) fn open_session_menu(
     if !archived {
         menu = menu.submenu("hide", t!("rune.navigation.rowAction.hide"), hide_menu(t!("rune.navigation.rowAction.hide"), false));
     }
+    menu = super::projects::session_actions(s, menu, server, id, regenerating, archive_action);
     menu = menu.item(Item::new("delete", format!("{}\u{2026}", t!("common.delete"))).danger(true));
     let (srv, sid, suid) = (server.clone(), id.to_owned(), uid.to_owned());
     s.kernel.slots.get_mut(&crate::session_menu::MENUS).on = Some(target.clone());
@@ -333,6 +337,7 @@ pub(super) fn open_session_menu(
                 &sid,
                 !muted,
             ),
+            "archive" => super::projects::archive_on(s, &srv, &sid, tx),
             "unhide" => super::hide::unhide(s, &srv, &sid),
             hide if apply_hide(s, &srv, &sid, activity, hide, tx) => {}
             section if section.starts_with("sec:") && crate::view::sidebar::sections::run_session_menu(s, &suid, section, tx) => {}

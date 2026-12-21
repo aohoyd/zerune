@@ -378,13 +378,7 @@ impl NotificationsHost for App {
         crate::servers::runtime::switch(self, server);
         self.open(session_id, tx);
         if self.settings.new_navigation.recent_list() {
-            let target = if self.settings.new_navigation.subagents
-                && !self.session(session_id).is_some_and(|i| crate::view::is_automation(&i.title))
-            {
-                session_id
-            } else {
-                self.root_of(session_id)
-            };
+            let target = crate::shell::navigation::projects::selected(self, session_id);
             let key = crate::tabs::session_uid(server, target);
             crate::shell::navigation::list::reveal(self, &key, tx);
         }
@@ -512,7 +506,7 @@ impl App {
         let is_new_nav_sessions = self.settings.new_navigation.recent_list();
         if info.parent.is_some() {
             if !is_new_nav_sessions
-                || !self.settings.new_navigation.subagents
+                || !self.settings.new_navigation.projects() || !self.settings.new_navigation.subagents
                 || crate::view::is_automation(&info.title)
                 || crate::servers::registry::is_hidden(self, server)
                 || crate::session_menu::preferences::silenced(self, server, &info.id)

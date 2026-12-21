@@ -344,7 +344,7 @@ pub(crate) fn stamp(s: &App) -> (u8, u64, u64) {
         None => s.now_ms.div_euclid(60_000) * 60_000,
     };
     let settings = Tracked::untracked(&s.settings);
-    let include_subagents = settings.new_navigation.subagents;
+    let include_subagents = settings.new_navigation.projects();
     let inbox_state = s.sidebar_inbox.state_untracked();
     let parked_nav_stamp = s.checkout.parked_nav_stamp(s);
     let archives_len: usize = inbox_state.archives.values().map(|a| a.list.len()).sum();

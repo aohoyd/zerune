@@ -366,10 +366,7 @@ pub fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     prune_stale_asked(s);
     let (has_candidate, draft_dir, to_observe) = collect_branch_work(s);
     let archived = needs_archived(s) && load_archived(s, now, tx);
-    let server = crate::servers::runtime::active(s).clone();
-    let (panel_changed, branches) = super::branches::project_panel::prepare(s, &server, now, tx);
-    let archived = archived || panel_changed;
-    if !has_candidate && !branches {
+    if !has_candidate {
         super::branches::sync_wake(&mut s.kernel.slots, None, now, tx);
         return archived;
     }

@@ -1,6 +1,5 @@
 //! Per-directory Git branch lookups for Inbox, Home, and draft pickers (`InboxBranchEntry`).
 use std::borrow::Cow;
-pub(super) mod project_panel;
 mod worktrees;
 pub(crate) mod change_request;
 #[cfg(not(target_arch = "wasm32"))]
@@ -203,7 +202,6 @@ fn next_branches_id() -> u64 {
 /// off-thread without booting server project locations (preserving Home project recency order),
 /// explicit draft/picker choices load from `/api/vcs`, and `vcs.branch.updated` keeps all rows live.
 pub struct Branches {
-    project_sessions: Option<(ServerKey, u64)>,
     id: u64,
     version: u64,
     /// Nested by `ServerKey` so lookups borrow `&str` without cloning or normalizing-allocating.
@@ -223,7 +221,6 @@ pub struct Branches {
 impl Default for Branches {
     fn default() -> Self {
         Self {
-            project_sessions: None,
             id: next_branches_id(),
             version: 0,
             by_dir: FxHashMap::default(),

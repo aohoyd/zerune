@@ -287,7 +287,7 @@ fn sidebar_sessions_stamp(s: &App) -> (u8, u64, u64) {
     match s.nav_surface() {
         NavSurface::Narrow => (1, super::tab_strip::open_tabs_sessions_stamp(s, false), 0),
         NavSurface::Tabs => (2, super::tab_strip::open_tabs_sessions_stamp(s, true), 0),
-        NavSurface::ProjectPanel | NavSurface::Sessions => list_stamp::stamp(s),
+        NavSurface::Sessions => list_stamp::stamp(s),
     }
 }
 
@@ -356,9 +356,9 @@ fn contents_region(s: &App, p: &Pal, top: f32, peek_shown: bool) -> El {
 /// share it, navigation actions, then the tabs (or the inbox).
 fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash::Hash) -> El {
     let chrome = chrome();
-    let requests = matches!(*s.route, Route::PullRequests { .. }) && !s.settings_open();
     let show_actions = s.nav_surface() != crate::tabs::actions::NavSurface::Sessions;
     let actions_el = show_actions.then(|| {
+        let requests = requests_active(s);
         let settings_open = s.settings_open();
         let route = rune::Tracked::untracked(&s.route);
         let automations_open = *route == Route::Automations && !settings_open;
@@ -417,7 +417,6 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
             // crossfade and different scrollers never share a node or scroll offset.
             col().key("sidebar-list").w_full().grow(1.0).shrink().min_h(0.0).child(list(s, p))
         }))
-        .children((!show_actions).then(|| requests_action(p, requests)))
         .children(selection::bar(s, p))
         .children({
             let footers = crate::plugin_host::sidebar_footer_slots(s, p);
@@ -458,7 +457,11 @@ fn native_header(
     rune::region_with("sidebar-header", inputs, || build_row(None))
 }
 
-fn requests_action(p: &Pal, active: bool) -> El {
+pub(crate) fn requests_active(s: &App) -> bool {
+    matches!(rune::Tracked::untracked(&s.route), Route::PullRequests { .. }) && !s.settings_open()
+}
+
+pub(crate) fn requests_action(p: &Pal, active: bool) -> El {
     action_row(p, "vertical-tabs-pull-requests", &ic::REVIEW, t!("rune.pullRequests.title"), vec![], active)
         .on_press(crate::route::toggle_pull_requests)
 }
@@ -492,7 +495,6 @@ fn actions(p: &Pal, home: bool, automations_open: bool, search_label: &'static s
 fn list(s: &App, p: &Pal) -> El {
     use crate::tabs::actions::NavSurface;
     match s.nav_surface() {
-        NavSurface::ProjectPanel => project_panel::view(s, p),
         NavSurface::Sessions => crate::shell::navigation::list::view(s, p),
         NavSurface::Tabs => crate::shell::navigation::tabs::vertical(s, p),
         NavSurface::Narrow => tab_strip(s, p, "tabs", TabOrientation::Vertical, None, None),

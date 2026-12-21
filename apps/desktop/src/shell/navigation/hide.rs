@@ -4,21 +4,17 @@
 use super::view_model::{NavSession, Status};
 use crate::{App, Route};
 
-/// Whether `(server, id)` is currently placed in Recent's Hidden section (`Zone::Hidden`),
-/// including subagents inheriting a hidden ancestor.
+/// Pins suppressed by Recent, including archived or filtered sessions in Projects.
 pub(crate) fn is_hidden_pin(s: &App, server: &opencode_kit::servers::ServerKey, id: &str) -> bool {
     use crate::session_menu::preferences as prefs;
     if s.nav_surface() != crate::tabs::actions::NavSurface::Sessions {
         return false;
     }
     let _ = s.kernel.slots.get(&crate::session_menu::MENUS);
-    if !prefs::has_hidden() {
-        return false;
-    }
-    if !s.settings.new_navigation.subagents
-        && !prefs::hidden(server, id)
-        && prefs::hidden_until(server, id).is_none()
-        && prefs::hidden_at(server, id).is_none()
+    if !s.settings.new_navigation.projects()
+        && (!prefs::has_hidden() || (!prefs::hidden(server, id)
+            && prefs::hidden_until(server, id).is_none()
+            && prefs::hidden_at(server, id).is_none()))
     {
         return false;
     }

@@ -288,7 +288,7 @@ fn poll(s: &mut App, _now: f64, _tx: &mut Tx) -> bool {
         return store.state.step(SidebarSelectionEvent::Clear);
     }
     match mode {
-        NavSurface::ProjectPanel | NavSurface::Narrow => false,
+        NavSurface::Narrow => false,
         NavSurface::Tabs => {
             let stamp = tabs_prune_stamp(s);
             let store = s.kernel.slots.untracked(&SIDEBAR_SELECTION);

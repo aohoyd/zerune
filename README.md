@@ -50,6 +50,14 @@ The desktop app also supports [local Codex and Claude Code sessions](apps/agent-
 
 In **Settings → Appearance → Theme**, **Cendre**, **Cendre Medium**, and **Cendre Soft** each keep their dark palette in both appearance modes.
 
+### Organize sessions by project
+
+Choose **Projects** or group the Recent sidebar by project. Pins appear first, followed by unassigned drafts and custom sections. Each project lists its drafts above its chats. Use **Show more** to see older chats. Select **Row layout** in List options to customize the two-line default.
+
+Expand a parent to see editable subchats. Turn on **Subagents** to include other agents. **Running at bottom** temporarily moves running, unpinned sessions to the tray. They return to their group when they finish.
+
+Hover over or focus an idle chat and choose **Archive**. Archiving an editable subchat leaves its parent and siblings in place. Expand **Archived** and choose **Unarchive** to return it to its parent. Read-only agents follow their parent. To put a chat aside until a reply or a time you choose, use **Hide** in its menu.
+
 ### Review branch and working-copy changes
 
 Open **Review → Git changes**. On a local checkout, the current branch shows staged, unstaged and nonignored untracked changes. Choose a different local or remote-tracking branch to include commits since the merge base. The picker remembers your choice for each repository and branch. Remote sessions use their server’s comparison.

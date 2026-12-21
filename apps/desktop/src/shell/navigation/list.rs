@@ -163,9 +163,12 @@ struct FocusStop {
     is_row: bool,
 }
 
-fn focus_stops(view: &ListView, running_at_bottom: bool) -> Vec<FocusStop> {
+fn focus_stops(view: &ListView, running_at_bottom: bool, projects_folded: bool) -> Vec<FocusStop> {
     let mut out = Vec::with_capacity(view.order.len() + view.sections.len() * 2);
     for sec in view.sections.iter().filter(|sec| sec.kind != SectionKind::Pinned && !(running_at_bottom && sec.kind == SectionKind::Working)) {
+        if projects_folded && matches!(sec.heading, Some(SectionHeading::Project { .. })) {
+            continue;
+        }
         push_section_stops(&mut out, sec, false);
     }
     if running_at_bottom
@@ -200,6 +203,10 @@ fn push_section_stops(out: &mut Vec<FocusStop>, sec: &Section, shelf: bool) {
             }
         }
     }
+    if sec.footer.is_some() {
+        let key = super::projects::page_key(&sec.id);
+        push(&|| key.clone(), key.clone(), false);
+    }
 }
 
 fn handle_panes_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
@@ -208,7 +215,7 @@ fn handle_panes_key(s: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let (_, view) = super::cached_view(s);
     let bottom = s.settings.new_navigation.running_tray();
-    let stops = focus_stops(&view, bottom);
+    let stops = focus_stops(&view, bottom, super::state(s).collapsed.contains("projects"));
     if stops.is_empty() {
         *super::state(s).deferred_focus.borrow_mut() = DeferredFocus::Idle;
         return false;
@@ -270,6 +277,7 @@ pub fn view(s: &App, p: &Pal) -> El {
     // `s.home_shown()` retains the single tracked `s.route` read outside `rune::memo` so
     // `sidebar-list` stays subscribed to `Route::Session` selection changes.
     let auto_active = *rune::Tracked::untracked(&s.route) == Route::Automations && !s.settings_open();
+    let requests_active = crate::view::sidebar::requests_active(s);
     let home_active = s.home_shown();
     let search_label = s.search_label();
     let actions_ver = (
@@ -277,6 +285,7 @@ pub fn view(s: &App, p: &Pal) -> El {
         opencode_i18n::locale().id(),
         home_active,
         auto_active,
+        requests_active,
         search_label,
     );
     let actions = rune::memo("nav-sessions-actions", actions_ver, || {
@@ -293,6 +302,7 @@ pub fn view(s: &App, p: &Pal) -> El {
             }))
             .child(search.on_press(App::open_session_search))
             .child(automations.on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx)))
+            .child(crate::view::sidebar::requests_action(p, requests_active))
     });
 
     let shelf_idx = settings.running_tray().then_some(list_view.shelf_idx).flatten();
@@ -435,7 +445,7 @@ pub fn view(s: &App, p: &Pal) -> El {
                 })
                 .child(section_head::heading(t!("home.projects").to_owned(), section_head::heading_ink(p), Some(p.muted), false))
                 .children(section_head::folded_count(s, p, projects_collapsed, proj_sessions))
-                .child(el().grow(1.0));
+                .child(el().grow(1.0)).child(super::projects::open_project(p));
                 let (proj_hdr, pad_end) = section_head::end(
                     s,
                     p,
@@ -469,9 +479,11 @@ pub fn view(s: &App, p: &Pal) -> El {
                 && last_block_line != Some(sec_end - 1)
                 && !editing_section.is_some_and(|eid| matches!(&section.heading, Some(SectionHeading::User { id, .. }) if id.as_str() == eid))
                 && !deferred_focus.as_deref().is_some_and(|k| k.strip_prefix("nav-sec-hdr-") == Some(section.id.as_str()))
+                && !deferred_focus.as_deref().is_some_and(|k| super::projects::row::focuses_footer(section, k))
                 && !section_dragged(groups_drag, &section.id)
             {
                 let sec_top = y + above;
+                let footer = super::projects::row::footer_height(section);
                 let mut sec_h = 0.0_f32;
                 let mut has_header = false;
                 let mut scan_first_row = true;
@@ -498,6 +510,7 @@ pub fn view(s: &App, p: &Pal) -> El {
                         break;
                     }
                 }
+                sec_h += footer;
                 if !keep_section && (sec_top + sec_h <= lo || sec_top >= hi) {
                     let (from, run) = block_gap_run.unwrap_or((sec_idx, 0.0));
                     block_gap_run = Some((from, run + above + sec_h));
@@ -555,8 +568,12 @@ pub fn view(s: &App, p: &Pal) -> El {
             if let Some((from, run)) = gap_run.take() {
                 rows.push(crate::view::sidebar::sections::band_spacer(format!("nav-gap-{}-{from}", section.id), run));
             }
+            if let Some(footer) = super::projects::footer(p, section) {
+                rows.push(footer);
+                y += super::projects::row::footer_height(section);
+            }
             let rows = (!rows.is_empty()).then_some(rows);
-            let rail = matches!(section.heading, Some(SectionHeading::Project { .. } | SectionHeading::Server { .. }))
+            let rail = (under_server || (under_project && shown.project_lines.is_none()))
                 .then_some(p.border_muted);
             let block = crate::view::sidebar::sections::section_block(s, &section.id, above, header, rows, false, 0.0, rail, virtual_band);
             blocks = blocks.child(match section.heading {
@@ -656,7 +673,7 @@ fn row_height(r: &Row, design: Design) -> f32 {
     match r {
         Row::Draft(_) => 28.0,
         Row::Session(sr) => {
-            let base = if sr.hidden_until_reply {
+            let base = if sr.hidden_until_reply && !matches!(design, Design::Projects(_)) {
                 if design.two_line() { TWO_LINE_H + LINE_GAP + 16.0 } else { TWO_LINE_H }
             } else {
                 design.height()
@@ -693,7 +710,7 @@ fn project_group_spans(s: &App) -> Vec<(String, [f32; 2])> {
         let design = Design::of(shown, under_project, under_server);
         let header_h = section_header_height(section);
         let sec_top = y + above;
-        let mut sec_h = 0.0_f32;
+        let mut sec_h = super::projects::row::footer_height(section);
         let mut has_header = false;
         let mut first_row = true;
         for &line in &lines[i..sec_end] {

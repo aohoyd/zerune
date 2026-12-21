@@ -1,6 +1,4 @@
-//! Navigation runtime, migration, Row layout editor, Sessions
-//! list, Customize menu, and Tabs integration (`packages/app/src/shell/navigation/*`,
-//! `opencode#67793`, `opencode#67795`).
+//! Navigation runtime and views (`packages/app/src/shell/navigation/*`, `opencode#67793`, `opencode#67795`).
 
 pub mod archive;
 pub mod customize;
@@ -10,6 +8,7 @@ pub mod layout_editor;
 pub mod list;
 pub mod model;
 pub(crate) mod pin_drag;
+pub(crate) mod projects;
 pub(crate) mod row;
 pub(crate) mod row_actions;
 pub mod source;
@@ -17,7 +16,7 @@ pub(crate) mod subagents;
 pub mod tabs;
 pub mod view_model;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use opencode_feature_settings::row_layout::RowLayout;
@@ -232,11 +231,11 @@ pub(crate) fn state_mut(s: &mut App) -> &mut NavState {
 }
 
 #[cfg(feature = "perf-monitor")]
-pub(super) fn subagents_rc_bytes(map: &Rc<HashMap<String, model::SubagentView>>, seen_bytes: &mut HashSet<usize>) -> usize {
+pub(super) fn subagents_rc_bytes(map: &Rc<std::collections::HashMap<String, model::SubagentView>>, seen_bytes: &mut HashSet<usize>) -> usize {
     if !seen_bytes.insert(Rc::as_ptr(map).addr()) {
         return 0;
     }
-    let mut total = size_of::<HashMap<String, model::SubagentView>>()
+    let mut total = size_of::<std::collections::HashMap<String, model::SubagentView>>()
         .saturating_add(map.capacity().saturating_mul(size_of::<String>() + size_of::<model::SubagentView>() + 1));
     for k in map.keys() {
         total = total.saturating_add(k.capacity());
@@ -302,7 +301,7 @@ fn section_rc_bytes(sec: &Rc<model::Section>, seen_bytes: &mut HashSet<usize>) -
             model::SectionHeading::Status(_)
             | model::SectionHeading::Date(_)
             | model::SectionHeading::Running
-            | model::SectionHeading::Hidden => 0,
+            | model::SectionHeading::Archive | model::SectionHeading::Hidden => 0,
         });
     }
     for row in &sec.rows {
@@ -462,7 +461,7 @@ impl Feature<App> for NewNavigationFeature {
                     changed = true;
                 }
             }
-            changed |= pin_drag::poll(s) | list::group_drag::poll(s);
+            changed |= pin_drag::poll(s) | list::group_drag::poll(s) | projects::route_changed(s);
             changed | archive::poll(s, now, tx)
         });
     }
@@ -554,6 +553,7 @@ fn can_fast_path_selection(
     if *prev_route == CachedRoute::Draft || *next_route == CachedRoute::Draft {
         return false;
     }
+    if projects::selection_moves_pins(s) { return false; }
     if prev_route == next_route {
         return true;
     }

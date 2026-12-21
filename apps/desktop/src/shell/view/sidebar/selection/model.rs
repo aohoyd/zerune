@@ -141,7 +141,7 @@ pub(crate) fn collect_items(s: &App) -> Vec<SelectableItem> {
 
     match surface {
         // The mobile drawer has no desktop multi-select.
-        NavSurface::ProjectPanel | NavSurface::Narrow => {}
+        NavSurface::Narrow => {}
         NavSurface::Tabs => {
             push_pinned_area(s, &mut push);
             for uid in crate::shell::navigation::tabs::visible_uids(s) {
@@ -181,7 +181,7 @@ pub(crate) fn collect_items(s: &App) -> Vec<SelectableItem> {
                         }),
                         hide,
                         nav_uid: Some(sr.uid().to_owned()),
-                        ..SelectableItem::base(format!("nav:{}", sr.session.key), selected == Some(sr.session.key.as_ref()))
+                        ..SelectableItem::base(format!("{}:{}", if sr.pinned && s.settings.new_navigation.projects() { "pinned" } else { "nav" }, sr.session.key), selected == Some(sr.session.key.as_ref()))
                     });
                 }
             }

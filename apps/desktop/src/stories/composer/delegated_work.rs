@@ -28,6 +28,18 @@ fn mixed_work(s: &mut App) {
 }
 
 rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
+    ("project-subchat-archive", |s| {
+        mixed_work(s);
+        crate::scenes::side_tabs(s);
+        s.settings.new_navigation.mode = crate::settings::new_navigation::NavMode::Projects;
+        s.settings.new_navigation.subagents = true;
+        *s.route = crate::Route::here("ses_activity_child_2".into());
+        let at = opencode_kit::model::OptTimestamp::some(*s.now_ms - 5_000);
+        if let Some(chat) = s.sessions.iter_mut().find(|info| info.id == "ses_activity_child_4") {
+            chat.set_archived(at);
+        }
+        crate::shell::navigation::state_mut(s).collapsed.insert("project-archive".into());
+    }),
     ("nested-work", |s| {
         mixed_work(s);
         let owner = "ses_activity_child_0";
@@ -65,7 +77,7 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         }
         s.add_pending(opencode_kit::model::Pending::Permission {
             automation: None, id: "activity-permission".into(), session: "ses_activity_child_2".into(), action: "bash".into(),
-            resources: vec![], message: "Run cargo check?".into(), input: vec![], can_save: false, required: true,
+            resources: vec![], message: "Run cargo check?".into(), input: None, can_save: false, required: true,
         });
     }),
 ]);

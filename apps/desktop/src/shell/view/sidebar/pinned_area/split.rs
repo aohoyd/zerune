@@ -149,6 +149,7 @@ pub(super) fn vertical(s: &App, p: &Pal, divider: bool) -> Option<El> {
 
 #[derive(Clone, Copy)]
 struct VerticalPinCtx<'a> {
+    projects: Option<&'a crate::shell::navigation::projects::pins::Pins>,
     pal_key: (usize, u64, bool, bool, bool, u16),
     icons_ver: (u64, u64),
     scale_bits: u32,
@@ -169,7 +170,8 @@ fn vertical_slot(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: Vertical
         .w_full()
         .motion(super::super::row_motion::GLIDE);
     let slot = if fade { slot.transition(super::super::row_motion::fade(*s.appearance_state.reduced_motion).hold_layout()) } else { slot };
-    slot.child(vertical_session(s, p, r, nav_order, ctx))
+    let root = vertical_session(s, p, r, nav_order, ctx);
+    slot.child(if let Some(pins) = ctx.projects { pins.nest(s, p, r, root) } else { root })
 }
 
 /// Vertical `PinnedArea` using a caller-supplied `nav_order` (only the first `SHORTCUT_LIMIT`
@@ -187,7 +189,9 @@ pub(super) fn vertical_with_nav(s: &App, p: &Pal, divider: bool, nav_order: &[&s
     let collapsed = crate::shell::navigation::state(s).collapsed.contains("pinned");
     let tabs = pins::TabIndex::new(&s.tabs, if collapsed { 0 } else { pins::item_pin_count(&items) });
     let marks = if collapsed { None } else { pins::marks_for_items(s, &items) };
+    let project_pins = crate::shell::navigation::projects::pins::Pins::read(s);
     let ctx = VerticalPinCtx {
+        projects: project_pins.as_ref(),
         pal_key: (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
         icons_ver: (
             rune::Tracked::id(&s.appearance_state.icons),
@@ -301,7 +305,7 @@ fn resolve_session<'a>(s: &'a App, r: &PinRef, nav_order: &[&str], tabs: &pins::
         crate::TabStatus::Failed => TabItemStatus::Failed,
     });
     let muted = preferences::muted(&r.server, &r.session_id);
-    let active = pins::is_current(s, r);
+    let active = crate::shell::navigation::projects::pins::is_selected(s, r);
     let shortcut = nav_order.iter().take(SHORTCUT_LIMIT).position(|u| pins::uid_eq(r, u)).map(|i| i + 1);
     SessionDisplay { tab, title, project, status, muted, active, shortcut }
 }
@@ -321,7 +325,8 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: Verti
     let details = PinDetails::of(s, &r.server, &r.session_id, d.project.map(|pr| pr.name.as_str()), ctx.recent, ctx.actions.contains(&RowAction::HideUntilReply));
     // The project's tile leads the row unless its name is shown, as on every other row; a
     // shortcut hint still takes the tile's place.
-    let leads = details.design.tile() || (ctx.show_hints && d.shortcut.is_some());
+    let projects = ctx.projects.filter(|pins| pins.root(r).is_some());
+    let leads = projects.is_none() && (details.design.tile() || (ctx.show_hints && d.shortcut.is_some()));
     let build_row = |editing: Option<El>| {
         let not_editing = editing.is_none();
         let show_draft = has_draft && not_editing;
@@ -382,7 +387,7 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: Verti
         let pin_actions = drag_uid.as_deref().filter(|_| !ctx.actions.is_empty()).map(|uid| PinActions {
             server: &r.server, id: &r.session_id, uid, unread: d.status == Some(TabItemStatus::Unread), actions: ctx.actions, always_show: marked || ctx.hover_none, hover_none: ctx.hover_none,
         });
-        let item = details.lay_out(p, item, title, draft, mark, highlighted, pin_actions.as_ref());
+        let item = if let Some(pins) = projects { pins.draw(s, p, r, item, highlighted, show_draft) } else { details.lay_out(p, item, title, draft, mark, highlighted, pin_actions.as_ref()) };
         match drag_uid {
             Some(uid) => pin_drag::attach_area(item, uid, drag_offset, drag_lifted),
             None => item,
@@ -417,6 +422,7 @@ fn vertical_session(s: &App, p: &Pal, r: &PinRef, nav_order: &[&str], ctx: Verti
     )
         .hash(&mut h);
     with_stack_key_parts(&["pin-", r.server.as_str(), "\0", r.session_id.as_str()], |k| {
+        if let Some(pins) = projects { pins.hash(s, r, &mut h); }
         rune::memo(k, h.finish(), || build_row(None))
     })
 }

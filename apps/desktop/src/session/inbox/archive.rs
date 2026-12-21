@@ -7,6 +7,8 @@ use opencode_kit::servers::ServerKey;
 use rune::Tx;
 
 use crate::{App, Route};
+mod ownership;
+pub(crate) use ownership::ChatKind;
 
 impl App {
     /// Archive (`inbox.archive`): beyond Desktop, which waits for the server, the session leaves
@@ -19,8 +21,7 @@ impl App {
     pub(crate) fn archive_session_as(&mut self, id: &str, by: crate::undo::By, tx: &mut Tx) {
         let now = *self.now_ms;
         let here = crate::servers::runtime::active(self).clone();
-        // Only root sessions archive; subagents follow their root.
-        if self.session(id).is_none_or(|s| s.parent.is_some()) {
+        if self.session(id).is_none_or(|info| !ChatKind::of(self, &here, info).owns_archive()) {
             return;
         }
         let gone_key = crate::tabs::session_uid(&here, id);

@@ -19,6 +19,7 @@ const HOST_MAX: f32 = 112.0;
 /// What the Show on row menu turns on. Server counts only while more than one server is connected.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub(crate) struct Shown {
+    pub(crate) project_lines: Option<u8>,
     pub(crate) time: bool,
     pub(crate) project: bool,
     pub(crate) server: bool,
@@ -26,7 +27,7 @@ pub(crate) struct Shown {
 
 impl Shown {
     pub(crate) fn of(nav: &NavigationSettings, servers: usize) -> Self {
-        Self { time: nav.show_time, project: nav.show_project, server: nav.show_server && servers > 1 }
+        Self { project_lines: super::super::projects::row::lines(nav), time: nav.show_time, project: nav.show_project, server: nav.show_server && servers > 1 }
     }
 }
 
@@ -34,6 +35,7 @@ impl Shown {
 pub(crate) enum Design {
     /// Project tile, title, status.
     Plain,
+    Projects(u8),
     /// Project tile, title, and at its end the status, or the age when there's none.
     Time,
     /// Title, status; the project below.
@@ -53,6 +55,7 @@ pub(crate) enum Design {
 impl Design {
     /// A section headed by a project or a server leaves that item off its rows.
     pub(crate) fn of(shown: Shown, under_project: bool, under_server: bool) -> Self {
+        if let Some(lines) = shown.project_lines { return Self::Projects(lines); }
         match (shown.time, shown.project && !under_project, shown.server && !under_server) {
             (false, false, false) => Self::Plain,
             (true, false, false) => Self::Time,
@@ -68,7 +71,7 @@ impl Design {
     /// Whatever Show on row adds goes on a second line, so the title's line keeps only the status;
     /// the age alone stays on the title's line, in the status's slot.
     pub(crate) fn two_line(self) -> bool {
-        !matches!(self, Self::Plain | Self::Time)
+        !matches!(self, Self::Plain | Self::Time | Self::Projects(1))
     }
 
     /// The age to show in the end slot, which it takes only when there's no status in it.
@@ -77,6 +80,7 @@ impl Design {
     }
 
     pub(crate) fn height(self) -> f32 {
+        if let Self::Projects(n) = self { return 28.0 + f32::from(n.saturating_sub(1)) * (LINE_GAP + 16.0); }
         if self.two_line() { TWO_LINE_H } else { 28.0 }
     }
 

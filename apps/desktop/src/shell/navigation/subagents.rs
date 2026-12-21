@@ -46,7 +46,7 @@ fn remember(s: &mut App, key: String, view: SubagentView) -> bool {
 
 pub(crate) fn enabled(s: &App) -> bool {
     let settings = rune::Tracked::untracked(&s.settings);
-    settings.new_navigation.recent_list() && settings.new_navigation.subagents
+    settings.new_navigation.projects() && settings.new_navigation.subagents
 }
 
 /// An empty list from the server retires a stale disclosure. A new child must
@@ -70,7 +70,7 @@ pub(crate) fn note(s: &mut App, parent: &str, has_children: bool) -> bool {
 
 pub(super) fn set(s: &mut App, key: &str, view: SubagentView) {
     remember(s, key.to_owned(), view);
-    if view == SubagentView::All && let Some((server, parent)) = key.split_once('\0') {
+    if enabled(s) && view == SubagentView::All && let Some((server, parent)) = key.split_once('\0') {
         crate::servers::runtime::with_server_no_snap(s, &ServerKey::new(server), |s| s.list_children(parent));
     }
 }

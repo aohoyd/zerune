@@ -11,7 +11,7 @@ use std::rc::Rc;
 use opencode_feature_settings::new_navigation::{GroupBy, NavigationSettings};
 use rustc_hash::{FxHashMap, FxHashSet, FxHasher};
 
-use super::nav_key_in;
+use super::{nav_key_in, projects};
 pub use super::model::*;
 pub use super::source::collect_input;
 
@@ -26,7 +26,7 @@ pub(crate) const NO_PROJECT: &str = "project:none";
 pub(crate) const HIDDEN: &str = "hidden";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Zone { Pinned, Hidden, Active }
+pub(super) enum Zone { Pinned, Hidden, Active }
 
 #[derive(Clone)]
 struct SessionEntry {
@@ -65,6 +65,7 @@ struct FlattenCtx<'a> {
     children: &'a FxHashMap<usize, Vec<usize>>,
     must_show: &'a [bool],
     listed_below: &'a dyn Fn(usize) -> bool,
+    settings: &'a NavigationSettings,
     cmp_recent: &'a dyn Fn(&usize, &usize) -> Ordering,
 }
 
@@ -75,11 +76,19 @@ impl FlattenCtx<'_> {
         let parent = &self.input.sessions[cur];
         let saved = self.input.subagents.get(&*parent.key);
         let Some(kids) = self.children.get(&cur) else {
-            if !under_fold && saved.is_some() {
+            if !under_fold && saved.is_some() && self.settings.subagents {
                 out[pos].subagents = Some(SubagentView::FoldedAll);
             }
             return;
         };
+        if self.settings.projects() {
+            let view = projects::branch(saved.copied(), kids.iter().any(|&i| self.must_show[i]));
+            out[pos].subagents = Some(view);
+            if depth < 32 && !view.folded() {
+                for &child in kids { self.push_node(child, depth + 1, false, out); }
+            }
+            return;
+        }
         let view = saved.copied().unwrap_or_default();
         // A folded branch only lists paths to the selection and requests needing input.
         // Sort only those paths, even for a parent with hundreds of children.
@@ -134,26 +143,27 @@ impl FlattenCtx<'_> {
 /// before it. `dropped`: a pinned row was just let go after a drag, and lands where it was dropped.
 pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&ListView>, dropped: bool) -> ListView {
     let n = input.sessions.len();
-    let requests = family_requests(&input.sessions, settings.subagents);
+    let projects_mode = settings.projects();
+    let requests = family_requests(&input.sessions, projects_mode);
     let needs_you = |idx: usize| requests.contains_key(&idx);
     let is_hidden = |s: &NavSession| s.hidden || super::hide::is_hidden_until_reply(s, s.hidden_at);
     let status_of = |idx: usize, s: &NavSession| requests.get(&idx).map_or(s.status, |r| r.kind);
-    let listed = |s: &NavSession| settings.subagents || s.parent_id.is_none();
+    let listed = |s: &NavSession| projects_mode || s.parent_id.is_none();
 
-    let need_by_key = settings.subagents || !input.pins.is_empty();
+    let need_by_key = projects_mode || !input.pins.is_empty();
     let by_key: FxHashMap<&str, usize> = if need_by_key {
         input.sessions.iter().enumerate().map(|(i, s)| (&*s.key, i)).collect()
     } else {
         FxHashMap::default()
     };
 
-    let ancestors = if settings.subagents {
+    let ancestors = if projects_mode {
         resolve_ancestors(&input.sessions, &by_key, &is_hidden)
     } else {
         Vec::new()
     };
     let eff_archived = |idx: usize, s: &NavSession| -> bool {
-        if s.parent_id.is_none() || !settings.subagents {
+        if s.parent_id.is_none() || !projects_mode {
             s.archived
         } else {
             let anc = ancestors[idx];
@@ -161,7 +171,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         }
     };
     let eff_hidden = |idx: usize, s: &NavSession| -> bool {
-        if s.parent_id.is_none() || !settings.subagents {
+        if s.parent_id.is_none() || !projects_mode {
             is_hidden(s)
         } else {
             is_hidden(s) || ancestors[idx].hidden
@@ -171,7 +181,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         if needs_you(idx) {
             return true;
         }
-        if settings.subagents && s.parent_id.is_some() && ancestors[idx].missing {
+        if projects_mode && s.parent_id.is_some() && ancestors[idx].missing {
             return false;
         }
         !eff_archived(idx, s) && !eff_hidden(idx, s)
@@ -186,7 +196,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         let is_listed = listed(s);
         let is_active = active(idx, s);
         let is_sel = selected_key == Some(s.key.as_ref());
-        let orphan_subagent = settings.subagents && s.parent_id.is_some() && ancestors[idx].missing;
+        let orphan_subagent = projects_mode && s.parent_id.is_some() && ancestors[idx].missing;
         // Hidden for any while (an hour to forever, or until reply): listed only in Hidden, at the
         // bottom. Server-archived sessions aren't read into the list, so they stay out.
         let in_hidden = !is_active && !orphan_subagent && eff_hidden(idx, s) && !eff_archived(idx, s);
@@ -211,9 +221,10 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         zones.push(Some(z));
     }
 
+    if projects_mode { projects::exclude_archived(input, &mut zones); }
     let mut parent_idx: Vec<Option<usize>> = vec![None; n];
     let mut children: FxHashMap<usize, Vec<usize>> = FxHashMap::default();
-    if settings.subagents {
+    if projects_mode {
         let mut pkey = String::new();
         for (idx, s) in input.sessions.iter().enumerate() {
             let Some(oz) = zones[idx] else { continue };
@@ -245,7 +256,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         must_show[idx] || status_of(idx, s) == Status::Working || s.running_children > 0
     };
 
-    let flatten = FlattenCtx { input, children: &children, must_show: &must_show, listed_below: &listed_below, cmp_recent: &cmp_recent };
+    let flatten = FlattenCtx { settings, input, children: &children, must_show: &must_show, listed_below: &listed_below, cmp_recent: &cmp_recent };
     let build_entries = |mut list: Vec<usize>, sort: &dyn Fn(&usize, &usize) -> Ordering| -> Vec<SessionEntry> {
         list.sort_unstable_by(sort);
         flatten.flatten_roots(list)
@@ -260,7 +271,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         let s = &input.sessions[idx];
         if s.parent_id.is_some() {
             let direct_forced = requests.contains_key(&idx) || selected_key == Some(s.key.as_ref());
-            let locally_hidden = settings.subagents
+            let locally_hidden = projects_mode
                 && !eff_archived(idx, s)
                 && is_hidden(s)
                 && !ancestors[idx].missing
@@ -281,13 +292,18 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
     for k in &input.pins {
         if let Some(&idx) = by_key.get(k.as_str()) {
             match zones[idx] {
+                Some(Zone::Pinned) if projects_mode && input.collapsed.contains(k) => continue,
                 Some(Zone::Pinned) => pinned_roots.push(idx),
-                Some(Zone::Hidden) => {
+                Some(Zone::Active) => {}
+                None if !projects_mode => {}
+                Some(Zone::Hidden) | None => {
                     let s = &input.sessions[idx];
                     hidden_pins.push((s.server.clone(), s.id.clone()));
                 }
-                _ => {}
             }
+        } else if projects_mode && let Some((server, id)) = k.split_once('\0') {
+            // Excluded children and closed projects have no row in the keyboard order.
+            hidden_pins.push((opencode_kit::servers::ServerKey::new(server), id.into()));
         }
     }
     let pinned_entries = flatten.flatten_roots(pinned_roots);
@@ -330,7 +346,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         }
     }
 
-    match settings.group_by.effective(input.servers.len()) {
+    match if projects_mode { GroupBy::Project } else { settings.group_by.effective(input.servers.len()) } {
         GroupBy::None => specs.push(Spec::sessions(
             "main",
             SectionKind::Main,
@@ -396,6 +412,13 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
                 } else {
                     bucket.list.push(idx);
                 }
+            }
+            // Keep the project menu available for empty and draft-only trees.
+            for project in input.projects.iter() {
+                buckets.entry(Some((project.server.as_str(), &project.id))).or_insert_with(|| ProjectBucket {
+                    rank: 0, server: Some(project.server.clone()), project_id: Some(project.id.to_string()),
+                    name: project.name.to_string(), list: Vec::new(), shelf: None,
+                });
             }
             let mut ordered: Vec<(String, ProjectBucket)> = buckets
                 .into_iter()
@@ -472,6 +495,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             session: Rc::clone(s),
             status: status_of(idx, s),
             depth: entry.depth,
+            guides: 0,
             subagents: entry.subagents,
             pinned: pin_set.contains(&*s.key),
             archived: zones[idx] == Some(Zone::Hidden),
@@ -485,7 +509,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
         .into_iter()
         .filter_map(|item| {
             let empty = item.entries.is_empty();
-            if empty && !matches!(item.heading, Some(SectionHeading::Project { shelf: Some(_), .. })) {
+            if empty && !matches!(item.heading, Some(SectionHeading::Project { .. })) {
                 return None;
             }
             let mut sec = finish(item, input, &requests, &status_of, &make_session_row);
@@ -496,6 +520,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             Some(Rc::new(sec))
         })
         .collect();
+    if projects_mode { projects::arrange(input, &mut sections); }
     if let Some(prev) = prev {
         carry_epochs(prev, &mut sections, dropped);
     }
@@ -506,7 +531,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
             order.push(r.uid().to_owned());
         }
     }
-    let empty = base_count == 0 && input.drafts.is_empty();
+    let empty = !projects_mode && base_count == 0 && input.drafts.is_empty();
     let shelf_idx = (!empty).then(|| sections.iter().position(|sec| sec.kind == SectionKind::Working)).flatten();
     let (lines_inline, lines_shelf) = if empty {
         let empty_lines: Rc<[NavLine]> = Rc::from([]);
@@ -610,11 +635,13 @@ pub(super) fn try_patch_selection(
     if prev_selected != next_selected {
         let is_safe = |key: &str| -> bool {
             for sec in &prev_list.sections {
-                for r in &sec.rows {
+                for (position, r) in sec.rows.iter().enumerate() {
                     match r {
                         Row::Draft(d) if &*d.draft.key == key => return !sec.collapsed,
                         Row::Session(sr) if &*sr.session.key == key => {
-                            return !(sec.collapsed
+                            return !(sec.footer.is_some()
+                                || projects::selection_can_repage(sec, position)
+                                || sec.collapsed
                                 || sr.archived
                                 || sr.session.archived
                                 || sr.session.hidden
@@ -687,6 +714,7 @@ pub(super) fn try_patch_drafts(prev_list: &ListView, next_drafts: &[NavDraft]) -
     let tail = if same_slots { None } else { Some(prev_list.order.get(prev_sec.rows.len()..)?) };
     let mut sections = prev_list.sections.clone();
     sections[0] = Rc::new(Section {
+        footer: None,
         id: prev_sec.id.clone(),
         vhdr_key: prev_sec.vhdr_key.clone(),
         kind: SectionKind::Drafts,

@@ -1,6 +1,8 @@
 //! Navigation settings (Tabs or the Sidebar list)
 //! (`packages/app/src/shell/navigation/{contract,seed}.ts`, `settings/model.tsx`, `opencode#67793`).
 
+mod projects;
+
 use serde_json::{Value, json};
 
 use crate::prefs::named_enum;
@@ -127,9 +129,9 @@ pub struct NavigationSettings {
     pub show_count: bool,
     pub row_actions: Vec<RowAction>,
     pub hide_action: HideAction,
-    /// Always off: the menu doesn't offer subagents, so a saved value is ignored.
+    /// Projects preferences are scoped to this grouping.
     pub subagents: bool,
-    /// Archived sessions and the running shelf are always off: the menu doesn't offer them.
+    /// Archive uses a separate section in Projects.
     pub archived: bool,
     pub running_at_bottom: bool,
 }
@@ -160,7 +162,7 @@ impl Default for NavigationSettings {
 impl NavigationSettings {
     /// The Sidebar sorted by Recent: every session, with the List options.
     pub fn recent_list(&self) -> bool {
-        self.mode == NavMode::Sessions && self.sidebar_sort == SidebarSort::Recent
+        self.mode == NavMode::Projects || (self.mode == NavMode::Sessions && self.sidebar_sort == SidebarSort::Recent)
     }
 
     /// The Sidebar sorted by Manual: the open tabs down the side, in their sections.
@@ -171,7 +173,7 @@ impl NavigationSettings {
     /// Running sessions move to the tray pinned to the bottom of the sidebar. Off: under Group by
     /// Status, Running is an ordinary section between Unread and Recent.
     pub fn running_tray(&self) -> bool {
-        self.running_at_bottom
+        self.projects() && self.running_at_bottom
     }
 
     /// Time needs the multi-line layout; Project and Server alone fit the compact row's second
@@ -221,6 +223,8 @@ impl NavigationSettings {
             "rowActions": actions,
             "hideAction": self.hide_action.name(),
             "subagents": self.subagents,
+            "projectSubagents": self.subagents,
+            "projectRunningTray": self.running_at_bottom,
         });
         if let Some(layout) = &self.row_layout {
             obj["rowLayout"] = layout.to_json();
@@ -254,9 +258,9 @@ impl NavigationSettings {
             row_layout: RowLayout::from_json(&v["rowLayout"]),
             row_actions: actions,
             hide_action: HideAction::parse(v["hideAction"].as_str()),
-            subagents: false,
+            subagents: v["projectSubagents"].as_bool().unwrap_or(false),
             archived: false,
-            running_at_bottom: false,
+            running_at_bottom: v["projectRunningTray"].as_bool().unwrap_or(false),
         }
     }
 }
