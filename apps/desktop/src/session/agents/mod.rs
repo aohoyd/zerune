@@ -22,6 +22,7 @@ mod plan;
 pub(crate) mod delegation;
 mod history;
 mod sidebar;
+pub(crate) use sidebar::request_children;
 mod routing;
 pub(crate) use routing::{lookup_link, offer, open_session, read_history};
 mod options;
@@ -400,6 +401,10 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     }
     for mut update in updates {
         if turn_review::receive(s, &mut update) { continue; }
+        if let Some(rows) = update.get_mut("sidebarChildren").and_then(Value::as_array_mut) {
+            sidebar::restore_children(s, rows);
+            continue;
+        }
         if let Some(ends) = update["replayEnds"].as_object() {
             if let Ok(snapshot) = serde_json::from_value(update["ownership"].clone()) {
                 ownership::receive(snapshot);

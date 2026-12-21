@@ -436,7 +436,10 @@ impl App {
                 .tab(id)
                 .is_none_or(|t| crate::view::server_unavailable::cover(&t.server).is_none()),
             crate::Route::Session { id, .. } => {
-                crate::launch::saved::page_tab::root_of(self, id) == id
+                // packages/desktop/apps/desktop/src/shell/commands/type_to_compose.rs assumes
+                // children show a status bar. Editable subchats mount the root-style composer.
+                (crate::launch::saved::page_tab::root_of(self, id) == id
+                    || crate::subagents::SubagentsHost::editable_child(self, id))
                     && crate::session_state::view(self, id) == crate::session_state::View::Session
             }
             crate::Route::Home | crate::Route::Automations | crate::Route::PullRequests { .. } => false,

@@ -15,6 +15,28 @@ use opencode_kit::{model::SessionInfo, servers::ServerKey};
 pub use tree::Footer;
 pub(super) use tree::{arrange, branch, exclude_archived, page_key, selection_can_repage};
 
+/// Keep delegated chats eligible for the existing bounded child budget even
+/// when folded. Losing the last child would also remove the parent's chevron.
+pub(crate) fn retained_parents<'a>(
+    s: &'a App,
+    server: &'a ServerKey,
+    list: &'a [SessionInfo],
+) -> std::collections::HashSet<&'a str> {
+    use crate::subagents::SubagentsHost;
+    let mut parents: std::collections::HashSet<_> = super::subagents::expanded(s, server).collect();
+    if server.is_sidecar() && rune::Tracked::untracked(&s.settings).new_navigation.projects() {
+        for info in list {
+            if let Some(parent) = info.parent.as_deref()
+                && !parents.contains(parent)
+                && s.editable_child(&info.id)
+            {
+                parents.insert(parent);
+            }
+        }
+    }
+    parents
+}
+
 pub(super) fn draft_owner(s: &App, tab: &crate::tabs::Tab) -> Option<Box<str>> {
     if !s.settings.new_navigation.projects() {
         return None;
@@ -206,7 +228,7 @@ pub(super) fn open_project(p: &opencode_ui::palette::Pal) -> rune::El {
         "panel-add-project",
         t!("desktop.menu.openProject"),
         &rune_theme_opencode::icons::PLUS,
-        false,
+        None,
     )
     .help(t!("desktop.menu.openProject"))
     .on_press(|s: &mut App, tx: &mut rune::Tx| s.open_project_dialog(tx))

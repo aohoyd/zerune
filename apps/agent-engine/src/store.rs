@@ -203,15 +203,22 @@ impl Store {
     }
 
     /// Scan sidebar-relevant journal entries and return only the latest metadata per chat.
-    pub fn sidebar_rows(&self, through: i64) -> Result<Vec<Value>> {
-        let mut query = self.0.prepare(
+    pub fn sidebar_rows(&self, through: i64, parent: Option<&str>) -> Result<Vec<Value>> {
+        // Restrict the window functions to this family on disclosure. Keep the
+        // startup query free of a nullable OR so SQLite can use the session index.
+        let scope = if parent.is_some() {
+            "AND session IN (SELECT id FROM live_sessions WHERE parent=?2)"
+        } else {
+            ""
+        };
+        let mut query = self.0.prepare(&format!(
             "WITH marks AS (
                 SELECT seq, session, message, json_extract(body,'$.type') AS kind,
                     max(CASE WHEN json_extract(body,'$.type')='user' THEN seq END)
                         OVER (PARTITION BY session ORDER BY seq) AS prompt,
                     max(CASE WHEN json_extract(body,'$.type')='error' THEN seq END)
                         OVER (PARTITION BY session,message ORDER BY seq) AS error_seq
-                FROM events WHERE seq<=?1
+                FROM events WHERE seq<=?1 {scope}
                     AND json_extract(body,'$.type') IN ('created','titleChanged','archiveChanged','user','done','sessionStarted','error','rewind')
              ), latest AS (
                 SELECT max(m.seq) AS seq, m.kind, m.error_seq FROM marks m
@@ -224,8 +231,9 @@ impl Store {
                     'failed',coalesce(json_type(e.body,'$.error')='text',0) OR coalesce(json_type(err.body,'$.message')='text',0))
                 ELSE e.body END, CAST(e.at AS INTEGER)
              FROM latest l JOIN events e ON e.seq=l.seq LEFT JOIN events err ON err.seq=l.error_seq ORDER BY e.seq",
-        )?;
-        let rows = query.query_map([through], |row| {
+        ))?;
+        let args = params![through, parent];
+        let rows = query.query_map(&args[..query.parameter_count()], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?, row.get::<_, i64>(2)?))
         })?;
         rows.map(|row| {

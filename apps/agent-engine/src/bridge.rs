@@ -73,7 +73,7 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
         }
         let ends = store.replay_ends(cursor)?;
         let sidebar = if cursor == 0 {
-            store.sidebar_rows(ends.values().copied().max().unwrap_or_default())?
+            store.sidebar_rows(ends.values().copied().max().unwrap_or_default(), None)?
         } else {
             Vec::new()
         };
@@ -102,6 +102,19 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
                 let Some(line)=line.transpose()? else {break};
                 let mut cmd:serde_json::Value=serde_json::from_str(&line)?;
                 if turns.submit(&mut cmd)? { continue; }
+                if cmd["op"] == "sidebarChildren" {
+                    // Send the snapshot in stream order, without advancing the replay cursor.
+                    let reply = match cmd["parent"].as_str().context("missing sidebar parent")
+                        .and_then(|parent| store.sidebar_rows(cursor, Some(parent)))
+                    {
+                        Ok(rows) => serde_json::json!({"sidebarChildren": rows}),
+                        Err(error) => serde_json::json!({"error": error.to_string()}),
+                    };
+                    let mut out = io::stdout().lock();
+                    writeln!(out, "{reply}")?;
+                    out.flush()?;
+                    continue;
+                }
                 if cmd["op"]=="watchCheckouts" {
                     checkouts.replace(&cmd["directories"])?;
                     continue;

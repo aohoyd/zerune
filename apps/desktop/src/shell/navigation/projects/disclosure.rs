@@ -76,4 +76,11 @@ pub(in super::super) fn toggle(s: &mut App, key: &str, view: SubagentView) {
         );
     }
     subagents::set(s, key, next);
+    #[cfg(not(target_arch = "wasm32"))]
+    if next == SubagentView::All
+        && let Some((server, parent)) = key.split_once('\0')
+        && server == crate::servers::runtime::active(s).as_str()
+    {
+        crate::session::agents::request_children(s, parent);
+    }
 }

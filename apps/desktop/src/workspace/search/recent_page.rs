@@ -435,7 +435,7 @@ impl App {
             policy,
             arch_limit,
             |id| has_manual_unread && crate::session_menu::unread::manual(self, here, id),
-            || crate::shell::navigation::subagents::expanded(self, here).collect(),
+            || crate::shell::navigation::projects::retained_parents(self, here, list),
         ))
     }
 
