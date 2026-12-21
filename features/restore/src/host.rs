@@ -213,6 +213,10 @@ pub trait RestoreHost: opencode_kernel::AppEnv {
     fn has_parked_queue_drafts(&self) -> bool { false }
     /// Appends `(server, session, text, mode, parked)` for each parked cross-server queue draft.
     fn parked_queue_drafts(&self, _out: &mut Vec<(ServerKey, String, String, Mode, crate::Parked)>) {}
+    /// (Draft tab, message ID) for unacknowledged first submissions, even if parked empty.
+    fn pending_draft_keys(&self) -> Vec<(&str, &str)> { Vec::new() }
+    /// Complete recovery draft, including edits made while awaiting the submission receipt.
+    fn pending_draft_snapshot(&self, _key: &str) -> Option<(String, crate::Parked)> { None }
     /// Resets composer suggestion popovers and prompt recall when switching drafts (`suggest_drop`).
     fn suggest_drop(&mut self) {}
 

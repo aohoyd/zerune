@@ -432,9 +432,14 @@ async fn handle_write(w: Write, server: Server, inbox_tx: Sender<Incoming>, wake
             .map(|info| { inbox_tx.send(Incoming::Created(info, None)).ok(); }),
         Write::StartInNewWorktree { session, project, from, branch, prompt } => {
             let made = || { inbox_tx.send(Incoming::WorktreeCreated { project: project.clone() }).ok(); };
-            server.start_in_new_worktree(&session, &project, &from, branch.as_deref(), &prompt, made, |info| wait_after_create(&inbox_tx, &wake, info))
-                .await
-                .map(|info| { inbox_tx.send(Incoming::Created(info, None)).ok(); })
+            match server.create_for_branch(&session, &project, &from, branch.as_ref()).await {
+                Ok(directory) => {
+                    made();
+                    server.start_as(&session, &directory, &prompt, |info| wait_after_create(&inbox_tx, &wake, info))
+                        .await.map(|info| { inbox_tx.send(Incoming::Created(info, None)).ok(); })
+                }
+                Err(error) => Err(error),
+            }
         }
         Write::Cancel { session, item } => server.cancel_inbox(&session, &item).await,
         Write::Deliver { session, item, delivery } => server.set_delivery(&session, &item, delivery).await,

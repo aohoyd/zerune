@@ -1,4 +1,6 @@
 //! Sidecar-owned worktrees. Persistent operation IDs make transport retries replayable.
+mod jj;
+use rune_vcs::workspace::Source;
 use crate::store::{
     Store,
     worktrees::{Entry, Event, Phase},
@@ -85,6 +87,13 @@ impl Target {
 #[derive(Deserialize)]
 #[serde(tag = "op", rename_all = "camelCase")]
 enum Request {
+    CreateJjWorkspace {
+        operation: String,
+        cwd: PathBuf,
+        base: Option<String>,
+        target: Option<Target>,
+    },
+    JjSource { directory: PathBuf },
     CreateNamedWorktree {
         operation: String,
         cwd: PathBuf,
@@ -97,6 +106,7 @@ enum Request {
         base: Option<String>,
         startup: Option<String>,
     },
+    Bookmarks { cwd: PathBuf, search: String },
     ListWorktrees {
         cwd: PathBuf,
     },
@@ -138,6 +148,10 @@ fn execute(db: &Path, request: Request) -> Result<Value> {
     let data = canonical_data.as_path();
     let store = Store::open(db)?;
     match request {
+        Request::JjSource { directory } => Ok(json!(store.jj_source(&directory)?)),
+        Request::CreateJjWorkspace { operation, cwd, base, target } => create_for(
+            &store, data, &operation, &cwd, Selection::SyntheticJj { base: base.as_deref(), target }, None,
+        ),
         Request::CreateNamedWorktree {
             operation,
             cwd,
@@ -164,10 +178,17 @@ fn execute(db: &Path, request: Request) -> Result<Value> {
             base.as_deref(),
             startup.as_deref(),
         ),
+        Request::Bookmarks { cwd, search } => {
+            let source = Source::discover(&cwd)?.context("Missing jj workspace")?;
+            Ok(json!(source.bookmarks(&search)?))
+        }
         Request::ListWorktrees { cwd } | Request::RefreshWorktrees { cwd } => {
-            let repo = Repository::open(&cwd)?;
-            let common = repo.common_dir()?;
-            let directories = repo.directories()?;
+            let (common, directories) = if let Some(source) = Source::discover(&cwd)? {
+                (source.common().to_owned(), source.directories()?)
+            } else {
+                let repo = Repository::open(&cwd)?;
+                (repo.common_dir()?, repo.directories()?)
+            };
             let mut managed = vec![];
             for dir in &directories {
                 if store.worktree_owner(&common, dir)?.is_some() || legacy(&store, data, dir)? {
@@ -198,6 +219,14 @@ fn execute(db: &Path, request: Request) -> Result<Value> {
             }
         }
         Request::InspectWorktree { cwd, directory } => {
+            if let Some(source) = Source::discover(&cwd)?
+                && let Some((_, rev)) = store.worktree_owner(source.common(), &directory)?
+                && rev.starts_with("jj:")
+            {
+                let locked = source.inspect(&directory, &rev)?;
+                // Git status cannot account for jj changes. Require confirmation.
+                return Ok(json!({"dirty":true,"locked":locked}));
+            }
             let repo = Repository::open(&cwd)?;
             let owner = store.worktree_owner(&repo.common_dir()?, &directory)?;
             let (dirty, locked) =
@@ -209,8 +238,11 @@ fn execute(db: &Path, request: Request) -> Result<Value> {
             directory,
             force,
         } => {
-            let repo = Repository::open(&cwd)?;
-            let common = repo.common_dir()?;
+            let source = Source::discover(&cwd)?;
+            let common = match &source {
+                Some(source) => source.common().to_owned(),
+                None => Repository::open(&cwd)?.common_dir()?,
+            };
             if store.was_removed(&common, &directory)? {
                 return Ok(Value::Null);
             }
@@ -230,6 +262,14 @@ fn execute(db: &Path, request: Request) -> Result<Value> {
             if store.was_removed(&common, &directory)? {
                 return Ok(Value::Null);
             }
+            if let Some((op, rev)) = &owner && rev.starts_with("jj:") {
+                ensure!(force, "Confirm removal of this jj workspace");
+                let _guard = repository_lock(&common, None)?;
+                source.context("Missing jj source workspace")?.forget(&directory, rev)?;
+                store.removed_worktree(op)?;
+                return Ok(Value::Null);
+            }
+            let repo = Repository::open(&cwd)?;
             if directory.try_exists()? || repo.directories()?.contains(&directory) {
                 if !force {
                     let (dirty, locked) =
@@ -300,7 +340,9 @@ fn worktree_root(common: &Path) -> Result<PathBuf> {
     let root = root.canonicalize()?;
     // The common Git directory is shared by the main checkout and all linked
     // worktrees. A request from a linked checkout must stay in the same project.
-    let project = if common.ends_with(".git") {
+    let project = if common.ends_with(".jj/repo/store/git") {
+        common.ancestors().nth(4).context("Missing jj root")?
+    } else if common.ends_with(".git") {
         common.parent().context("Missing repository root")?
     } else {
         common
@@ -453,6 +495,7 @@ pub(crate) fn create(
 enum Selection<'a> {
     Generated(Option<&'a str>),
     Composer(Target),
+    SyntheticJj { base: Option<&'a str>, target: Option<Target> },
     Chat(Target, CancellationToken),
 }
 
@@ -500,29 +543,70 @@ pub(crate) async fn create_for_chat(
     }).await?
 }
 
+fn reserve_destination(
+    parent: &Path,
+    stem: &str,
+    cancel: Option<&CancellationToken>,
+    entry: &mut Entry,
+    reserve: &mut dyn FnMut(&Entry) -> Result<bool>,
+) -> Result<()> {
+    entry.directory = parent.join(stem);
+    loop {
+        check_cancelled(cancel)?;
+        match entry.directory.symlink_metadata() {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                if reserve(entry)? {
+                    return Ok(());
+                }
+            }
+            Err(e) => return Err(e.into()),
+            Ok(_) => {}
+        }
+        entry.directory = parent.join(format!("{stem}-{}", uuid::Uuid::new_v4().simple()));
+    }
+}
+
 fn create_for(
     store: &Store,
     data: &Path,
     operation: &str,
-    cwd: &Path,
+    root: &Path,
     request: Selection<'_>,
     startup: Option<&str>,
 ) -> Result<Value> {
     let (base, target, cancel) = match &request {
-        Selection::Generated(base) => (*base, None, None),
-        Selection::Composer(target) => (None, Some(target), None),
+        Selection::Generated(base) | Selection::SyntheticJj { base, target: None } => (*base, None, None),
+        Selection::Composer(target) | Selection::SyntheticJj { target: Some(target), .. } => (None, Some(target), None),
         Selection::Chat(target, cancel) => (None, Some(target), Some(cancel)),
     };
-    let selection = target.map(serde_json::to_string).transpose()?;
     ensure!(!operation.is_empty(), "missing worktree request ID");
     check_cancelled(cancel)?;
     let _guard = lock(data, operation, cancel)?;
-    let cwd = cwd.canonicalize()?;
+    let cwd = root.canonicalize()?;
+    if !matches!(request, Selection::Chat(..)) {
+        let revision = store.worktree_revision(operation)?;
+        if revision.as_deref().is_none_or(|rev| rev.starts_with("jj:")) {
+            if matches!(request, Selection::SyntheticJj { .. }) {
+                ensure!(root.is_absolute() && cwd.join(".jj").is_dir(), "Expected a jj workspace root");
+                let source = Source::discover(&cwd)?.context("Missing jj workspace")?;
+                // A synthetic project ID hashes the original spelling, including any path alias.
+                return jj::create(store, operation, root, base, target, None, source);
+            }
+            if let Some(source) = Source::discover(&cwd)? {
+                return jj::create(store, operation, &cwd, base, target, startup, source);
+            }
+            ensure!(revision.is_none(), "Missing original jj workspace");
+        }
+    }
+    let selection = target.map(serde_json::to_string).transpose()?;
     let repo = Repository::open(&cwd)?;
     let common = repo.common_dir()?;
     let branch_guard = repository_lock(&common, cancel)?;
     let mut entry = match store.worktree(operation, &common, &cwd, base, selection.as_deref())? {
-        Some(entry) => entry,
+        Some(entry) => {
+            ensure!(!entry.commit.starts_with("jj:"), "Original checkout was jj");
+            entry
+        }
         None => {
             // Resolve under the repository lock before reserving a directory. Borrowing
             // never writes an ownership row or runs setup on someone else's checkout.
@@ -548,7 +632,7 @@ fn create_for(
                 None => (key.clone(), repo.resolve(base)?),
             };
             let mut entry = Entry {
-                directory: parent.join(&stem),
+                directory: PathBuf::new(),
                 key,
                 commit,
                 phase: Phase::Allocated,
@@ -557,26 +641,9 @@ fn create_for(
                     .filter(|s| !s.is_empty())
                     .map(str::to_owned),
             };
-            loop {
-                check_cancelled(cancel)?;
-                match entry.directory.symlink_metadata() {
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                        if store.reserve_worktree(
-                            operation,
-                            &common,
-                            &cwd,
-                            base,
-                            selection.as_deref(),
-                            &entry,
-                        )? {
-                            break;
-                        }
-                    }
-                    Err(e) => return Err(e.into()),
-                    Ok(_) => {}
-                }
-                entry.directory = parent.join(format!("{stem}-{}", uuid::Uuid::new_v4().simple()));
-            }
+            reserve_destination(&parent, &stem, cancel, &mut entry, &mut |entry| {
+                store.reserve_worktree(operation, &common, &cwd, base, selection.as_deref(), entry)
+            })?;
             entry
         }
     };

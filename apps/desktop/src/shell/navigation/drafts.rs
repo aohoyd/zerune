@@ -14,6 +14,11 @@ use crate::{App, Route};
 
 const STAMP_CACHE_CAP: usize = 4;
 
+#[cfg(target_arch = "wasm32")]
+impl App {
+    pub(crate) fn pending_draft_text(&self, _key: &str) -> Option<&str> { None }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct ComposerLineEntry {
     cell_id: u64,
@@ -136,6 +141,7 @@ fn draft_has_content_with(
     held: bool,
     composer_non_empty: impl FnOnce() -> bool,
 ) -> bool {
+    if s.pending_draft_text(key).is_some() { return true; }
     if held {
         let attach = rune::Tracked::untracked(s.composer_ext.attach.queue_tracked());
         return composer_non_empty()
@@ -157,6 +163,7 @@ fn draft_has_content_untracked(s: &App, key: &str) -> bool {
 }
 
 fn draft_text_borrowed<'a>(s: &'a App, r: &'a crate::restore::Restore, id: &str) -> Option<&'a str> {
+    if let Some(text) = s.pending_draft_text(id) { return Some(text); }
     let held = composer_holds_untracked(s, r, id);
     if held
         && let Some(edit) = s.kernel.slots.untracked(&crate::queue::QUEUE_OPS).edit_any(id)
@@ -239,7 +246,9 @@ pub(crate) fn drafts_restore_stamp(s: &App) -> u64 {
             composer_title.get_or_insert_with(|| composer_first_line_hash(s)).is_some()
         });
         (t.id.as_str(), has_content).hash(&mut h);
-        let title_hash = if held {
+        let title_hash = if let Some(text) = s.pending_draft_text(&t.id) {
+            first_line_title_hash(text)
+        } else if held {
             match slots.untracked(&crate::queue::QUEUE_OPS).edit_any(&t.id) {
                 Some(edit) => first_line_title_hash(&edit.stash.entry.text),
                 None => *composer_title.get_or_insert_with(|| composer_first_line_hash(s)),

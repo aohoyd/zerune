@@ -1,4 +1,5 @@
 mod attachments;
+pub(crate) mod starting;
 mod capabilities;
 pub(crate) use capabilities::{
     accepted_access, access_harness, opening as access_opening, supported_access, supports_plan,
@@ -94,7 +95,7 @@ struct State {
     replays: HashMap<String, history::Replay>,
     catch_up: history::CatchUp,
     cursor: i64,
-    submitting: HashMap<String, attachments::Draft>,
+    submitting: HashMap<String, starting::Submission>,
     capabilities: capabilities::Catalog,
     catalogs: HashMap<&'static str, std::sync::Arc<Value>>,
     options: HashMap<String, Value>,
@@ -229,6 +230,10 @@ pub(crate) fn supports_direct_shell(s: &App) -> bool {
 }
 
 pub fn submit(s: &mut App, _tx: &mut Tx) -> bool {
+    if let Some(title) = starting::status(s) {
+        crate::status_toast::say(s, title, "Send your follow-up once the session opens.");
+        return true;
+    }
     if !picker_scope(s).is_some_and(|(h, _, _)| h != Harness::OpenCode)
         && s.composer.pills().any(|(_, id)| id.starts_with("invoke:"))
     {
@@ -242,7 +247,7 @@ pub(crate) fn send_comment(s: &mut App, key: u64) -> Option<String> {
     let scope = s.active_session_id()?.to_owned();
     if s.kernel.slots.get(&STATE).submitting.contains_key(&scope) { return None; }
     submit_input(s, Some(key));
-    s.kernel.slots.get(&STATE).submitting.get(&scope).map(|p| p.message.clone())
+    s.kernel.slots.get(&STATE).submitting.get(&scope).map(|p| p.draft.message.clone())
 }
 
 fn submit_input(s: &mut App, only: Option<u64>) -> bool {
@@ -350,11 +355,8 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
     if let Err(e) = command_with_payload(s, request, Some(payload)) {
         crate::status_toast::fail(s, "Send failed", e);
     } else {
-        s.kernel
-            .slots
-            .get_mut(&STATE)
-            .submitting
-            .insert(scope, draft);
+        let pending = starting::Submission::begin(s, draft, worktree);
+        s.kernel.slots.get_mut(&STATE).submitting.insert(scope, pending);
     }
     true
 }
@@ -436,8 +438,12 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         }
         if let Some(scope) = update["id"]["submit"].as_str() {
             let Some(message) = update["id"]["message"].as_str() else { continue };
-            if s.kernel.slots.get(&STATE).submitting.get(scope).is_none_or(|draft| draft.message != message) { continue; }
-            let draft = s.kernel.slots.get_mut(&STATE).submitting.remove(scope);
+            if s.kernel.slots.get(&STATE).submitting.get(scope).is_none_or(|p| p.draft.message != message) { continue; }
+            if update["workspaceReady"] == true {
+                if let Some(p) = s.kernel.slots.get_mut(&STATE).submitting.get_mut(scope) { p.ready(); }
+                continue;
+            }
+            let pending = s.kernel.slots.get_mut(&STATE).submitting.remove(scope);
             let accepted = update["error"].is_null();
             use opencode_runtime::SendResult;
             let result = if accepted { SendResult::Accepted } else { SendResult::Failed };
@@ -450,12 +456,13 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             }
             crate::quote::send_result(s, message, result);
             if let Some(error) = update["error"].as_str() {
-                if let Some(draft) = draft && let Some(session) = update["id"]["session"].as_str() {
-                    draft.failed(session);
+                if let Some(pending) = pending {
+                    if let Some(session) = update["id"]["session"].as_str() { pending.draft.failed(session); }
+                    pending.finish(s, scope, starting::Event::Failed);
                 }
                 crate::status_toast::fail(s, "Send failed", error);
-            } else if let Some(draft) = draft {
-                draft.accepted(s, scope);
+            } else if let Some(pending) = pending {
+                pending.finish(s, scope, starting::Event::Accepted);
                 if update["result"]["queued"] == true {
                     crate::status_toast::say(s, "Prompt queued", "");
                 }
@@ -488,9 +495,11 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         }
         if update["disconnected"] == true {
             s.kernel.slots.get_mut(&STATE).invocations.disconnect();
-            for (scope, draft) in std::mem::take(&mut s.kernel.slots.get_mut(&STATE).submitting) {
+            for (scope, pending) in std::mem::take(&mut s.kernel.slots.get_mut(&STATE).submitting) {
+                let draft = &pending.draft;
                 if crate::quote::selection::receipt(s, &scope, &draft.message, opencode_runtime::SendResult::Failed) { continue; }
                 crate::quote::send_result(s, &draft.message, opencode_runtime::SendResult::Failed);
+                pending.finish(s, &scope, starting::Event::Failed);
             }
             s.kernel.slots.get_mut(&STATE).link.step(LinkEvent::Retry(now + 1.0));
             tx.wake_after(std::time::Duration::from_secs(1));

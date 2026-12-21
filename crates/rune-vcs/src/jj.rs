@@ -12,7 +12,7 @@ use jj_lib::{
 };
 use std::{collections::BTreeSet, path::Path};
 
-pub(super) fn inspect(root: &Path, git: &gix::Repository) -> Result<Option<Inspection>> {
+pub(super) fn load(root: &Path) -> Result<jj_lib::workspace::Workspace> {
     let settings = UserSettings::from_config_and_home_dir(StackedConfig::with_defaults(), None)?;
     let loader = DefaultWorkspaceLoaderFactory.create(root)?;
     let workspace = loader.load(
@@ -20,6 +20,11 @@ pub(super) fn inspect(root: &Path, git: &gix::Repository) -> Result<Option<Inspe
         &default_backend_factories(),
         &default_working_copy_factories(),
     )?;
+    Ok(workspace)
+}
+
+pub(super) fn inspect(root: &Path, git: &gix::Repository) -> Result<Option<Inspection>> {
+    let workspace = load(root)?;
     let loader = workspace.repo_loader();
     let backing = jj_lib::git::get_git_repo(loader.store())?;
     if backing.common_dir().canonicalize()? != git.common_dir().canonicalize()? {

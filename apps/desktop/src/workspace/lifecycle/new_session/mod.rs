@@ -461,7 +461,7 @@ impl App {
                 // setup script midway. A worktree it makes after that stays, and lists.
                 Effect::CreateWorktree { attempt, project, from, branch } => {
                     let (session, key) = (id.to_owned(), crate::servers::runtime::active(self).clone());
-                    self.job_async(move |srv| async move {
+                    if let Err(error) = self.worktree_job(move |srv| Box::pin(async move {
                         let result = srv.create_for_branch(&session, &project, &from, branch.as_ref()).await.map_err(|e| e.to_string());
                         Box::new(move |s: &mut App, tx: &mut Tx| {
                             crate::servers::runtime::with_server(s, &key, |s| {
@@ -477,7 +477,9 @@ impl App {
                                 s.start_effects(&session, effects, tx);
                             });
                         }) as crate::jobs::Apply
-                    });
+                    })) {
+                        self.step_start(id, Event::WorktreeMade { attempt, result: Err(error.to_string()), now: *self.clock }, tx);
+                    }
                 }
                 Effect::Create { directory, held } => {
                     self.set_start_directory(id, &directory);

@@ -47,7 +47,15 @@ fn shown_other_owner<'a>(
     r.draft_owner(key).filter(|owner| !host.same_peer_key(owner, shown_server))
 }
 
+fn encode_pending_draft(host: &dyn RestoreHost, k: &str) -> Option<String> {
+    let (text, draft) = host.pending_draft_snapshot(k)?;
+    draft_doc::encode(&text, false, Some(draft_doc::Parts::of(&draft)), &host.restore().blobs, None, None)
+}
+
 fn encode_shown_draft(host: &dyn RestoreHost, k: &str) -> Option<String> {
+    if let Some(draft) = encode_pending_draft(host, k) {
+        return Some(draft);
+    }
     let r = host.restore();
     let pending = r.blobs.pending_for(k);
     let unhydrated = r.blobs.unhydrated_for(k);
@@ -158,6 +166,11 @@ pub(super) fn drafts_now(host: &dyn RestoreHost) -> HashMap<String, String> {
     }
     if let Some(k) = shown && let Some(v) = encode_shown_draft(host, k) {
         out.insert(tab_key_for_server(shown_server.clone(), k).encode(), v);
+    }
+    for (k, _) in host.pending_draft_keys() {
+        if shown != Some(k) && let Some(v) = encode_pending_draft(host, k) {
+            out.insert(TabKey::draft(k).encode(), v);
+        }
     }
     out
 }

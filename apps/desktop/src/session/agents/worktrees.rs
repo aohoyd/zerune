@@ -105,6 +105,23 @@ fn project(server: &Server, id: &str) -> Result<Project, WireError> {
     find_project(server, id)?.ok_or_else(|| failure("Project is unavailable"))
 }
 
+fn synthetic_jj(id: &str, root: &str) -> bool {
+    id.starts_with("local_")
+        && id == crate::projects::synthetic_project_id(root)
+        && Path::new(root).is_absolute()
+        && Path::new(root).join(".jj").is_dir()
+}
+
+fn removal_root(server: &Server, id: &str, directory: &str) -> Result<String, WireError> {
+    if id.starts_with("local_") {
+        let source: Option<String> = request(json!({"op":"jjSource","directory":directory}))?;
+        if let Some(root) = source.filter(|root| synthetic_jj(id, root)) {
+            return Ok(root);
+        }
+    }
+    Ok(project(server, id)?.root()?.to_owned())
+}
+
 /// Local harnesses can start from an unregistered folder or an offline service.
 pub(super) fn add_project_setup(server: &Server, command: &mut Value) -> Result<(), String> {
     if command["op"] != "start" || command["worktree"] != true {
@@ -113,6 +130,9 @@ pub(super) fn add_project_setup(server: &Server, command: &mut Value) -> Result<
     let Some(id) = command["projectID"].as_str() else {
         return Ok(());
     };
+    if command["cwd"].as_str().is_some_and(|root| synthetic_jj(id, root)) {
+        return Ok(());
+    }
     let project = match find_project(server, id) {
         Ok(Some(project)) => project,
         Ok(None)
@@ -149,8 +169,15 @@ pub(super) fn add_project_setup(server: &Server, command: &mut Value) -> Result<
 pub(super) fn prepare_start(command: &mut Value) -> Result<(), String> {
     let source = command["cwd"].as_str().ok_or("Missing source checkout")?;
     let session = command["session"].as_str().ok_or("Missing session ID")?;
+    let op = if command["projectID"].as_str().is_some_and(|id| synthetic_jj(id, source)) {
+        "createJjWorkspace"
+    } else if command["target"].is_null() {
+        "createWorktree"
+    } else {
+        "createNamedWorktree"
+    };
     let result: Created = request(
-        json!({"op":if command["target"].is_null() {"createWorktree"} else {"createNamedWorktree"},"target":command["target"],"cwd":source,
+        json!({"op":op,"target":command["target"],"cwd":source,
         "operation":format!("session/{session}"),"base":command["base"],"startup":command["startup"]}),
     )?;
     if let Some(fields) = command.as_object_mut() {
@@ -185,6 +212,13 @@ fn create_checkout(
     branch: Option<&str>,
     target: Option<&LocalBranch>,
 ) -> Result<String, WireError> {
+    // A standalone jj folder can belong to the server's global project. Never borrow
+    // a setup command from that project or fall back to Git if the jj root disappears.
+    if synthetic_jj(project_id, from) {
+        let reply: Created = request(json!({"op":"createJjWorkspace", "operation":operation,
+            "cwd":from, "base":branch, "target":target}))?;
+        return Ok(reply.directory);
+    }
     let project = project(server, project_id)?;
     let root = project.root()?;
     // packages/core/src/worktree.ts checks that the source checkout belongs to the project.
@@ -232,6 +266,12 @@ impl LocalWorktrees for Provider {
         create_checkout(server, operation, project, from, None, Some(target))
     }
 
+    fn bases(&self, root: &str, search: &str) -> Option<Result<Vec<String>, WireError>> {
+        crate::session::inbox::branches::local_jj(root).then(|| {
+            request(json!({"op":"bookmarks", "cwd":root, "search":search}))
+        })
+    }
+
     fn list(&self, root: &str, refresh: bool) -> Result<Inventory, WireError> {
         let Listed {
             directories,
@@ -276,9 +316,9 @@ impl LocalWorktrees for Provider {
             Err(error) => return Some(Err(error)),
             Ok(true) => {}
         }
-        Some(project(server, project_id).and_then(|p| {
+        Some(removal_root(server, project_id, directory).and_then(|root| {
             request(
-                json!({"op":"removeWorktree","cwd":p.root()?,"directory":directory,"force":force}),
+                json!({"op":"removeWorktree","cwd":root,"directory":directory,"force":force}),
             )
         }))
     }

@@ -66,6 +66,23 @@ pub(super) fn upgrade(db: &rusqlite::Connection) -> Result<()> {
 }
 
 impl Store {
+    /// Only selects the replay backend. `worktree` still validates the full request.
+    pub(crate) fn worktree_revision(&self, operation: &str) -> Result<Option<String>> {
+        Ok(self.0.query_row(
+            "SELECT commit_id FROM worktrees WHERE operation=?",
+            [operation],
+            |r| r.get(0),
+        ).optional()?)
+    }
+
+    pub(crate) fn jj_source(&self, directory: &Path) -> Result<Option<String>> {
+        Ok(self.0.query_row(
+            "SELECT source FROM worktrees WHERE directory=? AND substr(commit_id,1,3)='jj:'",
+            [unicode(directory)?],
+            |r| r.get(0),
+        ).optional()?)
+    }
+
     pub(crate) fn worktree(
         &self,
         operation: &str,

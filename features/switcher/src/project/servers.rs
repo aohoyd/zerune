@@ -158,6 +158,7 @@ pub fn project_rows(host: &dyn ProjectSwitcherHost, q: &str, others: bool) -> Ve
         .filter(|(l, p, _)| matcher.matches_any(&[&p.name, &p.directory, if l.kind == Kind::Current { "" } else { &l.name }]))
         .map(|(l, p, used)| {
             let drillable = opencode_kit::project::with_project_scope(l.key.as_str(), || project_git(&p.id))
+                || (l.kind == Kind::Current && host.jj_workspace(&p.directory))
                 || l.worktrees.get(&p.id).is_some_and(|w| !w.is_empty());
             build_project_row(p, format!("project:{}:{}", l.key, p.directory), used, drillable, Some(l.key.clone()))
         })

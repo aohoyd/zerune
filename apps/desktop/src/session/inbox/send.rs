@@ -85,9 +85,7 @@ impl App {
         // resumes here with the original delivery mode and optional preview.
         if matches!(origin, PromptOrigin::Editor | PromptOrigin::Deferred)
             && crate::dictation::submit_mode(self, mode, tx) { return; }
-        if crate::location_missing::replaces_composer(self) {
-            return;
-        }
+        if crate::location_missing::replaces_composer(self) || self.wait_for_worktree_checkout() { return; }
         if actions::submit_direct(self, |s| s.send_prompt(mode, origin, tx)) { return; }
         #[cfg(not(target_arch = "wasm32"))]
         if crate::session::agents::references::hold(self, mode) { return; }
@@ -362,13 +360,13 @@ impl App {
                 .cloned()
                 .unwrap_or_default();
         }
-        let quotes = if command.is_none() { self.kernel.slots.get(&crate::quote::QUOTE).quotes() } else { Vec::new() };
         // A file comment attaches its lines (`request.ts:186-207`), before the file context.
         // Comments touching removed diff lines omit the file attachment on all targets (the
         // prompt text carries the path and side, and the working-tree file lacks removed lines
         // and may be large or deleted). Whole-file comments omit `?start=&end=` and skip missing
         // local files.
         let directory = self.composer_directory();
+        let saved_context = if command.is_none() { self.composer_ext.attach.context.clone() } else { Vec::new() };
         let selection = command.is_none().then(|| crate::add_selection::take(self));
         #[cfg(not(target_arch = "wasm32"))]
         let local = matches!(&*self.source, Source::Live { server, .. } if server.is_local());
@@ -398,7 +396,6 @@ impl App {
                 }
             }
         });
-        let saved_context = if command.is_none() { self.composer_ext.attach.context.clone() } else { Vec::new() };
         let context: Vec<_> = selection.map_or_else(Vec::new, |files| commented.chain(files).collect());
         let mut text = match &command {
             Some((_, args)) => args.clone(),
@@ -665,9 +662,7 @@ impl App {
             }
             self.cancel_pending_draft_blobs(&id);
         }
-        if !selection_only {
-            crate::plugin_host::services::composer_state::on_composer_edit(self);
-        }
+        if !selection_only { crate::plugin_host::services::composer_state::on_composer_edit(self); }
         rune::marks::mark("send.landed");
     }
 

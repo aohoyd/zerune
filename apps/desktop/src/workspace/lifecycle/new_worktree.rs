@@ -7,7 +7,7 @@
 pub(crate) mod split;
 
 pub use opencode_feature_workspace_tools::new_worktree::{NewWorktree, TriggerBranch};
-use opencode_feature_workspace_tools::new_worktree::NewWorktreeHost;
+pub(crate) use opencode_feature_workspace_tools::new_worktree::{NewWorktreeHost, WorktreeCheck, name_field, start_branch, source_dir};
 
 use std::cell::Cell;
 
@@ -38,6 +38,7 @@ struct DraftWorktreeStamp {
     project_state: u64,
     projects: (u64, u64),
     project_git: u64,
+    branches: (u64, u64),
     new_worktree: (u64, u64),
     sandboxes: u64,
 }
@@ -58,6 +59,7 @@ fn draft_worktree_stamp(s: &App) -> DraftWorktreeStamp {
         checkout: (Tracked::id(s.checkout.tracked()), s.checkout.version()),
         project_state: s.project_state.state_version(),
         projects: (Tracked::id(&s.projects), Tracked::version(&s.projects)),
+        branches: s.sidebar_inbox.branches.version(),
         project_git: opencode_kit::model::project_git_version(),
         new_worktree: (slots.cell_id(&NEW_WORKTREE), slots.version(&NEW_WORKTREE)),
         sandboxes: opencode_kit::model::project_sandboxes_version(),
@@ -98,9 +100,9 @@ impl NewWorktreeHost for App {
             || cfg!(not(target_arch = "wasm32")) && matches!(&*self.source, Source::Fixture)
     }
 
-    fn verify_worktree(&self, check: WorktreeCheck) {
-        self.verify_worktree_branch(check);
-    }
+    fn jj_workspace(&self, dir: &str) -> bool { self.is_jj_workspace(dir) }
+
+    fn verify_worktree(&self, check: WorktreeCheck) { self.verify_worktree_branch(check); }
 
     fn prune_worktree_drafts(&mut self) {
         let tabs = rune::Tracked::untracked(&self.tabs);
@@ -189,6 +191,30 @@ pub fn forget_new_worktree(s: &mut App) {
 }
 
 impl App {
+    /// Local checkout and the project's setup script block until the sidecar exits.
+    /// Keep them off Rune's foreground pool so other composer jobs still make progress.
+    pub(crate) fn worktree_job(
+        &self,
+        work: impl FnOnce(opencode_kit::client::Server) -> opencode_kit::async_task::BoxFuture<'static, crate::jobs::Apply> + Send + 'static,
+    ) -> std::io::Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(server) = self.live_server_ref().filter(|srv| srv.local_worktrees().is_some()).cloned() {
+            let deliver = self.deliverer();
+            let token = self.server_jobs_token();
+            std::thread::Builder::new().name("worktree-start".into()).spawn(move || {
+                let reply = opencode_kit::async_task::block_on_fast(work(server));
+                if token.upgrade().is_some() { deliver(reply); }
+            })?;
+            return Ok(());
+        }
+        self.job_async(work);
+        Ok(())
+    }
+
+    pub(crate) fn is_jj_workspace(&self, dir: &str) -> bool {
+        self.local_names() && self.sidebar_inbox.branches.is_jj(crate::servers::runtime::active(self), dir)
+    }
+
     pub fn draft_creates(&self) -> bool {
         #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
         { (split::eager_module().draft_creates)(self) }
@@ -511,7 +537,7 @@ impl App {
     }
 
     pub(crate) fn ensure_project_worktrees(&mut self, pid: &str) {
-        if !opencode_kit::model::project_git(pid) || nw(self).is_listed(pid) {
+        if nw(self).is_listed(pid) || (!opencode_kit::model::project_git(pid) && !self.project(pid).is_some_and(|p| self.is_jj_workspace(&p.directory))) {
             return;
         }
         let key = crate::servers::runtime::active(self).clone();
@@ -564,7 +590,7 @@ impl App {
             .or_else(|| self.projects.iter().find(|p| self.has_worktree_at(p, dir)))
             .map(|p| p.id.as_str())
         {
-            if pid == "global" || nw(self).is_listed(pid) || !opencode_kit::model::project_git(pid) {
+            if pid == "global" || nw(self).is_listed(pid) || (!opencode_kit::model::project_git(pid) && !self.is_jj_workspace(dir)) {
                 record_draft_worktree_stamp(self, stamp);
                 return;
             }
@@ -688,7 +714,7 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
 ]);
 
 fn git_draft(s: &App) -> bool {
-    matches!(*s.route, Route::Draft(_)) && s.draft_project().is_some_and(|p| opencode_kit::model::project_git(&p.id))
+    matches!(*s.route, Route::Draft(_)) && s.draft_project().is_some_and(|p| opencode_kit::model::project_git(&p.id) || s.is_jj_workspace(&p.directory))
 }
 
 /// Kernel feature registration for new-worktree branch picker, client MCP, and Home session search.

@@ -149,7 +149,7 @@ pub fn open_git_location(host: &mut dyn ProjectSwitcherHost, base: bool, tx: &mu
         host.open_branch_picker(tx);
         return;
     }
-    let Some((id, directory)) = host.draft_project().filter(|p| project_git(&p.id)).map(|p| (p.id.clone(), p.directory.clone())) else {
+    let Some((id, directory)) = host.draft_project().filter(|p| project_git(&p.id) || host.jj_workspace(&p.directory)).map(|p| (p.id.clone(), p.directory.clone())) else {
         return;
     };
     host.close_branch_picker(tx);

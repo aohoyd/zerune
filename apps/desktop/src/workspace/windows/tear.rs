@@ -192,6 +192,9 @@ mod native {
 
         /// The button came up with the tab off the strip.
         pub(crate) fn tear_release(&mut self, t: TabTearOut, tx: &mut Tx) {
+            if let Tear::Out(out) = &self.window.tear && self.pending_draft_text(&out.tab.id).is_some() {
+                return self.tear_back();
+            }
             // Where it let go is unknown: the tab stays here, and a window following it goes.
             let Some(point) = t.screen_point else { return self.tear_back() };
             let out = match std::mem::take(&mut self.window.tear) {
@@ -199,6 +202,7 @@ mod native {
                 // No window followed the pointer: open one where it let go.
                 Tear::Idle => {
                     let Some(tab) = self.tab(&t.id).cloned() else { return };
+                    if self.pending_draft_text(&tab.id).is_some() { return; }
                     if let Some(target) = target(point, &[&self.window.id]) {
                         return self.move_tab_to(tab, target, tx);
                     }
@@ -277,6 +281,9 @@ mod native {
             }
             let lone = self.tabs.len() == 1;
             let Some(tab) = self.tab(&m.id).cloned() else { return };
+            // packages/desktop/apps/desktop/src/workspace/windows/tear.rs transfers the draft,
+            // but the local start completion still belongs to this window.
+            if self.pending_draft_text(&tab.id).is_some() { return; }
             let Some((frame, offset)) = self.torn_frame(point, m.grab) else { return };
             self.leave_session_queue_edit(&tab.id);
             let seed = Seed::from(self, vec![tab.clone()], tab.route());

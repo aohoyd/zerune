@@ -53,6 +53,7 @@ pub trait ProjectSwitcherHost: opencode_kernel::AppEnv + opencode_kernel::AppOve
     /// Focuses the composer after picking a project/worktree when appropriate.
     fn auto_focus_composer(&mut self, tx: &mut Tx);
     fn draft_base(&self) -> Option<&str> { None }
+    fn jj_workspace(&self, _dir: &str) -> bool { false }
     fn draft_creates(&self) -> bool { false }
     fn draft_project(&self) -> Option<&Project> { None }
     /// The folder the open draft runs in, which the worktree step checks (`currentDestination`).
@@ -356,7 +357,7 @@ fn step_rows(host: &dyn ProjectSwitcherHost, open: &OpenState, q: &str) -> Vec<S
             host.other_projects()
                 .into_iter()
                 .filter(|p| matcher.matches_any(&[&p.name, &p.directory]))
-                .map(|p| project_row_item(p, false))
+                .map(|p| project_row_item(host, p, false))
                 .collect()
         }
         StepMode::Projects => {
@@ -367,10 +368,10 @@ fn step_rows(host: &dyn ProjectSwitcherHost, open: &OpenState, q: &str) -> Vec<S
                 .used_projects()
                 .into_iter()
                 .filter(|p| matcher.matches_any(&[&p.name, &p.directory]))
-                .map(|p| project_row_item(p, true))
+                .map(|p| project_row_item(host, p, true))
                 .collect();
             if !q.is_empty() {
-                out.extend(others.into_iter().filter(|p| matcher.matches_any(&[&p.name, &p.directory])).map(|p| project_row_item(p, false)));
+                out.extend(others.into_iter().filter(|p| matcher.matches_any(&[&p.name, &p.directory])).map(|p| project_row_item(host, p, false)));
             }
             servers::push_project_footer_rows(host, &mut out, &mut matcher, other_count);
             out
@@ -761,14 +762,14 @@ pub fn key(host: &mut dyn ProjectSwitcherHost, ev: &KeyEvent, tx: &mut Tx) -> bo
     }
 }
 
-fn project_row_item(p: &Project, used: bool) -> SwitcherRow {
-    servers::build_project_row(p, format!("project:{}", p.id), used, project_git(&p.id), None)
+fn project_row_item(host: &dyn ProjectSwitcherHost, p: &Project, used: bool) -> SwitcherRow {
+    servers::build_project_row(p, format!("project:{}", p.id), used, project_git(&p.id) || host.jj_workspace(&p.directory), None)
 }
 
 /// A Git project steps into its worktrees (`dialog.tsx:185`), as does one the server already
 /// knows worktrees of.
 fn drillable(host: &dyn ProjectSwitcherHost, project_id: &str) -> bool {
-    project_git(project_id) || host.project(project_id).is_some_and(|p| !host.project_worktrees(project_id, &p.directory).is_empty())
+    project_git(project_id) || host.project(project_id).is_some_and(|p| host.jj_workspace(&p.directory) || !host.project_worktrees(project_id, &p.directory).is_empty())
 }
 
 // --- Thin non-generic callback helpers invoked by `project/view.rs` ---

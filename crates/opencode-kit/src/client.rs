@@ -695,8 +695,12 @@ impl Server {
         self.start_as(id, &directory, prompt, after_create).await
     }
 
-    /// `vcs.branch.list`: up to 50 branches at `directory` whose names hold `search`.
+    /// Up to 50 matching bases at `directory`. Local jj workspaces offer bookmarks.
+    /// Other checkouts use the server's `vcs.branch.list`.
     pub async fn branches(&self, directory: &str, search: &str) -> Result<Vec<String>, WireError> {
+        if let Some(bases) = self.local_worktrees().and_then(|provider| provider.bases(directory, search)) {
+            return bases;
+        }
         let path = format!("/api/vcs/branch?location%5Bdirectory%5D={}&search={}&limit=50", encode_component(directory), encode_component(search));
         self.get_json_with(&path, crate::project::parse_branches_bytes).await
     }

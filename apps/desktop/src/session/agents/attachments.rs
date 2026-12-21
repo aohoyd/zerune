@@ -72,12 +72,69 @@ impl Draft {
         }
     }
 
-    pub fn accepted(self, s: &mut App, scope: &str) {
+    // Keep edits made while checkout was running, including when this tab was parked.
+    fn append_follow_up(&mut self, s: &App, scope: &str) {
+        let next = if s.composer_holds(scope) {
+            crate::prompt_history::Entry::of(&s.composer)
+        } else {
+            let r = s.kernel.slots.get(&crate::restore::RESTORE);
+            crate::prompt_history::Entry {
+                text: r.draft_text_owned(scope).unwrap_or_default(),
+                pills: r.parked.get(scope).map(|p| p.pills.clone()).unwrap_or_default(),
+            }
+        };
+        if !self.entry.text.is_empty() && !next.text.is_empty() {
+            self.entry.text.push_str("\n\n");
+        }
+        let offset = self.entry.text.len();
+        self.entry.text.push_str(&next.text);
+        self.entry.pills.extend(next.pills.into_iter().map(|(r, id)| (r.start + offset..r.end + offset, id)));
+    }
+
+    fn with_parked(self, mut parked: crate::restore::Parked) -> (String, crate::restore::Parked) {
+        parked.pills = self.entry.pills;
+        parked.caret = Some(self.entry.text.len());
+        parked.files.splice(..0, self.files.into_iter().map(crate::restore::ParkedFile::loaded));
+        parked.paths.splice(..0, self.paths);
+        parked.context.splice(..0, self.selections);
+        parked.quotes.splice(..0, self.comments);
+        (self.entry.text, parked)
+    }
+
+    pub fn workspace_snapshot(mut self, s: &App, scope: &str) -> (String, crate::restore::Parked) {
+        self.append_follow_up(s, scope);
+        self.with_parked(s.draft_parked(scope).unwrap_or_default())
+    }
+
+    pub fn restore_workspace(mut self, s: &mut App, scope: &str) {
+        self.append_follow_up(s, scope);
+        if s.composer_holds(scope) {
+            self.entry.put(&mut s.composer, self.entry.text.len());
+            let a = &mut s.composer_ext.attach;
+            a.files.splice(..0, self.files);
+            a.paths.splice(..0, self.paths);
+            a.context.splice(..0, self.selections);
+            for comment in self.comments {
+                s.kernel.slots.get_mut(&crate::quote::QUOTE).push(comment);
+            }
+            crate::plugin_host::services::composer_state::on_composer_edit(s);
+        } else {
+            let parked = s.kernel.slots.get(&crate::restore::RESTORE).parked.get(scope).cloned().unwrap_or_default();
+            let (text, parked) = self.with_parked(parked);
+            s.park_draft(scope.to_owned(), text, parked);
+        }
+    }
+
+    pub fn acknowledge(&self, s: &mut App, scope: &str) {
         let server = crate::servers::runtime::active(s).scope();
         crate::line_comments::accept_review_comments(
             &mut s.kernel.slots.get_mut(&crate::line_comments::LINE_COMMENTS),
             server.as_str(), scope, &self.comments,
         );
+    }
+
+    pub fn accepted(self, s: &mut App, scope: &str) {
+        self.acknowledge(s, scope);
         let key = if super::managed(scope) {
             opencode_kit::servers::TabKey::session(opencode_kit::servers::ServerKey::sidecar(), scope).composer_key()
         } else {

@@ -45,6 +45,10 @@ pub trait LocalWorktrees: Sync {
     ) -> Result<String, WireError> {
         Err(unsupported())
     }
+    /// A local provider can offer its own checkout bases instead of server branches.
+    fn bases(&self, _root: &str, _search: &str) -> Option<Result<Vec<String>, WireError>> {
+        None
+    }
     fn list(&self, root: &str, refresh: bool) -> Result<Inventory, WireError>;
     /// Returns None for a worktree managed by the server.
     fn inspect(&self, root: &str, directory: &str) -> Option<Result<bool, WireError>>;

@@ -371,7 +371,8 @@ impl RestoreHost for App {
         }
     }
     fn parked_composer_modes(&self) -> Vec<(String, Mode)> { self.kernel.slots.get(&crate::add_menu::ADD_MENU).parked().map(|(k, m)| (k.to_owned(), m)).collect() }
-
+    #[cfg(not(target_arch = "wasm32"))] fn pending_draft_keys(&self) -> Vec<(&str, &str)> { crate::session::agents::starting::draft_keys(self) }
+    #[cfg(not(target_arch = "wasm32"))] fn pending_draft_snapshot(&self, key: &str) -> Option<(String, Parked)> { crate::session::agents::starting::snapshot(self, key) }
     fn attach_files(&self) -> &[Attachment] { &self.composer_ext.attach.files }
     fn attach_paths(&self) -> &[PathAttachment] { &self.composer_ext.attach.paths }
     fn attach_context(&self) -> &[ContextFile] { &self.composer_ext.attach.context }
@@ -388,7 +389,6 @@ impl RestoreHost for App {
     fn set_attach_files(&mut self, files: Vec<Attachment>) { if !files.is_empty() || !rune::Tracked::untracked(self.composer_ext.attach.queue_tracked()).files.is_empty() { self.composer_ext.attach.files = files; } }
     fn set_attach_paths(&mut self, paths: Vec<PathAttachment>) { if !paths.is_empty() || !rune::Tracked::untracked(self.composer_ext.attach.queue_tracked()).paths.is_empty() { self.composer_ext.attach.paths = paths; } }
     fn set_attach_context(&mut self, context: Vec<ContextFile>) { if !context.is_empty() || !rune::Tracked::untracked(self.composer_ext.attach.queue_tracked()).context.is_empty() { self.composer_ext.attach.context = context; } }
-
     fn quote_any(&self) -> bool { self.kernel.slots.get(&crate::quote::QUOTE).any() }
     fn quote_revision(&self) -> u64 {
         let mut h = DefaultHasher::new();
@@ -716,7 +716,7 @@ impl App {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn draft_parked(&self, key: &str) -> Option<Parked> { draft_parked(self, key) }
     pub(crate) fn park_draft(&mut self, key: String, text: String, parked: Parked) { park_draft(self, key, text, parked); self.kernel.slots.untracked(&RESTORE).note_parked_drafts_changed(); }
-    pub(crate) fn draft_has_content(&self, key: &str) -> bool { draft_has_content(self, key) }
+    pub(crate) fn draft_has_content(&self, key: &str) -> bool { self.pending_draft_text(key).is_some() || draft_has_content(self, key) }
     pub(crate) fn has_pending_draft_blobs(&self) -> bool { draft_key_ref(&self.route).is_some_and(|k| self.kernel.slots.untracked(&RESTORE).has_pending_draft_blobs(k)) }
     pub(crate) fn has_any_draft_blobs(&self) -> bool { draft_key(&self.route).is_some_and(|k| self.kernel.slots.untracked(&RESTORE).has_any_draft_blobs(&k)) }
     pub(crate) fn cancel_draft_blobs(&mut self, key: &str) { if self.kernel.slots.untracked(&RESTORE).has_any_draft_blobs(key) { self.kernel.slots.get_mut(&RESTORE).cancel_draft_blobs(key); } }

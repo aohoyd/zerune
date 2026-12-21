@@ -90,7 +90,7 @@ Shell kernel, UI foundation, headless runtime, platform utilities, and embeddabl
 | `crates/rune-drive` | `rune-drive` | OpenCode Drive's simulation frontend endpoint (`OPENCODE_DRIVE`) for any `rune::Runtime`: a headless wall-clock host, the protocol's handshake and `ui.*` requests over WebSocket, the element tree as `ui.state`/`ui.snapshot`, and offscreen pixels as `ui.captureImage` (the image surface), plus optional native MP4 recording via manifest `recording` ({ video, fps }), `ui.recording.finish` ({ path, durationMs }) |
 | `crates/rune-mcp-protocol` | `rune-mcp-protocol` | Modern and legacy MCP tool server protocol shared by `opencode-kit` and `zerune-engine` |
 | `crates/rune-parts` | `rune-parts` | Generative UI (```` ```ui ````) outline catalog, parser, checker, HTML renderer, and optional Rune `view` feature (`skills/rune-ui/SKILL.md`) |
-| `crates/rune-vcs` | `rune-vcs` | Native checkout inspection with gix and jj-lib, review source resolution, and linked Git worktree operations |
+| `crates/rune-vcs` | `rune-vcs` | Native checkout inspection with gix and jj-lib, review source resolution, and linked Git worktree and jj workspace operations |
 | `crates/session-view` | `session-view` | Embeddable virtualized session timeline built on `opencode-ui` (`TimelineHost` + composable sub-traits in `traits.rs`, `ViewState`, `examples/read_only.rs`; re-exports core `opencode-ui` modules for embedder compatibility; free of desktop shell assumptions) |
 | `crates/tar-zst` | `tar-zst` | Pure-Rust (`#![forbid(unsafe_code)]`) streaming `.tar.zst` unpacker (ustar/PAX/GNU plus strict sidecar bundle policy, bounded 8 MiB zstd window, traversal and symlink-chain confinement) shared by the updater, Windows setup, browser engine, and office engine |
 | `crates/terminal` | `terminal` | Ghostty-VT (`libghostty-vt`) terminal core and PTY WebSocket worker |
@@ -113,11 +113,13 @@ Host shells, installer, and sidecar binary.
 | `apps/desktop-thin` | `opencode-desktop-thin` | The exe of a packaged Windows build (`zerune.exe` in an install): loads the app from the library beside it. Windows Defender checks a new exe before its first process exists at 30-36 ms per MiB, and a library not at all |
 | `apps/desktop-library` | `opencode-desktop-library` | `opencode-desktop` as a library (`opencode-desktop.dll` in an install): `apps/desktop/src/main.rs` with an export in place of `main`. Empty off Windows |
 | `apps/browser-engine` | `opencode-browser-engine` | Standalone out-of-process CEF sidecar bundle (`OpenCode Browser Engine`), excluded from the Cargo workspace in root `Cargo.toml` |
-| `apps/agent-engine` | `zerune-engine` | Native sidecar for local harness sessions, checkout subscriptions, and managed Git worktrees. It has its own Cargo workspace and lockfile. |
+| `apps/agent-engine` | `zerune-engine` | Native sidecar for local harness sessions, checkout subscriptions, and managed Git worktrees and jj workspaces. It has its own Cargo workspace and lockfile. |
 
 The desktop subscribes to local session directories through the sidecar. The sidecar shares filesystem watches for the same checkout and sends a fresh snapshot when its identity changes. The desktop uses the snapshot’s review source for GitHub or GitLab lookups through `gh` or `glab`. The native worktree provider in `session/agents/worktrees.rs` plugs into `opencode-kit` for local sessions. Remote connections, web clients, and embedders using the default client reach the OpenCode worktree API.
 
 The agent engine creates local worktrees under `~/.zerune/worktrees/<repository>/<checkout>`. It identifies the repository by its common Git directory, even when starting from a linked checkout. A hidden marker records that identity. If the repository name is already taken, the engine appends a short path hash. Existing checkouts keep their recorded paths. The session database and operation locks stay in the app data directory.
+
+When a local session draft in a jj repository has **New worktree** selected, the engine creates a shared jj workspace on send. It inherits the source workspace’s sparse patterns and colocation. The name field names the workspace. Its new change starts at the selected bookmark or at the current change’s parents. The composer keeps the submitted prompt separate from follow-up edits until setup and session creation finish.
 
 Inside `apps/desktop/src/`:
 

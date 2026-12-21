@@ -12,7 +12,7 @@ pub struct Connection {
     pub(super) commands: Arc<Sender<(Value, Option<super::attachments::Payload>)>>,
     pub events: Receiver<Value>,
     pub(super) findings: Arc<std::sync::Mutex<super::review_findings::Delivery>>,
-    errors: Sender<Value>,
+    events_tx: Sender<Value>,
     wake: Option<rune::Waker>,
     data: PathBuf,
     checkout_revision: Option<u64>,
@@ -23,15 +23,19 @@ impl Connection {
         if cmd["op"] != "start" || cmd["worktree"] != true {
             return self.commands.send((cmd, payload)).map_err(|_| "Agent engine disconnected".into());
         }
-        let (commands, errors, wake, data) = (Arc::downgrade(&self.commands), self.errors.clone(), self.wake.clone(), self.data.clone());
+        let (commands, events, wake, data) = (Arc::downgrade(&self.commands), self.events_tx.clone(), self.wake.clone(), self.data.clone());
         // A project setup script can take minutes. Keep cancellations and ongoing turns moving.
         std::thread::Builder::new().name("worktree-start".into()).spawn(move || {
             let id = cmd["id"].clone();
             let result = payload.map_or(Ok(()), |p| p.prepare(&mut cmd, &data))
                 .and_then(|()| super::worktrees::prepare_start(&mut cmd))
-                .and_then(|()| commands.upgrade().ok_or("Agent engine disconnected")?.send((cmd, None)).map_err(|_| "Agent engine disconnected".into()));
+                .and_then(|()| {
+                    let _ = events.send(json!({"id":id,"workspaceReady":true}));
+                    if let Some(wake) = &wake { wake(); }
+                    commands.upgrade().ok_or("Agent engine disconnected")?.send((cmd, None)).map_err(|_| "Agent engine disconnected".into())
+                });
             if let Err(error) = result {
-                let _ = errors.send(json!({"id":id,"error":error}));
+                let _ = events.send(json!({"id":id,"error":error}));
                 if let Some(wake) = wake { wake(); }
             }
         }).map_err(|e| e.to_string())?;
@@ -185,7 +189,7 @@ pub(super) fn connect(mut cmd: Command, data: PathBuf, wake: Option<rune::Waker>
     let (commands, rx) = channel::<(Value, Option<super::attachments::Payload>)>();
     let (tx, events) = channel::<Value>();
     let findings = Arc::new(std::sync::Mutex::new(super::review_findings::Delivery::default()));
-    let client = Connection { owner: super::turn_review::identity(), findings: findings.clone(), commands: Arc::new(commands), events, errors: tx.clone(), wake: wake.clone(), data: data.clone(), checkout_revision: None };
+    let client = Connection { owner: super::turn_review::identity(), findings: findings.clone(), commands: Arc::new(commands), events, events_tx: tx.clone(), wake: wake.clone(), data: data.clone(), checkout_revision: None };
     let errors = tx.clone();
     let writer_wake = wake.clone();
     std::thread::spawn(move || {

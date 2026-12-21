@@ -156,7 +156,7 @@ pub fn folder_name(dir: &str) -> String {
     Some(path::basename(dir)).filter(|n| !n.is_empty()).unwrap_or(dir).to_owned()
 }
 
-fn synthetic_project_id(dir: &str) -> String {
+pub fn synthetic_project_id(dir: &str) -> String {
     let mut h = DefaultHasher::new();
     dir.hash(&mut h);
     format!("local_{:016x}", h.finish())

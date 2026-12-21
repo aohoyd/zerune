@@ -1,4 +1,4 @@
-//! Per-directory Git branch lookups for Inbox, Home, and draft pickers (`InboxBranchEntry`).
+//! Per-directory checkout lookups for Inbox, Home, and draft pickers (`InboxBranchEntry`).
 use std::borrow::Cow;
 mod worktrees;
 pub(crate) mod change_request;
@@ -48,9 +48,10 @@ fn branch_key(server: &ServerKey, dir: &str) -> BranchKey {
     (server.clone(), opencode_servers::home::same_directory_key(dir).into_boxed_str())
 }
 
-/// Checked-out Git HEAD state for a folder: named branch, detached HEAD, or not a git checkout.
+/// A local jj workspace, a named or detached Git HEAD, or no detected checkout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum GitHead {
+    Jj,
     None,
     Branch(String),
     Detached,
@@ -66,14 +67,20 @@ impl GitHead {
     }
 }
 
-/// Reads the checked-out Git HEAD of a local folder directly from `.git/HEAD` (or a worktree's
-/// `gitdir:` target) without calling `/api/vcs` or booting a server project location. Matches
-/// official's `git symbolic-ref --quiet --short HEAD` (`packages/core/src/plugin/vcs/git.ts`):
-/// returns `Branch(name)` for `ref: refs/heads/<branch>`, `Detached` for a git detached HEAD,
-/// and `None` for non-git folders.
+/// Checks each ancestor for `.jj` before `.git` so colocated workspaces resolve to jj.
+/// For Git, reads `.git/HEAD` or the worktree's `gitdir:` target without starting a server
+/// project. Branch detection follows `git symbolic-ref --quiet --short HEAD`
+/// (`packages/core/src/plugin/vcs/git.ts`).
+#[cfg(target_arch = "wasm32")]
+fn read_local_git_head<'a>(_: impl Iterator<Item = &'a std::path::Path>) -> GitHead { GitHead::None }
+
 #[cfg(not(target_arch = "wasm32"))]
 fn read_local_git_head<'a>(dirs: impl Iterator<Item = &'a Path>) -> GitHead {
-    let Some(head) = find_git_head(dirs) else { return GitHead::None };
+    let head = match find_git_head(dirs) {
+        Some(LocalHead::Git(path)) => path,
+        Some(LocalHead::Jj) => return GitHead::Jj,
+        None => return GitHead::None,
+    };
     let Some(content) = read_bounded(&head) else { return GitHead::None };
     let trimmed = content.trim();
     if trimmed.is_empty() {
@@ -88,15 +95,27 @@ fn read_local_git_head<'a>(dirs: impl Iterator<Item = &'a Path>) -> GitHead {
     GitHead::Detached
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(crate) fn local_jj(_: &str) -> bool { false }
+
 #[cfg(not(target_arch = "wasm32"))]
-fn find_git_head<'a>(dirs: impl Iterator<Item = &'a Path>) -> Option<PathBuf> {
+enum LocalHead { Git(PathBuf), Jj }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn local_jj(dir: &str) -> bool {
+    matches!(find_git_head(Path::new(dir).ancestors()), Some(LocalHead::Jj))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn find_git_head<'a>(dirs: impl Iterator<Item = &'a Path>) -> Option<LocalHead> {
     for ancestor in dirs {
+        if ancestor.join(".jj").is_dir() { return Some(LocalHead::Jj); }
         let dot_git = ancestor.join(".git");
         let Ok(meta) = std::fs::metadata(&dot_git) else {
             continue;
         };
         if meta.is_dir() {
-            return Some(dot_git.join("HEAD"));
+            return Some(LocalHead::Git(dot_git.join("HEAD")));
         }
         if meta.is_file() {
             let text = read_bounded(&dot_git)?;
@@ -106,7 +125,7 @@ fn find_git_head<'a>(dirs: impl Iterator<Item = &'a Path>) -> Option<PathBuf> {
             }
             let gitdir = Path::new(raw);
             let resolved = if gitdir.is_absolute() { gitdir.to_path_buf() } else { ancestor.join(gitdir) };
-            return Some(resolved.join("HEAD"));
+            return Some(LocalHead::Git(resolved.join("HEAD")));
         }
     }
     None
@@ -120,16 +139,17 @@ fn read_bounded(path: &Path) -> Option<String> {
     Some(buf)
 }
 
-/// One folder's git branch load (`InboxBranchEntry`).
+/// One folder's checkout lookup (`InboxBranchEntry`).
 #[derive(Clone, Debug, PartialEq)]
 enum Branch {
     /// A row displays this folder, but nobody has selected it. Listen for server events only
-    /// (remote servers) or await a passive local `.git/HEAD` read (local servers).
+    /// (remote servers) or await a passive checkout lookup (local servers).
     Observed,
     /// Passive local `.git/HEAD` read in flight (never boots a server location or shows a skeleton).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     LocalReading,
     LocalRefreshing(GitHead),
+    CheckingJj(GitHead),
     Queued { failures: u32, since: Option<f64>, skeleton: bool },
     Loading { failures: u32, since: f64, skeleton: bool },
     Retrying { failures: u32, due: f64, since: f64, skeleton: bool, dir: String },
@@ -139,7 +159,7 @@ enum Branch {
 
 impl Branch {
     fn is_in_flight(&self) -> bool {
-        matches!(self, Self::LocalReading | Self::Queued { .. } | Self::Loading { .. } | Self::Retrying { .. })
+        matches!(self, Self::LocalReading | Self::CheckingJj(_) | Self::Queued { .. } | Self::Loading { .. } | Self::Retrying { .. })
     }
 
     fn has_timer(&self) -> bool { matches!(self, Self::Queued { .. } | Self::Loading { .. } | Self::Retrying { .. }) }
@@ -257,7 +277,7 @@ impl Branches {
                 .saturating_add(dirs.capacity().saturating_mul(size_of::<Box<str>>() + size_of::<Branch>() + 1));
             for (dir, branch) in dirs {
                 total = total.saturating_add(dir.len()).saturating_add(match branch {
-                    Branch::Ok(GitHead::Branch(b)) | Branch::LocalRefreshing(GitHead::Branch(b)) => b.capacity(),
+                    Branch::Ok(GitHead::Branch(b)) | Branch::LocalRefreshing(GitHead::Branch(b)) | Branch::CheckingJj(GitHead::Branch(b)) => b.capacity(),
                     Branch::Retrying { dir, .. } => dir.capacity(),
                     _ => 0,
                 });
@@ -303,14 +323,14 @@ impl Branches {
 
     pub fn get(&self, server: &ServerKey, dir: &str) -> Option<&str> {
         match self.entry_ref(server, dir) {
-            Some(Branch::Ok(GitHead::Branch(b)) | Branch::LocalRefreshing(GitHead::Branch(b))) => Some(b.as_str()),
+            Some(Branch::Ok(GitHead::Branch(b)) | Branch::LocalRefreshing(GitHead::Branch(b)) | Branch::CheckingJj(GitHead::Branch(b))) => Some(b.as_str()),
             _ => None,
         }
     }
 
     /// Whether `dir` on `server` is a Git checkout with a detached HEAD (`opencode#69404`).
     pub fn is_detached(&self, server: &ServerKey, dir: &str) -> bool {
-        matches!(self.entry_ref(server, dir), Some(Branch::Ok(GitHead::Detached) | Branch::LocalRefreshing(GitHead::Detached)))
+        matches!(self.entry_ref(server, dir), Some(Branch::Ok(GitHead::Detached) | Branch::LocalRefreshing(GitHead::Detached) | Branch::CheckingJj(GitHead::Detached)))
     }
 
     /// Whether `dir`'s branch lookup on `server` has settled (`Ok` or `Failed`), rather than loading.
@@ -432,6 +452,7 @@ impl Branches {
     pub fn updated_vcs(&mut self, server: &ServerKey, dir: &str, branch: Option<String>, detached: bool) {
         if !dir.is_empty() {
             let (srv, norm) = branch_key(server, dir);
+            if self.is_jj(server, dir) { return; }
             let next = Branch::Ok(GitHead::from_vcs(branch, detached));
             match self.by_dir.entry(srv).or_default().entry(norm) {
                 Entry::Occupied(mut e) => {
@@ -596,6 +617,15 @@ impl Branches {
                 .and_then(|dirs| dirs.get_mut(opencode_servers::home::same_directory_cow(&dir).as_ref()));
             if let Some(slot) = slot {
                 match *slot {
+                    Branch::CheckingJj(ref updated) => {
+                        // Only local jj discovery takes precedence over a newer Git event.
+                        self.version = self.version.wrapping_add(1);
+                        *slot = if matches!(result, Ok(GitHead::Jj)) {
+                            Branch::Ok(GitHead::Jj)
+                        } else {
+                            Branch::Ok(updated.clone())
+                        };
+                    }
                     Branch::LocalReading | Branch::LocalRefreshing(_) => {
                         if let Ok(branch) = result {
                             if !matches!(slot, Branch::LocalRefreshing(old) if *old == branch) {
@@ -673,7 +703,7 @@ impl Branches {
                 let (k, dir) = self.local_observed.remove(i);
                 if server.is_local()
                     && let Some(slot) = self.by_dir.get_mut(&k.0).and_then(|m| m.get_mut(k.1.as_ref()))
-                    && matches!(slot, Branch::Observed | Branch::LocalRefreshing(_))
+                    && matches!(slot, Branch::Observed | Branch::LocalRefreshing(_) | Branch::CheckingJj(_))
                 {
                     if *slot == Branch::Observed { *slot = Branch::LocalReading; }
                     local_batch.push((server_key.clone(), dir));
@@ -703,9 +733,12 @@ impl Branches {
                 if spawned.is_err() {
                     for k in keys {
                         if let Some(slot) = self.by_dir.get_mut(&k.0).and_then(|m| m.get_mut(k.1.as_ref()))
-                            && *slot == Branch::LocalReading
                         {
-                            *slot = Branch::Observed;
+                            match slot {
+                                Branch::LocalReading => *slot = Branch::Observed,
+                                Branch::LocalRefreshing(old) | Branch::CheckingJj(old) => *slot = Branch::Ok(old.clone()),
+                                _ => {}
+                            }
                         }
                     }
                 }
@@ -723,34 +756,7 @@ impl Branches {
                 (server.clone(), Arc::clone(&self.landed), Arc::clone(&self.has_landed), waker.cloned());
             let (srv_spawn, dir_spawn) = (server_key.clone(), dir.clone());
             let spawned = opencode_kit::async_task::spawn_async_background("inbox-branch", async move {
-                let path = format!("/api/vcs?location%5Bdirectory%5D={}", crate::switcher::encode(&dir_spawn));
-                // Non-git folders answer HTTP 200 with `{ branch: {} }` and no provider: settle
-                // immediately as `Ok(None)` instead of retrying 3× (and 3× again on reconnect).
-                // If a newly created git worktree's VCS provider loads later, `vcs.branch.updated`
-                // SSE populates it via `Branches::updated` (`packages/client/src/solid/data.ts:1475-1478`).
-                let result = server
-                    .get_json_within_with(
-                        &path,
-                        opencode_kit::project::VCS_TIMEOUT,
-                        opencode_kit::project::parse_vcs_bytes,
-                    )
-                    .await
-                    .map_err(|_| ())
-                    .map(|(branch, detached)| {
-                        #[cfg(not(target_arch = "wasm32"))]
-                        {
-                            match GitHead::from_vcs(branch, detached) {
-                                // A cold server can answer before the VCS plugin registers. Use the
-                                // same off-thread HEAD read as local Home rows until the SSE update.
-                                GitHead::None if server.is_local() => read_local_git_head(Path::new(&dir_spawn).ancestors()),
-                                head => head,
-                            }
-                        }
-                        #[cfg(target_arch = "wasm32")]
-                        {
-                            GitHead::from_vcs(branch, detached)
-                        }
-                    });
+                let result = worktrees::checkout_head(&server, &dir_spawn).await;
                 {
                     let mut guard = landed.lock().unwrap_or_else(|e| e.into_inner());
                     guard.push((srv_spawn, dir_spawn, result));

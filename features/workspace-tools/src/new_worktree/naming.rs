@@ -11,6 +11,10 @@ use rune::{El, Key, TextEdit, Tx, row, text};
 use std::sync::Arc;
 
 impl super::NewWorktree {
+    pub fn has_draft(&self, id: &str) -> bool {
+        self.drafts.contains_key(id)
+    }
+
     pub fn has_local_draft(&self, id: &str) -> bool {
         self.drafts.get(id).is_some_and(|d| d.name.is_some())
     }
@@ -90,6 +94,7 @@ impl Name {
 }
 
 fn source(host: &dyn NewWorktreeHost) -> Option<&str> {
+    if host.jj_workspace(super::source_dir(host)) { return None; }
     draft_base(host)
         .or_else(|| host.checkout_branch(host.draft_dir()))
         .filter(|b| !b.is_empty())
@@ -101,7 +106,7 @@ pub(super) fn begin(host: &mut dyn NewWorktreeHost, id: String) {
     if host.local_names() {
         let mut name = Name::new();
         name.step(Event::Source(
-            host.checkout_branch(host.draft_dir()).unwrap_or_default(),
+            source(host).unwrap_or_default(),
         ));
         draft.name = Some(Box::new(name));
     }
@@ -168,7 +173,7 @@ pub fn start_branch(host: &dyn NewWorktreeHost) -> Option<Branch> {
         LocalBranch::Checkout(branch.to_owned())
     } else {
         LocalBranch::Create {
-            base: base.map(str::to_owned),
+            base: draft_base(host).or(base).map(str::to_owned),
             name: branch.to_owned(),
         }
     };
@@ -274,10 +279,11 @@ pub fn name_field<H: NewWorktreeHost + 'static>(host: &H, p: &Pal) -> Option<El>
     let name = current(host).filter(|_| host.local_names() && draft_creates(host))?;
     let id = host.draft_id()?.to_owned();
     let edit_id = id.clone();
+    let jj = host.jj_workspace(super::source_dir(host));
     let input = field(&name.edit, UI)
         .key("worktree-branch-name")
-        .label_static(t!("rune.branch.worktreeName"))
-        .help(t!("rune.branch.worktreeName.help"))
+        .label_static(if jj { "jj workspace name" } else { t!("rune.branch.worktreeName") })
+        .help(if jj { "Enter a workspace name or leave blank for the suggested name." } else { t!("rune.branch.worktreeName.help") })
         .single_line()
         .spellcheck(false)
         .w(185.0)

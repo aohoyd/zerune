@@ -287,6 +287,11 @@ impl Repository {
         Ok(())
     }
 
+    pub(crate) fn locked(&self, directory: &Path) -> Result<bool> {
+        let checkout = self.target(directory)?.repository()?;
+        Ok(checkout.worktree().context("missing linked worktree")?.is_locked())
+    }
+
     pub fn pristine(&self, directory: &Path, branch: &str, commit: &str) -> Result<bool> {
         ensure!(directory.is_dir(), "worktree directory is missing");
         let checkout = self.target(directory)?.repository()?;

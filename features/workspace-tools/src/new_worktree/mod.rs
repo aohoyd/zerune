@@ -26,10 +26,10 @@ pub trait NewWorktreeHost {
     fn new_worktree(&self) -> &NewWorktree;
     fn new_worktree_mut(&mut self) -> &mut NewWorktree;
 
+    fn jj_workspace(&self, _dir: &str) -> bool { false }
     fn local_names(&self) -> bool { false }
     fn prune_worktree_drafts(&mut self) {}
     fn verify_worktree(&self, _check: WorktreeCheck) {}
-
     /// Active draft tab ID when the window is on a draft route; `None` otherwise.
     fn draft_id(&self) -> Option<&str>;
     /// Current draft directory (or last picked default directory off a draft).
@@ -248,18 +248,17 @@ const TRIGGER: &str = "location-branch";
 // NUL is not valid in a git ref, so the checkout row has its own stable typeahead key.
 const CHECKOUT: &str = "\0checkout";
 
-/// The open draft starts its session in a new worktree. Only where its folder can have one:
-/// Desktop resolves the destination to the local checkout whenever the folder isn't Git
-/// (`resolveNewSessionWorktree({ enabled: visible() })`, `new-session/workspace/controller.ts`),
-/// so Settings › Worktree's New worktree never sends `POST /api/worktree` from a plain folder.
+/// The draft has New worktree selected and can create a Git worktree or local jj workspace.
+/// Plain folders keep their current location even when Settings › Worktree defaults to
+/// New worktree (`resolveNewSessionWorktree`, `new-session/workspace/controller.ts`).
 pub fn draft_creates(host: &dyn NewWorktreeHost) -> bool {
-    host.draft_id().is_some_and(|id| host.new_worktree().drafts.contains_key(id)) && draft_git(host)
+    host.draft_id().is_some_and(|id| host.new_worktree().has_draft(id)) && draft_git(host)
 }
 
-/// The open draft's folder is a Git checkout: its project is Git, or `/api/vcs` gave it a
-/// branch (`resolveNewSessionGit`, `new-session/workspace/controller.ts`).
+/// A local jj workspace qualifies without a Git branch. Otherwise the project must be Git
+/// or the folder must have a branch (`resolveNewSessionGit`, `new-session/workspace/controller.ts`).
 fn draft_git(host: &dyn NewWorktreeHost) -> bool {
-    host.draft_project().is_some_and(|p| project_git(&p.id)) || host.checkout_branch(host.draft_dir()).is_some()
+    host.draft_project().is_some_and(|p| project_git(&p.id) || host.jj_workspace(&p.directory)) || host.checkout_branch(host.draft_dir()).is_some()
 }
 
 /// The checkout a new worktree's base branch comes from: the draft project's checkout, falling
@@ -306,7 +305,7 @@ pub fn draft_location_key(host: &mut dyn NewWorktreeHost, ev: &KeyEvent, tx: &mu
     if host.draft_id().is_none() || host.settings_open() || host.project_switcher_open() {
         return false;
     }
-    let Some(project) = host.draft_project().filter(|p| project_git(&p.id)).map(|p| (p.id.clone(), p.directory.clone())) else {
+    let Some(project) = host.draft_project().filter(|p| project_git(&p.id) || host.jj_workspace(&p.directory)).map(|p| (p.id.clone(), p.directory.clone())) else {
         return false;
     };
     let base = Bind::BranchChoose.matches_tx(ev, tx);

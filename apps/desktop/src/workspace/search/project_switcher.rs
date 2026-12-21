@@ -84,6 +84,8 @@ impl ProjectSwitcherHost for App {
         App::draft_base(self)
     }
 
+    fn jj_workspace(&self, dir: &str) -> bool { self.is_jj_workspace(dir) }
+
     fn draft_creates(&self) -> bool {
         App::draft_creates(self)
     }

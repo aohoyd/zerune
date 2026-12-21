@@ -258,6 +258,11 @@ impl DraftStampAcc {
                 stubs.len().hash(&mut eh);
             }
         }
+        self.push_hash(eh);
+        Some(())
+    }
+
+    fn push_hash(&mut self, mut eh: FxHasher) {
         let a = eh.finish();
         1u8.hash(&mut eh);
         let b = eh.finish();
@@ -266,7 +271,6 @@ impl DraftStampAcc {
         self.sum_b = self.sum_b.wrapping_add(b);
         self.xor_a ^= a;
         self.xor_b ^= b;
-        Some(())
     }
 
     fn finish(self) -> (u64, u64) {
@@ -292,6 +296,12 @@ pub(crate) fn drafts_stamp(host: &dyn RestoreHost) -> Option<(u64, u64)> {
         parked_modes.iter().rev().find(|(mk, _)| mk.as_str() == k).is_some_and(|(_, m)| *m == Mode::Shell)
     };
     let mut acc = DraftStampAcc::new();
+    // A pending prompt is immutable. Its blob IDs can arrive after the composer was cleared.
+    for (key, message) in host.pending_draft_keys() {
+        let mut h = FxHasher::default();
+        (key, message, r.blobs.revision).hash(&mut h);
+        acc.push_hash(h);
+    }
     let empty_hash = content_hash_bytes(&[]);
     let active_server = host.active_server();
     let staged_keys = crate::parked::parked_attachment_keys(host.window_id());

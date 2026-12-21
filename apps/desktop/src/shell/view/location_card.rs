@@ -396,13 +396,14 @@ pub(super) fn open_card(s: &mut App, tx: &mut Tx) {
         let srv_key = server.clone();
         s.job_async(move |srv| async move {
             let path = format!("/api/vcs?location%5Bdirectory%5D={}", crate::switcher::encode(&dir));
+            let local = srv.local_worktrees().is_some();
             let vcs = srv
                 .get_json_within_with(&path, VCS_TIMEOUT, parse_vcs_bytes)
                 .await
                 .ok();
             Box::new(move |s: &mut App, tx: &mut Tx| {
                 let Some((branch, detached)) = vcs else { return };
-                s.sidebar_inbox.branches.updated_vcs(&srv_key, &dir, branch.clone(), detached);
+                s.sidebar_inbox.branches.update_checkout_head(&srv_key, &dir, branch.clone(), detached, local);
                 let protected = open_card_keys(s);
                 s.location.insert_branch(branch_key(&srv_key, &dir), branch, &protected);
                 reshow(s, &srv_key, tx);

@@ -52,6 +52,8 @@ pub(in crate::shell::view) fn used_state() -> Option<bool> {
 /// pickers and the folder. `show_folder` is `width > 560.0`: at 560 or less the folder goes
 /// (`@max-[560px]:hidden`).
 pub(in crate::shell::view) fn location(s: &App, p: &Pal, show_folder: bool) -> El {
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(progress) = crate::session::agents::starting::progress(s, p) { return progress; }
     let dir = s.draft_dir();
     let creates = s.draft_creates();
     let source = s.draft_branch_dir();
@@ -74,7 +76,7 @@ pub(in crate::shell::view) fn location(s: &App, p: &Pal, show_folder: bool) -> E
         .child(text(name).font(UI).color(p.muted).group_color(p.text).truncate_fade())
         .child(icon(&ic::CHEVRON_DOWN, 16.0).color(p.icon_muted));
     let server = crate::servers::runtime::active(s);
-    let branch = s.sidebar_inbox.branches.get(server, source);
+    let branch = if s.is_jj_workspace(source) { Some(if creates { "@-" } else { "jj" }) } else { s.sidebar_inbox.branches.get(server, source) };
     let settled = !s.live() || s.sidebar_inbox.branches.settled(server, source);
     // `workspace/selector.tsx`: the checkout branch opens the location dialog. Local is a
     // destination in the dialog, not a second button next to the branch.

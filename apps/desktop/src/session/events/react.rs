@@ -561,9 +561,8 @@ impl App {
                 let branch = data["branch"].as_str().map(str::to_owned);
                 let server = servers::runtime::active(self).clone();
                 let detached = branch.as_deref().is_none_or(str::is_empty);
-                self.sidebar_inbox
-                    .branches
-                    .updated_vcs(&server, dir, branch.clone(), detached);
+                let local = self.live_server_ref().is_some_and(|s| s.local_worktrees().is_some());
+                self.sidebar_inbox.branches.update_checkout_head(&server, dir, branch.clone(), detached, local);
                 crate::view::location_card::branch_updated(self, &server, dir, branch.clone());
                 self.note_review_branch_updated(dir, branch);
                 true
