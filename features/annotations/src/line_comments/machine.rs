@@ -94,7 +94,7 @@ pub enum Event {
     LineSelected(Option<Range>),
     /// The gesture ended (`line.selection-ended`).
     SelectionEnded(Option<Range>),
-    /// The gutter's `+` (`draft.opened`).
+    /// Open a draft for the selected lines (`draft.opened`).
     DraftOpened(Range),
     DraftCancelled,
     DraftSubmitted { send: bool },
@@ -148,7 +148,7 @@ impl Mode {
         }
     }
 
-    /// The selection the gutter's `+` comments on (`gutterSelected`).
+    /// The selection a keyboard comment uses (`gutterSelected`).
     pub fn gutter_selected(&self) -> Option<Range> {
         match self {
             Mode::Selecting { range } | Mode::Drafting { range, .. } => Some(*range),

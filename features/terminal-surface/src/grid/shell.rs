@@ -304,18 +304,8 @@ pub(super) fn finish_canvas_layer(
     snap: &TerminalSnapshot,
     cfg: &ScreenIslandCfg,
     ime_pos: Option<(u16, u16)>,
-    quote: Option<((f32, f32), El)>,
     mut canvas_layer: El,
 ) -> El {
-    if let Some(((x, y), bar)) = quote {
-        canvas_layer = canvas_layer.child(
-            el().key("terminal-quote")
-                .absolute(x, y)
-                .unmirrored()
-                .paint_contained_self()
-                .child(bar),
-        );
-    }
     // The input method's caret sits outside `terminal-screen-region` so `ElFlags::IME_CURSOR`
     // never blocks isolated splices; a password prompt keeps the input method off.
     if let Some((col, row)) = ime_pos {

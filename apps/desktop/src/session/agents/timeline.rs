@@ -1,6 +1,6 @@
 use super::usage;
 use crate::App;
-use opencode_kit::model::{Assistant, Message, ModelRef, Part, ToolStatus, Transcript};
+use opencode_kit::model::{Assistant, Message, ModelRef, OptTimestamp, Part, Pending, ToolStatus, Transcript};
 use serde_json::Value;
 
 pub(super) fn assistant_id(message: &str) -> String {
@@ -19,8 +19,6 @@ pub(super) fn outcome(status: Option<&str>, failed: bool) -> &'static str {
 pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i64) {
     let kind = event["type"].as_str().unwrap_or_default();
 
-    // A resumed journal can update a tool call in an older, packed turn.
-    s.unpack_all_cold(id);
     if kind == "childrenClosed" {
         super::subagents::finish_children(s, id, &serde_json::json!({"type":"done","status":"interrupted"}), now);
         return;
@@ -36,13 +34,10 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
         usage::apply_context(s, id, event);
         return;
     }
-    let t = s
-        .transcripts
-        .entry(id.to_owned())
-        .or_insert_with(|| Transcript::new(id.to_owned(), vec![]));
     if kind == "user" {
         super::attachments::restore_history(message, event);
-        if !t.messages.iter().any(|m| m.id() == message) {
+        s.transcript_edits.edit_or_insert(&mut s.transcripts, id, |t, _| {
+            if t.contains_id(message) { return (None, ()); }
             // Keep the turn boundary. packages/desktop/crates/session-view/src/timeline/delivery.rs
             // skips blank prompts, so only the Questions row shows the answer.
             let text = if event["metadata"]["questionReply"] == true {
@@ -50,51 +45,127 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
             } else {
                 event["text"].as_str().unwrap_or_default()
             };
-            t.messages.push(Message::User {
-                id: message.into(),
-                text: text.into(),
+            let at = t.push_indexed(Message::User { id: message.into(), text: text.into() });
+            (Some(at), ())
+        });
+        if let Some(i) = s.session_index(id) {
+            s.write_session_meta_at(i, |info| {
+                info.updated = now;
+                info.busy = OptTimestamp::some(now);
+                info.set_outcome(None);
             });
-        }
-        if let Some(info) = s.sessions.iter_mut().find(|i| i.id == id) {
-            info.updated = now;
-            info.busy = opencode_kit::model::OptTimestamp::some(now);
-            info.set_outcome(None);
         }
         s.running.insert(id.into());
         return;
     }
-    let aid = assistant_id(message);
-    let i = t
-        .messages
-        .iter()
-        .position(|m| m.id() == aid)
-        .unwrap_or_else(|| {
-            t.messages.push(Message::Assistant(Assistant {
-                id: aid,
-                created: now,
-                ..Default::default()
-            }));
-            t.messages.len() - 1
-        });
-    let current_turn = matches!(kind, "done" | "turnResumed") && (super::subagents::projected(id) || t.messages.iter().rev()
-        .find(|row| matches!(row, Message::User { .. }))
-        .is_some_and(|row| row.id() == message));
-    let Message::Assistant(a) = &mut t.messages[i] else {
-        return;
+    let variant = if kind == "sessionStarted" {
+        s.kernel.slots.get(&super::STATE).options.get(id)
+            .and_then(|options| options["reasoning"].as_str()).unwrap_or_default()
+    } else { "" };
+    let project = |t: &mut Transcript| {
+        // The usual tail append needs no temporary ID. A resumed journal can
+        // target a packed turn, so use the ID directories for everything else.
+        let (i, unpacked) = if let Some(Message::Assistant(a)) = t.messages.last()
+            && a.id.strip_suffix("_assistant") == Some(message)
+        {
+            (t.messages.len() - 1, false)
+        } else {
+            let aid = assistant_id(message);
+            if let Some(i) = t.hot_index_of(&aid) {
+                (i, false)
+            } else if t.cold.contains_id(&aid) {
+                if t.unpack_to_id(&aid) == 0 { return (None, None); }
+                let Some(i) = t.hot_index_of(&aid) else { return (Some(0), None) };
+                (i, true)
+            } else {
+                let i = t.push_indexed(Message::Assistant(Assistant {
+                    id: aid, created: now, ..Default::default()
+                }));
+                (i, false)
+            }
+        };
+        let current = matches!(kind, "done" | "turnResumed") && (super::subagents::projected(id)
+            || t.prev_user_at_or_before(t.messages.len() - 1).is_some_and(|j| t.messages[j].id() == message));
+        let effect = t.edit_assistant_at(i, |a| step(a, kind, event, now, current, variant)).flatten();
+        // Older journals wrote the follow-up immediately before resolving the question.
+        if let Some(Effect::Forget(request)) = &effect
+            && event["answers"].as_array().is_some_and(|answers| !answers.is_empty())
+            && request.starts_with("codex-async-")
+            && let Some(Message::User { id, text }) = t.messages.last_mut()
+            && id == request && !text.is_blank()
+        {
+            *text = Default::default();
+        }
+        (Some(if unpacked { 0 } else { i }), effect)
     };
+    // Report intra-step edits separately so steady tokens don't wake Sessions.Changed.
+    let ty = match kind {
+        "textDelta" => "session.text.delta",
+        "reasoningDelta" => "session.reasoning.delta",
+        "toolProgress" => "session.tool.progress",
+        "toolResult" if event["isError"] == true => "session.tool.failed",
+        "toolResult" => "session.tool.success",
+        "done" => "session.step.ended",
+        _ => kind,
+    };
+    let running = rune::Tracked::untracked(&s.running).contains(id);
+    let effect = match s.transcript_edits.edit_event(&mut s.transcripts, id, ty, event, running, project) {
+        Some((effect, _)) => effect,
+        None => s.transcript_edits.edit_or_insert(&mut s.transcripts, id, |t, _| project(t)),
+    };
+    match effect {
+        Some(Effect::Resume) => {
+            s.running.insert(id.into());
+            if let Some(i) = s.session_index(id) {
+                s.write_session_meta_at(i, |info| {
+                    info.busy = OptTimestamp::some(now);
+                    info.set_outcome(None);
+                });
+            }
+        }
+        Some(Effect::Model(model)) => {
+            if let Some(i) = s.session_index(id) {
+                s.write_session_meta_at(i, |info| info.model = model);
+            }
+        }
+        Some(Effect::Child(call, child, body)) => super::subagents::apply(s, id, call, &child, &body, now),
+        Some(Effect::Ask) => ask(s, id, event),
+        Some(Effect::Forget(request)) => s.forget(request),
+        Some(Effect::Done(result)) => {
+            if let Some(i) = s.session_index(id) {
+                s.write_session_meta_at(i, |info| {
+                    info.updated = now;
+                    info.idle = OptTimestamp::some(now);
+                    info.set_outcome(Some(result));
+                });
+            }
+            s.running.remove(id);
+            // Codex async questions can still be answered after a successful turn.
+            clear_input(s, id, result == "succeeded");
+        }
+        None => {}
+    }
+}
+
+enum Effect<'a> {
+    Resume,
+    Model(Option<std::sync::Arc<ModelRef>>),
+    Child(&'a str, String, Value),
+    Ask,
+    Forget(&'a str),
+    Done(&'static str),
+}
+
+fn step<'a>(a: &mut Assistant, kind: &str, event: &'a Value, now: i64, current_turn: bool, variant: &str) -> Option<Effect<'a>> {
     if matches!(kind, "textDelta" | "toolCall" | "done")
         && matches!(a.parts.last(), Some(Part::Reasoning { completed, .. }) if completed.is_none())
     {
-        a.parts.update_last(|part| { if let Part::Reasoning { completed, .. } = part { *completed = opencode_kit::model::OptTimestamp::some(now); } });
+        a.parts.update_last(|part| { if let Part::Reasoning { completed, .. } = part { *completed = OptTimestamp::some(now); } });
     }
     match kind {
         "turnResumed" if current_turn => {
-            a.completed = opencode_kit::model::OptTimestamp::NONE;
-            s.running.insert(id.into());
-            if let Some(info) = s.sessions.iter_mut().find(|info| info.id == id) {
-                info.busy = opencode_kit::model::OptTimestamp::some(now);
-                info.set_outcome(None);
-            }
+            a.completed = OptTimestamp::NONE;
+            return Some(Effect::Resume);
         }
         "sessionStarted" => {
             a.agent = event["harness"].as_str().map(opencode_kit::model::intern_agent);
@@ -106,13 +177,10 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 let model = ModelRef {
                     provider: provider.into(),
                     id: model.into(),
-                    variant: s.kernel.slots.get(&super::STATE).options.get(id)
-                        .and_then(|options| options["reasoning"].as_str()).unwrap_or_default().into(),
+                    variant: variant.into(),
                 };
-                if let Some(info) = s.sessions.iter_mut().find(|info| info.id == id) {
-                    info.model = opencode_kit::model::intern_model_opt(model.clone());
-                }
                 a.model = opencode_kit::model::intern_model_opt(model);
+                return Some(Effect::Model(a.model.clone()));
             } else {
                 let provider = event["harness"].as_str().unwrap_or_default();
                 let model = |id: &str| opencode_kit::model::intern_model_opt(ModelRef {
@@ -123,10 +191,8 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 // Thread metadata can recover the current picker label for older
                 // journals, but cannot identify which model wrote a past reply.
                 a.model = if raw.is_empty() { None } else { model(raw) };
-                if matches!(provider, "codex" | "claude-code")
-                    && let Some(info) = s.sessions.iter_mut().find(|info| info.id == id)
-                {
-                    info.model = a.model.clone().or_else(|| event["threadModel"].as_str().and_then(model));
+                if matches!(provider, "codex" | "claude-code") {
+                    return Some(Effect::Model(a.model.clone().or_else(|| event["threadModel"].as_str().and_then(model))));
                 }
             }
         }
@@ -145,7 +211,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 a.parts.push(Part::Reasoning {
                     text: Default::default(),
                     started: now,
-                    completed: opencode_kit::model::OptTimestamp::NONE,
+                    completed: OptTimestamp::NONE,
                 });
             }
             a.parts.update_last(|part| {
@@ -153,7 +219,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
             });
         }
         "toolCall" => {
-            let Some(call_id) = event["id"].as_str() else { return };
+            let call_id = event["id"].as_str()?;
             let call = &event["call"];
             let mut input = call.clone();
             let name = match call["kind"].as_str().unwrap_or("tool") {
@@ -204,7 +270,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 a.parts.push(Part::tool(call_id, name, ToolStatus::Running, vec![], opencode_kit::model::ToolPayload::new(name, input, Value::Null)));
             }
             if name == "subagent" && let Some(child) = event["projectedSession"].as_str() {
-                super::subagents::apply(s, id, call_id, child, &serde_json::json!({"type":"spawn"}), now);
+                return Some(Effect::Child(call_id, child.into(), serde_json::json!({"type":"spawn"})));
             }
         }
         "toolProgress" => {
@@ -230,8 +296,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                     _ => None,
                 })
             {
-                super::subagents::apply(s, id, call, &child, &serde_json::json!({"type":"backgroundAck"}), now);
-                return;
+                return Some(Effect::Child(call, child, serde_json::json!({"type":"backgroundAck"})));
             }
             if event["isError"] == true && let Some(call) = event["id"].as_str()
                 && let Some(child) = a.parts.iter().find_map(|part| match part {
@@ -242,8 +307,7 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 let reason = event["output"].as_str().filter(|s| !s.trim().is_empty())
                     .or_else(|| event["error"].as_str().filter(|s| !s.trim().is_empty()))
                     .unwrap_or("Subagent failed to start");
-                super::subagents::apply(s, id, call, &child, &serde_json::json!({"type":"done","status":"errored","error":reason}), now);
-                return;
+                return Some(Effect::Child(call, child, serde_json::json!({"type":"done","status":"errored","error":reason})));
             }
             if let Some(index) = a.parts.iter().position(|p| matches!(p, Part::Tool(t) if Some(t.id.as_ref()) == event["id"].as_str())) {
                 a.parts.update(index, |part| {
@@ -271,54 +335,9 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 });
             }
         }
-        "awaitingInput" | "asyncQuestion" => {
-            use opencode_kit::model::{Field, FieldKind, FieldOption, Pending};
-            let request = event["request"].as_str().unwrap_or_default().to_owned();
-            let fields = event["questions"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|q| {
-                    let options: Vec<_> = q["options"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Value::as_str)
-                        .map(|label| FieldOption {
-                            value: label.into(),
-                            label: label.into(),
-                            description: String::new(),
-                        })
-                        .collect();
-                    Field {
-                        key: q["id"].as_str().unwrap_or_default().into(),
-                        title: q["header"].as_str().unwrap_or_default().into(),
-                        description: q["question"].as_str().unwrap_or_default().into(),
-                        custom: q["allowCustom"].as_bool().unwrap_or(options.is_empty()),
-                        required: true,
-                        min_items: None,
-                        max_items: None,
-                        kind: if q["multiSelect"] == true {
-                            FieldKind::Multi
-                        } else {
-                            FieldKind::Text
-                        },
-                        options,
-                    }
-                })
-                .collect();
-            s.add_pending(Pending::Form {
-                kind: None,
-                secret: None,
-                id: request,
-                session: id.into(),
-                directory: None,
-                title: "Agent request".into(),
-                fields,
-            });
-        }
+        "awaitingInput" | "asyncQuestion" => return Some(Effect::Ask),
         "inputResolved" => {
-            let Some(request) = event["request"].as_str() else { return };
+            let request = event["request"].as_str()?;
             // packages/desktop/crates/session-view/src/question_row.rs keeps the prompt
             // in the dock until resolution, then shows ordered answers or a dismissal.
             if let Some(answers) = event["answers"].as_array() {
@@ -331,20 +350,12 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                 let input = serde_json::json!({"questions": event["questions"]});
                 a.parts.push(Part::tool(request, "question", status, vec![],
                     ToolPayload::new("question", input, metadata)));
-                // Older journals wrote the follow-up immediately before resolving
-                // the question, using the request ID as the user message ID.
-                if !answers.is_empty() && request.starts_with("codex-async-")
-                    && let Some(Message::User { id, text }) = t.messages.last_mut()
-                    && id == request && !text.is_blank()
-                {
-                    *text = Default::default();
-                }
             }
-            s.forget(request);
+            return Some(Effect::Forget(request));
         }
         "error" => a.set_error(event["message"].as_str().map(str::to_owned)),
         "done" => {
-            a.completed = opencode_kit::model::OptTimestamp::some(now);
+            a.completed = OptTimestamp::some(now);
             if let Some(error) = event["error"].as_str() {
                 a.set_error(Some(error.into()));
             }
@@ -355,20 +366,59 @@ pub(super) fn apply(s: &mut App, id: &str, message: &str, event: &Value, now: i6
                     text: result.to_owned().into(),
                 });
             }
-            if !current_turn { return; }
-            let result = outcome(event["status"].as_str(), a.error().is_some());
-            if let Some(info) = s.sessions.iter_mut().find(|info| info.id == id) {
-                info.updated = now;
-                info.idle = opencode_kit::model::OptTimestamp::some(now);
-                info.set_outcome(Some(result));
+            if current_turn {
+                return Some(Effect::Done(outcome(event["status"].as_str(), a.error().is_some())));
             }
-            s.running.remove(id);
-            // Codex's async questions are messages. Unlike RPCs they can still be
-            // answered after a successful turn, including on journal replay.
-            clear_input(s, id, result == "succeeded");
         }
         _ => {}
     }
+    None
+}
+
+fn ask(s: &mut App, id: &str, event: &Value) {
+    use opencode_kit::model::{Field, FieldKind, FieldOption};
+    let request = event["request"].as_str().unwrap_or_default().to_owned();
+    let fields = event["questions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|q| {
+            let options: Vec<_> = q["options"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(|label| FieldOption {
+                    value: label.into(),
+                    label: label.into(),
+                    description: String::new(),
+                })
+                .collect();
+            Field {
+                key: q["id"].as_str().unwrap_or_default().into(),
+                title: q["header"].as_str().unwrap_or_default().into(),
+                description: q["question"].as_str().unwrap_or_default().into(),
+                custom: q["allowCustom"].as_bool().unwrap_or(options.is_empty()),
+                required: true,
+                min_items: None,
+                max_items: None,
+                kind: if q["multiSelect"] == true {
+                    FieldKind::Multi
+                } else {
+                    FieldKind::Text
+                },
+                options,
+            }
+        })
+        .collect();
+    s.add_pending(Pending::Form {
+        kind: None,
+        id: request,
+        session: id.into(),
+        directory: None,
+        title: "Agent request".into(),
+        fields,
+    });
 }
 
 fn clear_input(s: &mut App, id: &str, keep_async: bool) {

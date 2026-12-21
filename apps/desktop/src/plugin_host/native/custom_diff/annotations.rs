@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use crate::App;
 use crate::code_view::notes::{Handoff, LineNotes, LineRange};
-use crate::line_comments::card as chrome;
+use crate::line_comments::{card as chrome, external};
 use crate::view::UI_SMALL;
 use opencode_ui::palette::Pal;
 use rune::{El, Tx, col, text};
@@ -119,30 +119,23 @@ pub(in crate::plugin_host::native) fn session(app: &App, a: &NodeArgs, sid: &str
     Ok(from_props(a, Origin::Session(sid.into(), drafts.clone()))?.unwrap_or((drafts, 0)))
 }
 
-impl Notes {
-    // packages/desktop/crates/opencode-code-view/src/diff/view/gesture.rs
-    // hands off the completed gutter drag. Preserve both ends even after
-    // the viewer has cleared the transient selection.
-    fn press_range(&self, s: &mut App, path: &str, selected: LineRange, tx: &mut Tx) {
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Origin::Custom(id) = self.document
-            && super::super::diff::turns::attach(s, id, path, selected, tx)
-        {
-            return;
-        }
-        if selected.crosses_sides() {
-            return self.plus(s, path, selected.side, selected.start, tx);
-        }
-        let (start, end) = selected.ordered();
-        let side = if selected.anchor_side() == Side::Old { "old" } else { "new" };
-        self.press.run(s, tx, vec![
-            ("path", Data::String(path.into())),
-            ("side", Data::String(side.into())),
-            ("first", Data::Integer(start.into())),
-            ("last", Data::Integer(end.into())),
-        ]);
-    }
+fn press_range(press: &Press, id: u64, s: &mut App, path: &str, selected: LineRange, tx: &mut Tx) {
+    if !s.kernel.slots.untracked(&super::CUSTOM_DIFFS).entries.contains_key(&id) { return; }
+    #[cfg(not(target_arch = "wasm32"))]
+    if super::super::diff::turns::attach(s, id, path, selected, tx) { return; }
+    // The plugin contract takes one side. Keep the starting line for mixed selections.
+    let range = if selected.crosses_sides() { LineRange::line(selected.start, selected.side) } else { selected };
+    let (start, end) = range.ordered();
+    let side = if range.anchor_side() == Side::Old { "old" } else { "new" };
+    press.run(s, tx, vec![
+        ("path", Data::String(path.into())),
+        ("side", Data::String(side.into())),
+        ("first", Data::Integer(start.into())),
+        ("last", Data::Integer(end.into())),
+    ]);
+}
 
+impl Notes {
     fn draft_rows(&self, app: &App, p: &Pal, path: &str, side: Side, line: u32) -> Vec<El> {
         let Origin::Session(sid, drafts) = &self.document else { return Vec::new() };
         let mut rows = drafts.annotations(app, p, path, side, line);
@@ -184,20 +177,6 @@ impl Notes {
 }
 
 impl LineNotes<App> for Notes {
-    #[cfg(not(target_arch = "wasm32"))]
-    fn plus_label(&self, s: &App) -> Option<String> {
-        let Origin::Custom(id) = self.document else { return None };
-        super::super::diff::turns::pinned(s, id)?;
-        Some(opencode_i18n::t!("rune.review.turn.attach").to_owned())
-    }
-
-    fn plus_range(&self, s: &mut App, path: &str, range: LineRange, tx: &mut Tx) {
-        match &self.document {
-            Origin::Session(_, drafts) => drafts.plus_range(s, path, range, tx),
-            Origin::Custom(_) => self.press_range(s, path, range, tx),
-        }
-    }
-
     fn commented_lines(&self, app: &App, path: &str) -> Vec<(Side,u32)> {
         let mut lines = match &self.document {
             Origin::Session(_, drafts) => drafts.commented_lines(app, path),
@@ -439,10 +418,10 @@ impl LineNotes<App> for Notes {
         );
         rows
     }
-    fn plus(&self, s: &mut App, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
+    fn comment_line(&self, s: &mut App, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
         let document = match &self.document {
             Origin::Custom(id) => id,
-            Origin::Session(_, drafts) => return drafts.plus(s, path, side, line, tx),
+            Origin::Session(_, drafts) => return drafts.comment_line(s, path, side, line, tx),
         };
         let side = side.unwrap_or(Side::New);
         let selected = s
@@ -460,7 +439,7 @@ impl LineNotes<App> for Notes {
             .map(crate::code_view::notes::diff_range)
             .filter(|r| r.contains(line, Some(side)))
             .unwrap_or(LineRange::line(line, Some(side)));
-        self.press_range(s, path, selected, tx);
+        press_range(&self.press, *document, s, path, selected, tx);
     }
     fn handoff(&self, s: &mut App, path: &str, h: Handoff, tx: &mut Tx) {
         #[cfg(not(target_arch = "wasm32"))]
@@ -482,6 +461,18 @@ impl LineNotes<App> for Notes {
             }
         }
     }
+    fn selection_changed(
+        &self, s: &mut App, viewer: &str, change: &rune::SelectionChange,
+        selected: Option<(&str, LineRange, bool)>, tx: &mut Tx,
+    ) {
+        let Origin::Session(sid, drafts) = &self.document else {
+            return self.text_selection(s, viewer, change.dragging(), selected, tx);
+        };
+        drafts.selection_changed(s, viewer, change, selected, tx);
+        if let (false, Some((path, range, _))) = (change.dragging(), selected) {
+            crate::plugin_host::native::diff::companion::gesture(s, sid, path, range, tx);
+        }
+    }
     fn text_selection(
         &self,
         s: &mut App,
@@ -490,22 +481,30 @@ impl LineNotes<App> for Notes {
         selected: Option<(&str, LineRange, bool)>,
         tx: &mut Tx,
     ) {
-        if let Origin::Session(_, drafts) = &self.document {
+        if let Origin::Custom(id) = self.document {
+            let action = selected.filter(|_| !dragging).map(|(path, range, backward)| {
+                let path = path.to_owned();
+                let press = self.press.clone();
+                let label = opencode_i18n::t!("ui.lineComment.add");
+                #[cfg(not(target_arch = "wasm32"))]
+                let label = if super::super::diff::turns::pinned(s, id).is_some() {
+                    opencode_i18n::t!("rune.review.turn.attach")
+                } else { label };
+                external::Action {
+                    viewer: viewer.to_owned(),
+                    backward,
+                    label,
+                    open: Box::new(move |s, tx| press_range(&press, id, s, &path, range, tx)),
+                }
+            });
+            external::update(s, viewer, action, tx);
+        } else if let Origin::Session(_, drafts) = &self.document {
             drafts.text_selection(s, viewer, dragging, selected, tx);
             if let (false, Some((path, r, _)), Origin::Session(sid, _)) =
                 (dragging, selected, &self.document)
             {
                 crate::plugin_host::native::diff::companion::gesture(s, sid, path, r, tx);
             }
-        }
-    }
-    fn plus_quiet(&self, s: &App) -> bool {
-        matches!(&self.document, Origin::Session(_, drafts) if drafts.plus_quiet(s))
-    }
-    fn pointer_moved(&self, s: &mut App, tx: &mut Tx) {
-        match &self.document {
-            Origin::Session(_, drafts) => drafts.pointer_moved(s, tx),
-            Origin::Custom(_) => tx.live_only(),
         }
     }
 }

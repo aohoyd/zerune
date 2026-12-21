@@ -287,7 +287,7 @@ impl RowSpec {
                     let ver = (
                         cx.base, ids,
                         ([*interrupted, *sources, keep_copy, draining], sealing, extra.to_bits(), turn),
-                        s.copied_stamp(), (meta, chip), (favicons, footer_ver, footer_info, turn_media_ver),
+                        s.copied_stamp(), (meta, chip, ids.1.and_then(|id| s.answer_diffs(&t.session)?.for_answer(id))), (favicons, footer_ver, footer_info, turn_media_ver),
                     );
                     let ver_hash = stamp_cache::hash_content_ver(stamp_cache::TAG_TURN_FOOTER, ver);
                     if let Some(w) = cache && !ctx.assistive && sealing.is_none() && !draining {
@@ -307,7 +307,7 @@ impl RowSpec {
                         let summary = s.answer_diffs(&t.session).and_then(|d| d.for_answer(id));
                         let ver = (cx.base, id, summary, diff.pt.to_bits());
                         return self.memo_row(p, shell, stamp_cache::TAG_TURN_DIFF, ver, || {
-                            s.wrap(self, s.answer_button(p, &t.session, id, summary, diff.pt))
+                            s.wrap(self, s.answer_row(p, &t.session, id, summary, diff.pt))
                         });
                     }
                     let state = s.turn_diff(&t.session, from);
@@ -403,7 +403,7 @@ impl RowSpec {
                 let message = &t.messages[diff.idle as usize];
                 if let Message::Assistant(a) = message {
                     let summary = s.answer_diffs(&t.session).and_then(|d| d.for_answer(&a.id));
-                    s.answer_button(p, &t.session, &a.id, summary, diff.pt)
+                    s.answer_row(p, &t.session, &a.id, summary, diff.pt)
                 } else {
                     s.turn_diff_view(p, TurnDiffArgs { session: &t.session, id: message.id(), from, files: &diff.files, pt: diff.pt })
                 }
@@ -462,7 +462,7 @@ mod ops {
     use crate::working::Working;
 
     pub(super) trait RowBuildOps: 'static {
-        fn answer_button(&self, p: &Pal, session: &str, id: &str, summary: Option<crate::turn_diff::Summary>, pt: f32) -> El;
+        fn answer_row(&self, p: &Pal, session: &str, id: &str, summary: Option<crate::turn_diff::Summary>, pt: f32) -> El;
         fn answer_diffs(&self, session: &str) -> Option<&dyn crate::turn_diff::AnswerDiffs>;
         fn user_glow_or_menu(&self, id: &str) -> bool;
         fn user_mentions_hash(&self, id: &str, text: &ProseText) -> u64;
@@ -528,7 +528,7 @@ mod ops {
     const _: Option<&dyn RowBuildOps> = None;
 
     impl<S: TimelineHost> RowBuildOps for S {
-        fn answer_button(&self, p: &Pal, session: &str, id: &str, summary: Option<crate::turn_diff::Summary>, pt: f32) -> El { crate::turn_diff::answer_button::<S>(p, session, id, summary, pt) }
+        fn answer_row(&self, p: &Pal, session: &str, id: &str, summary: Option<crate::turn_diff::Summary>, pt: f32) -> El { crate::turn_diff::answer_row::<S>(p, session, id, summary, pt) }
         fn answer_diffs(&self, session: &str) -> Option<&dyn crate::turn_diff::AnswerDiffs> { TimelineHost::answer_diffs(self, session) }
         fn user_glow_or_menu(&self, id: &str) -> bool { <S as TimelineHost>::user_glow_at(self, id).is_some() || <S as TimelineHost>::user_menu_open_on(self, id) }
         fn user_mentions_hash(&self, id: &str, text: &ProseText) -> u64 { stamp_cache::user_mentions_hash(self, id, text) }

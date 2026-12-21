@@ -30,14 +30,23 @@ pub(super) fn footer<S: TimelineHost>(
     if let Some(i) = reply {
         let chip = sources.filter(|_| shown || leaving).map(|c| crate::sources_chip::chip(s, p, c));
         let turn = s.assistive().then(|| super::super::turn_of::message_turn(t, i));
-        let button = copy_button(s, p, &t.session, t.messages[i].id(), shown, turn);
+        let id = t.messages[i].id();
+        let button = copy_button(s, p, &t.session, id, shown, turn);
         let margin = if chip.is_some() { 4.0 } else if label { 0.0 } else { COPY_AT.0 };
-        let mut content = row().key("actions").h(COPY).gap(4.0).center_y().child(button.ml(margin));
+        // Match packages/desktop/crates/session-view/src/timeline/tail/settled.rs:
+        // only Copy stays visible on the latest reply.
+        let copy = button.ml(margin);
+        let mut content = row().key("actions").h(COPY).gap(4.0).center_y()
+            .child(if keep_copy { copy } else { crate::style::hover_reveal(copy) });
         if shown || leaving {
+            if let Some(summary) = s.answer_diffs(&t.session).and_then(|d| d.for_answer(id)) {
+                let changes = crate::turn_diff::answer_button::<S>(p, &t.session, id, summary);
+                content = content.child(crate::style::hover_reveal(changes));
+            }
             let meta = reply_meta(s, t, i);
             if !meta.is_empty() { content = content.child(meta_row(p, meta)); }
         }
-        items = items.children(chip).child(if keep_copy { content } else { crate::style::hover_reveal(content) });
+        items = items.children(chip).child(content);
     }
     if let Some(f) = tracks {
         let delay = f.handoff_delay(s.working_state().poll_clock());

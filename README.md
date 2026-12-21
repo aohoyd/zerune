@@ -66,6 +66,8 @@ Open **Review → Git changes**. On a local checkout, the current branch shows s
 
 Select lines or attach a hunk to include its text in a question. **Add to review** on an assistant message saves a finding in this session.
 
+With an empty selection field, **+** or `Cmd/Ctrl+Enter` attaches the quote to your draft. Type a comment to show **↑** and send it separately with the selection. `Enter` or Option/Alt-click always adds to your draft.
+
 In **Files** or **Review**, drag the gutter `+` to comment on a range. A fresh press starts a new range. Press `Escape` during the drag to restore the previous selection.
 
 Your local comments appear in both views and attach to your next prompt in the composer. Sending the prompt or removing the card leaves the comment open. Choose **Discuss** on an existing comment or agent finding to add it to your draft without sending it. Agent findings never attach automatically.

@@ -24,7 +24,7 @@ semver = "1"
 sha2 = "0.10"
 tempfile = "3"
 toml = { version = "1", default-features = false, features = ["parse", "serde"] }
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std", "io-util", "sync"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-std", "io-util", "sync", "process", "time"] }
 zerune-harness = { path = "../../vendor/zeron/zerune-harness" }
 zerune-proto = { path = "../../vendor/zeron/zerune-proto" }
 
@@ -33,3 +33,6 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls-
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs","process"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+kqueue = "1.2"

@@ -62,7 +62,6 @@ impl DiffDocState {
         self.state.set_files(files);
         self.syntax.set_files(self.state.shared_files());
         self.syntax.invalidate_for_files(file, &[]);
-        self.plus_drag = Default::default();
         self.heights.clear();
         self.overview.clear();
         self.find.clear_slab();

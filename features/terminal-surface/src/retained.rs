@@ -189,15 +189,14 @@ const MOUSE_FLAGS_MASK: u8 = FLAG_MOUSE_TRACKING | FLAG_MOUSE_MOTION | FLAG_MOUS
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct OuterShellStamp {
     failure_hash: u64,
-    marks_hash: u64,
-    preedit_hash: u64,
+    overlay_hash: u64,
     quote_source: Option<QuoteSource>,
     mount: Mount,
     find_total: u32,
     find_selected: Option<NonZeroU32>,
     /// Populated only while AccessKit screen-reader mode renders the grid outside `RetainedRegion`.
     a11y_hover: HoverLink,
-    quote_corner: Option<(u16, u16)>,
+    quote_range: Option<crate::grid::Selection>,
     ime_pos: Option<(u16, u16)>,
     cols: u16,
     rows: u16,
@@ -206,8 +205,8 @@ pub struct OuterShellStamp {
 
 impl OuterShellStamp {
     #[inline]
-    pub(crate) const fn has_quote_corner(self) -> bool {
-        self.quote_corner.is_some()
+    pub const fn has_quote_range(self) -> bool {
+        self.quote_range.is_some()
     }
 }
 
@@ -265,10 +264,10 @@ impl TabRetained {
     }
 
     #[inline]
-    pub(crate) fn has_rendered_quote_corner(&self) -> bool {
+    pub(crate) fn has_rendered_quote_range(&self) -> bool {
         self.last_outer
             .get()
-            .is_some_and(OuterShellStamp::has_quote_corner)
+            .is_some_and(OuterShellStamp::has_quote_range)
     }
 
     #[inline]
@@ -434,9 +433,8 @@ pub(crate) fn compute_outer_stamp(
         .then(|| snap.find.as_ref().map(|f| (f.total, f.selected)))
         .flatten();
     let row_offset = tab_row_offset(tab, snap);
-    let quote_corner = if !tab.drag.get().is_selecting() {
-        crate::grid::selection_corner(snap)
-            .and_then(|(left, last)| last.checked_sub(row_offset).map(|row| (left, row)))
+    let quote_range = if !tab.drag.get().is_selecting() {
+        crate::grid::selection(snap).filter(|sel| sel.bottom >= row_offset)
     } else {
         None
     };
@@ -481,14 +479,19 @@ pub(crate) fn compute_outer_stamp(
     };
     OuterShellStamp {
         failure_hash,
-        marks_hash: if a11y_active { hash_marks(snap, row_offset) } else { 0 },
-        preedit_hash: hash_preedit(tab, Some(snap)),
+        overlay_hash: if a11y_active {
+            let mut h = DefaultHasher::new();
+            (hash_marks(snap, row_offset), hash_preedit(tab, Some(snap))).hash(&mut h);
+            h.finish()
+        } else {
+            hash_preedit(tab, Some(snap))
+        },
         quote_source: tab.quote_source.get().filter(|s| s.matches_snap(snap)),
         mount: tab.mount,
         find_total,
         find_selected,
         a11y_hover,
-        quote_corner,
+        quote_range,
         ime_pos,
         cols: snap.cols,
         rows: snap.rows,

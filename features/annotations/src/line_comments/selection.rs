@@ -6,6 +6,9 @@ use session_view::palette::{Elevate as _, Pal};
 use session_view::style::UI_MED;
 
 use super::{LineCommentsHost, Range, Spot, machine};
+mod composer;
+use composer::Payload;
+pub(super) use composer::edit_selected;
 
 /// Unique even ASCII `WakeKey` (`b"lnc_sel0"`, LSB `0`) for line-comment selection-settle timers.
 const SELECTION_WAKE_KEY: WakeKey = WakeKey::new(0x6c6e_635f_7365_6c30);
@@ -15,40 +18,52 @@ pub struct Offer {
     pub spot: Spot,
     pub range: Range,
     pub backward: bool,
+    payload: Payload,
 }
 
 #[derive(Default)]
-pub enum State {
+pub enum State<T = Offer> {
     #[default]
     Idle,
     Pressing,
-    Settling { due: f64, offer: Offer },
-    Shown(Offer),
+    Settling { due: f64, offer: T },
+    Shown(T),
 }
 
-impl State {
+impl<T> State<T> {
+    pub fn shown(&self) -> Option<&T> {
+        match self {
+            Self::Shown(offer) => Some(offer),
+            _ => None,
+        }
+    }
+
+    pub fn due(&self, now: f64) -> bool {
+        matches!(self, State::Settling { due, .. } if now + 1e-3 >= *due)
+    }
+
     /// Whether Escape should dismiss the selection toolbar (`Settling` or `Shown`).
     pub fn is_active(&self) -> bool {
         matches!(self, State::Settling { .. } | State::Shown(_))
     }
 }
 
-pub enum Event {
+pub enum Event<T = Offer> {
     Press,
-    Release(Offer, f64),
+    Release(T, f64),
     Tick(f64),
     Clear,
     Add,
 }
 
-enum Effect {
+pub enum Effect<T> {
     None,
     Wait(f64),
     Redraw,
-    Open(Offer),
+    Open(T),
 }
 
-fn step(state: &mut State, event: Event) -> Effect {
+pub fn step<T>(state: &mut State<T>, event: Event<T>) -> Effect<T> {
     match event {
         Event::Press => *state = State::Pressing,
         Event::Clear => *state = State::Idle,
@@ -58,7 +73,7 @@ fn step(state: &mut State, event: Event) -> Effect {
             return Effect::Wait(due);
         }
         Event::Tick(now) => {
-            if !matches!(state, State::Settling { due, .. } if now >= *due) {
+            if !state.due(now) {
                 return Effect::None;
             }
             if let State::Settling { offer, .. } = std::mem::take(state) {
@@ -83,7 +98,7 @@ pub fn dispatch(host: &mut dyn LineCommentsHost, event: Event, tx: &mut Tx) -> b
             {
                 Event::Clear
             }
-            State::Settling { due, .. } if now >= *due => Event::Tick(now),
+            state if state.due(now) => Event::Tick(now),
             _ => return false,
         }
     } else {
@@ -153,8 +168,7 @@ fn place_toolbar(
     Some((x - ox, y - oy, true))
 }
 
-fn button_shell(p: &Pal) -> El {
-    let label = opencode_i18n::t!("ui.lineComment.add");
+fn button_shell(p: &Pal, label: &'static str) -> El {
     row()
         .key("line-comment-add")
         .role("button")
@@ -182,44 +196,29 @@ fn toolbar_shell(p: &Pal, button: El) -> El {
 }
 
 pub fn toolbar<H: LineCommentsHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option<El> {
-    #[cfg(target_arch = "wasm32")]
-    { toolbar_with(s, p, cx, super::HostCast::<H>::of()) }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        let State::Shown(offer) = &s.line_comments().selection else { return None };
-        if !s.spot_on_active_server(&offer.spot) {
-            return None;
-        }
-        let rects = cx.selection_rects();
-        let viewer = cx.window_layout(&offer.viewer)?;
-        let zoomed = cx.layout_with("zoomed", |r| [r[0], r[1]])?;
-        let size = cx.layout_size("line-comment-toolbar");
-        let (x, y, measured) = place_toolbar(&rects, viewer, zoomed, size, offer.backward, cx.hover_none())?;
-        let button = button_shell(p).on_press(|s: &mut H, tx: &mut Tx| {
-            dispatch(s, Event::Add, tx);
-        });
-        let bar = toolbar_shell(p, button).unmirrored();
-        Some(if measured { bar.absolute(x, y).paint_contained_self() } else { bar.absolute(0.0, 0.0).opacity(0.0) })
-    }
-}
-
-/// Like [`toolbar`], taking [`super::HostCast`] so a lazy `wasm32` UI chunk never binds `H` to
-/// [`LineCommentsHost`] or emits a `<H as LineCommentsHost>` vtable reference.
-#[cfg(target_arch = "wasm32")]
-pub fn toolbar_with<H: 'static>(s: &H, p: &Pal, cx: &mut Cx<H>, cast: super::HostCast<H>) -> Option<El> {
-    let host = (cast.as_ref)(s);
-    let State::Shown(offer) = &host.line_comments().selection else { return None };
-    if !host.spot_on_active_server(&offer.spot) {
+    let offer = s.line_comments().selection.shown()?;
+    if !s.spot_on_active_server(&offer.spot) || s.quote_session() != Some(&offer.spot.session) {
         return None;
     }
+    if s.selection_server().is_some() && !matches!(offer.payload, Payload::RangeOnly) {
+        return composer::toolbar(s, p, cx, offer);
+    }
+    toolbar_with(p, cx, &offer.viewer, offer.backward, opencode_i18n::t!("ui.lineComment.add"), |s: &mut H, tx| {
+        dispatch(s, Event::Add, tx);
+    })
+}
+
+/// Plan and plugin reviews own their editor, but share the selection toolbar.
+pub fn toolbar_with<H: 'static>(
+    p: &Pal, cx: &mut Cx<H>, viewer: &str, backward: bool, label: &'static str,
+    on_add: impl Fn(&mut H, &mut Tx) + 'static,
+) -> Option<El> {
     let rects = cx.selection_rects();
-    let viewer = cx.window_layout(&offer.viewer)?;
-    let zoomed = cx.layout_with("zoomed", |r| [r[0], r[1]])?;
+    let viewer = cx.window_layout(viewer)?;
+    let zoomed = cx.layout_with("zoomed", |r| [r[0], r[1]]).unwrap_or_default();
     let size = cx.layout_size("line-comment-toolbar");
-    let (x, y, measured) = place_toolbar(&rects, viewer, zoomed, size, offer.backward, cx.hover_none())?;
-    let button = button_shell(p).on_press(move |s: &mut H, tx: &mut Tx| {
-        dispatch((cast.as_mut)(s), Event::Add, tx);
-    });
+    let (x, y, measured) = place_toolbar(&rects, viewer, zoomed, size, backward, cx.hover_none())?;
+    let button = button_shell(p, label).on_press(on_add);
     let bar = toolbar_shell(p, button).unmirrored();
     Some(if measured { bar.absolute(x, y).paint_contained_self() } else { bar.absolute(0.0, 0.0).opacity(0.0) })
 }

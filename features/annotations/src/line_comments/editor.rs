@@ -204,7 +204,6 @@ pub fn line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, event: machine
         }
     }
     if host.line_comments().version_matching(&resolved.server, &resolved.session, |a, b| host.same_peer_key(a, b)) != before {
-        host.line_comments_mut().plus_quiet = Some(resolved);
         tx.follow_edge();
     }
 }

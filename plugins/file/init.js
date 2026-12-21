@@ -22,7 +22,7 @@ module.exports = plugin.defineWindow((ctx) => {
         I18n,
         Layout,
         Workspace,
-        tree: require("./tree").attach(ctx, Workspace),
+        tree: require("./tree").attach(Workspace),
         Diff,
         changes: Contracts.Use("review.changes"),
         // Editor 0 of the built-in `file` plugin: synced by host `open_file_picker` prefills.

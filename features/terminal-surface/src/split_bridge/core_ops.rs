@@ -1,4 +1,4 @@
-//! Erased five-callback [`TerminalSurfaceHost`] adapter and direct `wasm32` forwarders used by
+//! Erased four-callback [`TerminalSurfaceHost`] adapter and direct `wasm32` forwarders used by
 //! `terminal_surface`-resident overlay, find, menu, narrow, touch-key, quote, and link helpers.
 //!
 //! Compiled strictly under `target_arch = "wasm32"` via `super::split_bridge`. Only
@@ -14,8 +14,6 @@ use opencode_ui::palette::Pal;
 use rune::{El, Tx, el};
 use terminal::KeyInput;
 
-use crate::grid::QuotePlace;
-use crate::grid::quote::{self, QuoteSourceMode};
 use crate::links::{self, ResolvedLink};
 use crate::menu::{self, MenuCoreAction, MenuSelection};
 use crate::narrow::{self, NarrowState};
@@ -25,7 +23,6 @@ type AsHostFn = fn(&dyn Any) -> Option<&dyn TerminalSurfaceHost>;
 type AsHostMutFn = fn(&mut dyn Any) -> Option<&mut dyn TerminalSurfaceHost>;
 type WireFindEditFn = fn(El, String, String) -> El;
 type RenderNarrowPaneFn = fn(&dyn Any, &Pal, &str, &str, (f32, f32), bool) -> El;
-type QuoteBarFn = fn(&Pal, &str, &str, (f32, f32)) -> El;
 
 #[derive(Clone, Copy)]
 struct HostOps {
@@ -33,7 +30,6 @@ struct HostOps {
     as_host_mut: AsHostMutFn,
     wire_find_edit: WireFindEditFn,
     render_narrow_pane: RenderNarrowPaneFn,
-    quote_bar: QuoteBarFn,
 }
 
 thread_local! {
@@ -79,14 +75,8 @@ pub fn install_for<H: TerminalSurfaceHost + 'static>() {
             as_host_mut: as_host_mut_impl::<H>,
             wire_find_edit: find::wire_edit_core::<H>,
             render_narrow_pane: render_narrow_pane_impl::<H>,
-            quote_bar: quote::render_bar_impl::<H>,
         }));
     }
-}
-
-#[inline]
-pub(super) fn quote_bar(p: &Pal, ws_key: &str, tab_id: &str, cell: (f32, f32)) -> Option<El> {
-    HOST_OPS.get().map(|h| (h.quote_bar)(p, ws_key, tab_id, cell))
 }
 
 #[inline]
@@ -201,16 +191,6 @@ pub(crate) fn menu_action(
     tx: &mut Tx,
 ) {
     menu::action_core(host, wk, tid, action, tx);
-}
-
-#[inline]
-pub(crate) fn take_selection_quote(
-    host: &mut dyn TerminalSurfaceHost,
-    wk: &str,
-    tid: &str,
-    mode: QuoteSourceMode,
-) -> Option<(String, Option<QuotePlace>)> {
-    quote::take_selection(host, wk, tid, mode)
 }
 
 #[inline]

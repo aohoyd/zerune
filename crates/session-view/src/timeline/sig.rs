@@ -24,6 +24,7 @@ struct SpecSigHost<'a> {
     user_blocked: &'a dyn Fn(&str) -> bool,
     user_status_version: &'a dyn Fn(&str) -> u64,
     prompt_footer: &'a dyn Fn(&str) -> u64,
+    answer_diff: &'a dyn Fn(&str) -> Option<crate::turn_diff::Summary>,
     user_mentions_hash: &'a dyn Fn(&str, &ProseText) -> u64,
     subagent_stamp: &'a dyn Fn(&Step<'_>) -> (SubagentRowStamp, bool),
     group_header_stamp: &'a dyn Fn(&str, bool) -> (u64, u64),
@@ -639,6 +640,7 @@ fn spec_sig_inner(
             )
                 .hash(&mut h);
             if let Some(ri) = reply.map(|i| i as usize) {
+                (host.answer_diff)(t.messages[ri].id()).hash(&mut h);
                 (host.now_minute_ms)().hash(&mut h);
                 let (started, model) = inner::footer_reply_model(t, ri, ctx.narrow);
                 started.hash(&mut h);
@@ -693,6 +695,7 @@ pub(in super::super) fn spec_sig<S: TimelineHost>(
             user_blocked: &|id| s.user_glow_at(id).is_some() || s.user_menu_open_on(id),
             user_status_version: &|id| s.user_status_version(id),
             prompt_footer: &|id| super::super::parts::footer_stamp(s, t, id),
+            answer_diff: &|id| s.answer_diffs(&t.session)?.for_answer(id),
             user_mentions_hash: &|id, text| user_mentions_hash(s, id, text),
             subagent_stamp: &|step| {
                 let sub = group_hash::subagent_row_stamp(s, &t.session, step);
@@ -731,6 +734,7 @@ pub(in super::super) fn turn_tail_ver_hash<S: TimelineHost>(
 ) -> u64 {
     inner::turn_tail_ver_hash(
         s,
-        &inner::TailHashCall { t, ctx, base, row_key, reply, anchor, tail_detail },
+        &inner::TailHashCall { t, ctx, base, row_key, reply, anchor, tail_detail,
+            answer_diff: reply.and_then(|i| s.answer_diffs(&t.session)?.for_answer(t.messages[i].id())) },
     )
 }

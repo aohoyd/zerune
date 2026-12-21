@@ -264,15 +264,18 @@ impl SendFailedHost for App {
         }
     }
 
-    fn picked_choice(&self) -> (Option<String>, Option<ModelRef>) {
-        crate::pickers::PickerHost::picked_choice(self)
-    }
+    fn picked_choice(&self) -> (Option<String>, Option<ModelRef>) { crate::pickers::PickerHost::picked_choice(self) }
+
+    fn handles_rejection(&self, id: &str) -> bool { crate::quote::selection::handles_rejection(self, id) }
+
+    fn on_outbox_removed(&mut self, session: &str, id: &str) { crate::quote::selection::removed(self, session, id); }
 
     fn on_send_result(&mut self, id: &str, result: SendResult) {
         if result == SendResult::Failed && let Some(sid) = rune::Tracked::untracked(&self.unsent).get(id).map(|s| s.session.clone()) {
             crate::stop::send_failed(self, &sid, id);
         }
-        crate::line_comments::local::receipt(self, id, result);
+        if crate::quote::selection::outbox_receipt(self, id, result) { return; }
+        crate::line_comments::review_send::receipt(self, id, result);
         let active_server = self.checkout.active_untracked().clone();
         let in_flight = self.kernel.slots.try_untracked(&crate::quote::QUOTE).and_then(|q| {
             let (_, prompt) = q.comment.send()?;

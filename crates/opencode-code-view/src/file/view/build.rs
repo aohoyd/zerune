@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use opencode_ui::palette::Pal;
 use opencode_ui::virtual_key::with_prefixed_key;
-use rune::{Drag, El, GrowthSpec, Key, KeyEvent, Phase, ScrollSpec, Transition, Tx, col, memo, row};
+use rune::{El, GrowthSpec, Key, KeyEvent, ScrollSpec, Transition, Tx, col, memo, row};
 use rune_kit::ScrollBar;
 
 use super::gutter::{StackKey, band_gutter_overlay, gutter_base, gutter_hitbox, line_may_break_vertically};
@@ -21,7 +21,6 @@ pub(super) struct CodeViewMeta {
     pub(super) a11y_active: bool,
     pub(super) cursor_in_view: bool,
     pub(super) notes_version: u64,
-    pub(super) quiet: bool,
     pub(super) pose_quiet: bool,
 }
 
@@ -32,14 +31,13 @@ pub(super) struct CodeTrace<'a> {
 }
 
 pub(super) trait CodeBuildOps {
-    fn notes_meta(&self, path: &str) -> (u64, bool, bool);
+    fn notes_meta(&self, path: &str) -> (u64, bool);
     fn wire_rows_layout(&self, list: El) -> El;
     fn wire_list_focus(&self, list: El) -> El;
     fn observe_notes(&self, list: El, root_key: &str) -> El;
     fn wire_virtual_bands(&self, list: El, bands: usize, meta: CodeViewMeta) -> El;
     fn wire_visible_rows(&self, list: El) -> El;
     fn wire_scroll_layout(&self, scroll: El) -> El;
-    fn wire_pointer_move(&self, root: El) -> El;
 }
 
 const _: Option<&dyn CodeBuildOps> = None;
@@ -52,8 +50,7 @@ pub(super) trait CodeRowOps {
     fn wire_line_stop(&self, el: El, line: u32) -> El;
     fn wire_gutter_drag(&self, gutter: El, line: u32) -> El;
     fn wire_code_tap(&self, code: El, line: u32) -> El;
-    fn wire_row_hover(&self, line_el: El, line: u32) -> El;
-    fn plus_button(&self, cell_w: f32, label: &str, line: u32) -> Option<El>;
+
 }
 
 const _: Option<&dyn CodeRowOps> = None;
@@ -64,7 +61,6 @@ struct LineRowArgs {
     hl_hash: u64,
     matches: u64,
     selected: bool,
-    show_plus: bool,
     omit_gutter_text: bool,
 }
 
@@ -128,15 +124,6 @@ pub(super) fn on_code_tap(st: &mut CodeDocState, n: u32) -> [Option<Handoff>; 2]
 }
 
 #[inline(never)]
-pub(super) fn on_row_hover(st: &mut CodeDocState, n: u32, inside: bool, tx: &mut Tx) {
-    if st.set_hovered_line(n, inside) {
-        tx.instant();
-    } else {
-        tx.live_only();
-    }
-}
-
-#[inline(never)]
 pub(super) fn build_code_view(
     st: &CodeDocState,
     p: &Pal,
@@ -179,7 +166,7 @@ pub(super) fn build_code_view(
     st.scroll.begin_build(overflow_w, pad_r, v_over, sticky_x);
     let path = st.path_rc();
     let a11y_active = opencode_ui::style::a11y_active();
-    let (notes_version, quiet, pose_quiet) = ops.notes_meta(&path);
+    let (notes_version, pose_quiet) = ops.notes_meta(&path);
     let cursor_in_view = st.sync_cursor_in_view();
     let gutter_w = if wrap { 0.0 } else { look.number_w(st.digits()) };
     let meta = CodeViewMeta {
@@ -190,7 +177,6 @@ pub(super) fn build_code_view(
         a11y_active,
         cursor_in_view,
         notes_version,
-        quiet,
         pose_quiet,
     };
 
@@ -245,7 +231,7 @@ pub(super) fn build_code_view(
         // The rows on `background-stronger`, the panel's own background under them.
         col().key(root_key).w_full().grow(1.0).min_h(0.0).fill(p.bg_base).child(scroll)
     };
-    ops.wire_pointer_move(root)
+    root
 }
 
 #[inline(never)]
@@ -323,8 +309,7 @@ fn row_inner(
     }
     // A commented line shows as selected (`[data-comment-selected]`, session-ui
     // `pierre/index.ts:180-196`).
-    // Per-file `(notes_version, quiet)` come from `CodeViewer::build`; per-line flags run here.
-    let (notes_version, quiet) = (meta.notes_version, meta.quiet);
+    let notes_version = meta.notes_version;
     let has_notes = ops.has_notes();
     let annotated = !omit_gutter_text && has_notes && !meta.pose_quiet && ops.has_annotations(n);
     let needs_height = !omit_gutter_text
@@ -344,11 +329,9 @@ fn row_inner(
     // directly under `"cl{n}"` (skipping the wrapper `col()` while preserving `cl{n}` focus/scroll
     // keys). Rows that measure height or carry annotations stay wrapped under `"cr{lid}"` so
     // `line` keeps `"cl{n}"` beside `annotation_row` and in-place edits allocate a fresh `NodeId`
-    // (re-firing `on_layout_tx` after `retain_heights_prefix` even when rect/scale stay unchanged).
     let row_memo_key = if needs_height { StackKey::row(lid) } else { StackKey::line(n) };
     let cursor = st.clamped_cursor() == n;
     let tab_stop = cursor && meta.cursor_in_view;
-    let hovered = st.hovered_line() == Some(n) || st.plus_origin() == Some(n);
     memo(
         row_memo_key.as_str(),
         (
@@ -365,21 +348,18 @@ fn row_inner(
                 meta.sticky_x,
                 meta.a11y_active,
                 selected,
-                quiet,
                 cursor,
                 tab_stop,
-                hovered,
                 omit_gutter_text,
                 annotated,
             ),
         ),
         || {
             let items = if annotated { ops.annotations(n) } else { Vec::new() };
-            let show_plus = hovered || cursor || commented || !items.is_empty();
             let line = line_row_inner(
                 meta,
                 st,
-                LineRowArgs { n, lid, hl_hash, matches, selected, show_plus, omit_gutter_text },
+                LineRowArgs { n, lid, hl_hash, matches, selected, omit_gutter_text },
                 ops,
             );
             let line = line_stop_inner(meta, st, n, tab_stop, line, ops);
@@ -399,9 +379,8 @@ fn row_inner(
                     let gutter_w = meta.look.number_w(st.digits());
                     wrap_row = wrap_row.child(crate::notes::annotation_row(&meta.pal, gutter_w, items));
                 }
-                ops.wire_report_height(wrap_row, n)
+                wrap_row
             } else {
-                st.heights.remove(n);
                 line
             }
         },
@@ -457,7 +436,7 @@ fn line_row_inner(meta: &CodeViewMeta, st: &CodeDocState, args: LineRowArgs, ops
         || ops.wire_code_tap(super::code_col_base(l, st, args.n), args.n),
     );
 
-    let mut line = row()
+    let line = row()
         .w_full()
         .min_h(LINE_H)
         .items_start()
@@ -465,19 +444,7 @@ fn line_row_inner(meta: &CodeViewMeta, st: &CodeDocState, args: LineRowArgs, ops
         .child(gutter)
         // The pointer's click, not a control: the keyboard selects and comments by the line's row.
         .child(code_col);
-    if !meta.quiet && ops.has_notes() {
-        line = ops.wire_row_hover(line.hover_group(), args.n);
-        if args.show_plus {
-            line = line.children(ops.plus_button(
-                l.number_w(st.digits()),
-                opencode_i18n::t!("ui.lineComment.submit"),
-                args.n,
-            ));
-        }
-    }
-    // A selected line keeps its fill under the pointer, as session-ui sets it outright; and
-    // a line redrawn under a still pointer has lost its hover until it moves.
-    if args.selected || meta.quiet {
+    if args.selected {
         return line;
     }
     line.hover(l.hover)

@@ -426,7 +426,15 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             let draft = s.kernel.slots.get_mut(&STATE).submitting.remove(scope);
             let accepted = update["error"].is_null();
             use opencode_runtime::SendResult;
-            crate::quote::send_result(s, message, if accepted { SendResult::Accepted } else { SendResult::Failed });
+            let result = if accepted { SendResult::Accepted } else { SendResult::Failed };
+            // Draft::accepted removes equal attachments. A selection has no card to consume.
+            if crate::quote::selection::receipt(s, scope, message, result) {
+                if let Some(error) = update["error"].as_str() {
+                    crate::status_toast::fail(s, "Send failed", error);
+                }
+                continue;
+            }
+            crate::quote::send_result(s, message, result);
             if let Some(error) = update["error"].as_str() {
                 if let Some(draft) = draft && let Some(session) = update["id"]["session"].as_str() {
                     draft.failed(session);
@@ -466,7 +474,8 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
         }
         if update["disconnected"] == true {
             s.kernel.slots.get_mut(&STATE).invocations.disconnect();
-            for draft in std::mem::take(&mut s.kernel.slots.get_mut(&STATE).submitting).into_values() {
+            for (scope, draft) in std::mem::take(&mut s.kernel.slots.get_mut(&STATE).submitting) {
+                if crate::quote::selection::receipt(s, &scope, &draft.message, opencode_runtime::SendResult::Failed) { continue; }
                 crate::quote::send_result(s, &draft.message, opencode_runtime::SendResult::Failed);
             }
             s.kernel.slots.get_mut(&STATE).link.step(LinkEvent::Retry(now + 1.0));
@@ -500,11 +509,11 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
     if event["type"]=="deleted" {
         use crate::session_menu::SessionMenuHost;
         let mut gone = vec![id.to_owned()];
-        gone.extend(s.sessions.iter().filter(|info| subagents::projected(&info.id) && info.parent.as_deref() == Some(id)).map(|info| info.id.to_string()));
+        subagents::collect_projected(s, id, &mut gone);
         s.hide_archived(&gone);
         s.sessions.retain(|info| !gone.iter().any(|id| id == info.id.as_str()));
         for removed in &gone {
-            s.transcripts.remove(removed);
+            s.transcript_edits.remove(&mut s.transcripts, removed);
             s.running.remove(removed);
         }
         s.kernel.slots.get_mut(&STATE).replays.remove(id);
@@ -525,8 +534,9 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
         s.note_tab_titles();
     } else if event["type"]=="archiveChanged" {
         if event["archived"]==true {
-            if let Some(info)=s.sessions.iter_mut().find(|info|info.id==id){
-                info.set_archived(opencode_kit::model::OptTimestamp::some(at));let filed=info.clone();s.inbox_file(filed);
+            if let Some(i) = s.session_index(id) {
+                s.write_session_meta_at(i, |info| info.set_archived(opencode_kit::model::OptTimestamp::some(at)));
+                s.inbox_file(s.sessions[i].clone());
             }
         } else {s.unarchive_session_locally(id);}
     } else if event["type"] == "created" {
@@ -534,8 +544,8 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
         let info = sidebar::created(s, id, event, at);
         // packages/app/src/session/model.ts resolves the project from
         // the session directory when project metadata arrives later.
-        if let Some(old) = s.sessions.iter_mut().find(|row| row.id == id) {
-            sidebar::merge_created(old, info);
+        if let Some(i) = s.session_index(id) {
+            sidebar::merge_created(&mut s.sessions[i], info);
         } else {
             s.sessions.insert(0, info);
         }

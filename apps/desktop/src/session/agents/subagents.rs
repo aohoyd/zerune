@@ -1,6 +1,7 @@
 //! Native harness children are read-only views of events in the parent's journal.
 use crate::App;
-use opencode_kit::model::{Message, ModelRef, Part, SessionInfo, ToolStatus};
+use opencode_kit::model::{Message, ModelRef, Part, SessionInfo, ToolStatus, Transcript};
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 pub(crate) fn projected(id: &str) -> bool {
@@ -11,7 +12,30 @@ pub(crate) fn journal(id: &str) -> Option<String> {
     super::ownership::journal(id)
 }
 
-#[derive(Default, serde::Serialize, serde::Deserialize)]
+/// Deleting a journal removes only its projections. Delegated chats own their journals.
+pub(super) fn collect_projected(s: &App, parent: &str, out: &mut Vec<String>) {
+    let rows = rune::Tracked::untracked(&s.sessions);
+    let mut indices = Vec::new();
+    let direct = |row: &SessionInfo| {
+        if row.parent.as_deref() == Some(parent) && projected(&row.id) {
+            Some(row.id.to_string())
+        } else {
+            None
+        }
+    };
+    if rows.len() >= crate::session_catalog::THRESHOLD
+        && s.session_index(parent).is_some()
+        && s.kernel.slots.untracked(&crate::session_catalog::CATALOG).descendants_into(
+            &s.sessions, parent, crate::session_cost::sessions_catalog_epochs(s), &mut indices,
+        )
+    {
+        out.extend(indices.into_iter().filter_map(|i| direct(&rows[i])));
+    } else {
+        out.extend(rows.iter().filter_map(direct));
+    }
+}
+
+#[derive(Clone, Copy, Default, serde::Serialize, Deserialize)]
 enum Child {
     #[default]
     Unbound,
@@ -68,10 +92,20 @@ impl Child {
 }
 
 pub(super) fn finish_children(s: &mut App, parent: &str, done: &Value, now: i64) {
-    let Some(t) = s.transcripts.get_mut(parent) else {
-        return;
-    };
+    // A close applies to every outstanding spawn, including acknowledged calls
+    // without a child ID in older journals.
     let mut calls = Vec::new();
+    s.transcript_edits.edit(&mut s.transcripts, parent, |t| {
+        t.unpack_all();
+        collect_calls(t, &mut calls, done);
+        (Some(0), ())
+    });
+    for (call, child) in calls {
+        apply(s, parent, &call, &child, done, now);
+    }
+}
+
+fn collect_calls(t: &mut Transcript, calls: &mut Vec<(String, String)>, done: &Value) {
     for message in &mut t.messages {
         let Message::Assistant(reply) = message else { continue };
         reply.parts.update_each(|_, part| {
@@ -98,9 +132,6 @@ pub(super) fn finish_children(s: &mut App, parent: &str, done: &Value, now: i64)
             }
             false
         });
-    }
-    for (call, child) in calls {
-        apply(s, parent, &call, &child, done, now);
     }
 }
 
@@ -134,80 +165,46 @@ pub(super) fn apply(s: &mut App, parent: &str, call: &str, child: &str, event: &
         }
         _ => return,
     };
-    let child = child.to_owned();
-    let Some(transcript) = s.transcripts.get_mut(parent) else {
+    // A delta on a working child only edits its own transcript. Leave the
+    // parent's tool and its tracked generation untouched until a transition.
+    if matches!(kind, "textDelta" | "reasoningDelta")
+        && let Some(t) = rune::Tracked::untracked(&s.transcripts).get(parent)
+        && let Some((at, index)) = find_call(&t.messages, call)
+        && let Message::Assistant(a) = &t.messages[at]
+        && let Some(Part::Tool(tool)) = a.parts.get(index)
+        && let Ok(Child::Working(turn)) = Child::deserialize(&tool.payload.metadata()["rune.child"])
+    {
+        super::timeline::apply(s, child, &format!("child_turn_{turn}"), event, now);
         return;
-    };
-    let Some((parts, index)) = transcript.messages.iter_mut().rev().find_map(|message| {
-        let Message::Assistant(reply) = message else { return None };
-        let index = reply.parts.iter().position(|part| matches!(part, Part::Tool(t) if t.id.as_ref() == call && t.name.as_str() == "subagent"))?;
-        Some((&mut reply.parts, index))
-    }) else { return };
-    let Some((effect, first, spawned, title, role, model)) = parts.update(index, |part| {
-        let Part::Tool(t) = part else { return None };
-        let (payload, status) = (&mut t.payload, &mut t.status);
-        let input = &payload.input();
-        let mut metadata = payload.metadata();
-        if metadata["status"] == "completed" && metadata["sessionID"].is_null() {
-            return None;
-        }
-        let mut lifecycle: Child =
-            serde_json::from_value(metadata["rune.child"].clone()).unwrap_or_default();
-        let first = matches!(lifecycle, Child::Unbound);
-        let spawned = matches!(lifecycle, Child::Spawned);
-        let Some(effect) = lifecycle.step(transition) else {
-            payload.update_metadata(|m| m["rune.child"] = json!(lifecycle));
-            return None;
+    }
+    let projection = s.transcript_edits.edit(&mut s.transcripts, parent, |t| {
+        // A background child can outlive its initiating turn. Search each
+        // newly unpacked chunk once, stopping as soon as the call is found.
+        let original = t.messages.len();
+        let mut end = original;
+        let (at, index) = loop {
+            if let Some(found) = find_call(&t.messages[..end], call) { break found; }
+            end = t.unpack_latest_cold();
+            if end == 0 { return ((t.messages.len() != original).then_some(0), None); }
         };
-        if spawned { metadata["rune.child"] = json!(lifecycle); }
-        if effect.open || kind == "done" {
-            metadata = if kind == "done" && event["status"] == "interrupted" {
-                opencode_kit::model::tool_error_metadata("Interrupted")
-            } else if let Some(error) = event["error"].as_str() {
-                opencode_kit::model::tool_error_metadata(error)
-            } else {
-                json!({})
-            };
-            metadata["rune.child"] = json!(lifecycle);
-            metadata["sessionID"] = child.clone().into();
-            metadata["status"] = if kind == "done" {
-                "completed"
-            } else {
-                "running"
-            }
-            .into();
-            *status = if kind != "done" {
-                ToolStatus::Running
-            } else if event["error"].is_string()
-                || matches!(event["status"].as_str(), Some("errored" | "interrupted"))
-            {
-                ToolStatus::Error
-            } else {
-                ToolStatus::Completed
-            };
-        }
-        payload.update_metadata(|m| *m = metadata);
-        let title = input["description"].as_str().unwrap_or_default().to_owned();
-        let role = input["subagent_type"]
-            .as_str()
-            .unwrap_or_default()
-            .to_owned();
-        let model = if kind == "sessionStarted" {
-            event["model"].as_str().filter(|id| !id.is_empty()).map(|id| {
-                let variant = spawn_model(input).filter(|m| m.id == id).map(|m| m.variant).unwrap_or_default();
-                ModelRef { id: id.into(), provider: event["harness"].as_str().unwrap_or_default().into(), variant }
-            })
-        } else { None }.or_else(|| first.then(|| spawn_model(input)).flatten());
-        Some((effect, first, spawned, title, role, model))
-    }).flatten() else { return };
+        let result = t.edit_assistant_at(at, |reply| {
+            reply.parts.update(index, |part| project(part, child, event, kind, transition)).flatten()
+        }).flatten();
+        (Some(if original == t.messages.len() { at } else { 0 }), result)
+    });
+    let Some(Some(Projection { effect, previous, title, role, model })) = projection else { return };
+    let first = matches!(previous, Child::Unbound);
     if first {
-        super::ownership::record_child(&child, parent);
+        super::ownership::record_child(child, parent);
         // Replaying the parent's journal rebuilds its children from the same boundary.
-        s.transcripts.insert(child.clone(), opencode_kit::model::Transcript::new(child.clone(), Vec::new()));
-        if s.session(&child).is_none() {
+        s.transcript_edits.edit_or_insert(&mut s.transcripts, child, |t, first| {
+            if !first { *t = Transcript::new(child.into(), Vec::new()); }
+            (Some(0), ())
+        });
+        if s.session_index(child).is_none() {
             let from = s.session(parent).cloned().unwrap_or_default();
-            s.sessions.push(SessionInfo {
-                id: child.as_str().into(),
+            s.push_session(SessionInfo {
+                id: child.into(),
                 created: now,
                 parent: opencode_kit::model::intern_parent(&parent),
                 project: from.project,
@@ -218,20 +215,22 @@ pub(super) fn apply(s: &mut App, parent: &str, call: &str, child: &str, event: &
             });
         }
     }
-    if (first || model.is_some()) && let Some(info) = s.sessions.iter_mut().find(|info| info.id == child) {
-        info.model = model.map(opencode_kit::model::intern_model);
+    if (first || model.is_some() || effect.open) && let Some(i) = s.session_index(child) {
+        s.write_session_meta_at(i, |info| {
+            if first || model.is_some() {
+                info.model = model.map(opencode_kit::model::intern_model);
+            }
+            if effect.open {
+                info.busy = opencode_kit::model::OptTimestamp::some(now);
+                info.idle = opencode_kit::model::OptTimestamp::NONE;
+                info.updated = now;
+                info.set_outcome(None);
+            }
+        });
     }
     let message = format!("child_turn_{}", effect.turn);
-    if effect.open {
-        if let Some(info) = s.sessions.iter_mut().find(|info| info.id == child) {
-            info.busy = opencode_kit::model::OptTimestamp::some(now);
-            info.idle = opencode_kit::model::OptTimestamp::NONE;
-            info.updated = now;
-            info.set_outcome(None);
-        }
-        s.running.insert(child.clone());
-    }
-    if kind == "userMessage" || ((first || spawned) && !matches!(kind, "steered" | "spawn")) {
+    if effect.open { s.running.insert(child.into()); }
+    if kind == "userMessage" || (matches!(previous, Child::Unbound | Child::Spawned) && !matches!(kind, "steered" | "spawn")) {
         let text = if kind == "userMessage" {
             event["text"].as_str().unwrap_or_default()
         } else {
@@ -239,13 +238,87 @@ pub(super) fn apply(s: &mut App, parent: &str, call: &str, child: &str, event: &
         };
         super::timeline::apply(
             s,
-            &child,
+            child,
             &message,
             &json!({"type":"user","text":text}),
             now,
         );
     }
     if !matches!(kind, "steered" | "userMessage" | "spawn") {
-        super::timeline::apply(s, &child, &message, event, now);
+        super::timeline::apply(s, child, &message, event, now);
     }
+}
+
+fn find_call(messages: &[Message], call: &str) -> Option<(usize, usize)> {
+    messages.iter().enumerate().rev().find_map(|(at, message)| {
+        let Message::Assistant(reply) = message else { return None };
+        let index = reply.parts.iter().position(|part| matches!(part, Part::Tool(t)
+            if t.id.as_ref() == call && t.name.as_str() == "subagent"))?;
+        Some((at, index))
+    })
+}
+
+struct Projection {
+    effect: Effect,
+    previous: Child,
+    title: String,
+    role: String,
+    model: Option<ModelRef>,
+}
+
+fn project(part: &mut Part, child: &str, event: &Value, kind: &str, transition: Event) -> Option<Projection> {
+    let Part::Tool(t) = part else { return None };
+    let (payload, status) = (&mut t.payload, &mut t.status);
+    let mut metadata = payload.metadata();
+    if metadata["status"] == "completed" && metadata["sessionID"].is_null() {
+        return None;
+    }
+    let previous = Child::deserialize(&metadata["rune.child"]).unwrap_or_default();
+    let mut lifecycle = previous;
+    let Some(effect) = lifecycle.step(transition) else {
+        payload.update_metadata(|m| m["rune.child"] = json!(lifecycle));
+        return None;
+    };
+    if effect.open || kind == "done" {
+        metadata = if kind == "done" && event["status"] == "interrupted" {
+            opencode_kit::model::tool_error_metadata("Interrupted")
+        } else if let Some(error) = event["error"].as_str() {
+            opencode_kit::model::tool_error_metadata(error)
+        } else {
+            json!({})
+        };
+        metadata["rune.child"] = json!(lifecycle);
+        metadata["sessionID"] = child.into();
+        metadata["status"] = if kind == "done" {
+            "completed"
+        } else {
+            "running"
+        }
+        .into();
+        *status = if kind != "done" {
+            ToolStatus::Running
+        } else if event["error"].is_string()
+            || matches!(event["status"].as_str(), Some("errored" | "interrupted"))
+        {
+            ToolStatus::Error
+        } else {
+            ToolStatus::Completed
+        };
+        payload.update_metadata(|m| *m = metadata);
+    } else if matches!(previous, Child::Spawned) {
+        payload.update_metadata(|m| m["rune.child"] = json!(lifecycle));
+    }
+    let first = matches!(previous, Child::Unbound);
+    let input = if first || matches!(previous, Child::Spawned) || kind == "sessionStarted" {
+        payload.input()
+    } else { Value::Null };
+    let title = input["description"].as_str().unwrap_or_default().to_owned();
+    let role = input["subagent_type"].as_str().unwrap_or_default().to_owned();
+    let model = if kind == "sessionStarted" {
+        event["model"].as_str().filter(|id| !id.is_empty()).map(|id| {
+            let variant = spawn_model(&input).filter(|m| m.id == id).map(|m| m.variant).unwrap_or_default();
+            ModelRef { id: id.into(), provider: event["harness"].as_str().unwrap_or_default().into(), variant }
+        })
+    } else { None }.or_else(|| first.then(|| spawn_model(&input)).flatten());
+    Some(Projection { effect, previous, title, role, model })
 }

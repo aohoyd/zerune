@@ -409,6 +409,9 @@ pub(crate) fn edit(app: &mut App, sid: &str, id: &str, body: &str, send: bool) -
 
 /// The selected revision can differ from the current file, especially on the old side.
 pub(crate) fn source<'a>(app: &'a App, f: &'a FileComment) -> Option<&'a str> {
+    if let Some(text) = opencode_feature_annotations::selection_composer::file_excerpt(f) {
+        return Some(text);
+    }
     let c = owned(app, app.active_session_id()?, f.id.as_deref()?)?;
     match &c.placement {
         review::Placement::Line { excerpt, .. } if !excerpt.is_empty() => Some(excerpt),

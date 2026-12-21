@@ -13,6 +13,7 @@ mod codex_questions;
 mod diagnostics;
 mod driver;
 mod integrations;
+mod journal_watch;
 mod plan_wire;
 mod mcp;
 mod service;

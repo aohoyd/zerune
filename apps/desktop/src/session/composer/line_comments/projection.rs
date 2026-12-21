@@ -541,22 +541,16 @@ impl LineNotes<App> for Notes {
         self.drafts
             .text_selection(app, viewer, dragging, selected, tx)
     }
+    fn selection_changed(
+        &self, app: &mut App, viewer: &str, change: &rune::SelectionChange,
+        selected: Option<(&str, Range, bool)>, tx: &mut Tx,
+    ) {
+        self.drafts.selection_changed(app, viewer, change, selected, tx)
+    }
     fn handoff(&self, app: &mut App, path: &str, h: Handoff, tx: &mut Tx) {
         self.drafts.handoff(app, path, h, tx)
     }
-    fn plus(&self, app: &mut App, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
-        self.drafts.plus(app, path, side, line, tx)
-    }
-    fn plus_range(&self, app: &mut App, path: &str, range: Range, tx: &mut Tx) {
-        self.drafts.plus_range(app, path, range, tx)
-    }
-    fn plus_quiet(&self, app: &App) -> bool {
-        self.drafts.plus_quiet(app)
-    }
-    fn plus_quiet_on(&self, app: &App, path: &str) -> bool {
-        self.drafts.plus_quiet_on(app, path)
-    }
-    fn pointer_moved(&self, app: &mut App, tx: &mut Tx) {
-        self.drafts.pointer_moved(app, tx)
+    fn comment_line(&self, app: &mut App, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
+        self.drafts.comment_line(app, path, side, line, tx)
     }
 }

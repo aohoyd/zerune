@@ -36,7 +36,6 @@ pub struct DiffDocState {
     pub(crate) can_reload_working_tree: bool,
     pub(crate) syntax: Rc<DiffSyntax>,
     pub(crate) heights: RowHeights,
-    pub(super) plus_drag: rune_kit::line_selection::LineSelection<rune_kit::diff::DiffLine>,
     pub find: super::find::DiffFind,
     pub(crate) overview: super::overview::DiffOverview,
 }
@@ -53,13 +52,11 @@ impl std::fmt::Debug for DiffDocState {
 impl DiffDocState {
     pub fn scroll_offset(&self) -> Option<f32> { self.overview.scroll_offset() }
 
-    pub fn dragging_plus(&self) -> bool { self.plus_drag.tracking() }
-
     pub(crate) fn from_parts(mut state: DiffState, expand_mode: ExpandMode, hide_file_headers: bool, data: DiffSyntaxData, find_query: Option<String>) -> Self {
         if expand_mode == ExpandMode::Expand { state.set_gaps_expanded(true); }
         let syntax = DiffSyntax::from_data(state.shared_files(), data);
         state.set_highlight_provider(Rc::clone(&syntax) as Rc<dyn DiffHighlightProvider>);
-        let mut doc = Self { state, expand_mode, hide_file_headers, can_reload_working_tree: false, syntax, heights: RowHeights::default(), plus_drag: Default::default(), find: Default::default(), overview: Default::default() };
+        let mut doc = Self { state, expand_mode, hide_file_headers, can_reload_working_tree: false, syntax, heights: RowHeights::default(), find: Default::default(), overview: Default::default() };
         if let Some(q) = find_query { doc.seed_find(q); doc.refind(); }
         doc
     }
@@ -251,7 +248,6 @@ impl DiffDocState {
     }
 
     fn detach_for_swap(&mut self) {
-        self.plus_drag = Default::default();
         self.state.clear_highlight_provider();
         self.syntax.clear_files();
         self.heights.clear();

@@ -145,10 +145,11 @@ function create(deps) {
                 }
                 forgetVisit(effect.url);
             } else if (effect.type === "navigate") {
-                if (effect.tab === ADDRESS_NEW_TAB_ID) {
-                    const targetSid = newTabTarget.sessionId;
+                const newTab = effect.tab === ADDRESS_NEW_TAB_ID;
+                const targetSid = newTab ? newTabTarget.sessionId : null;
+                const navUrl = require("./file_address").resolve(effect.url, Sessions, targetSid);
+                if (newTab) {
                     const targetPane = newTabTarget.pane;
-                    const navUrl = effect.url;
                     const wasTyped = effect.typed;
                     task.spawn(async () => {
                         const openOpts = { url: navUrl };
@@ -163,9 +164,9 @@ function create(deps) {
                     const tab = Browser.Get(effect.tab);
                     if (tab != null) {
                         if (effect.typed) {
-                            typedNavs[effect.tab] = effect.url;
+                            typedNavs[effect.tab] = navUrl;
                         }
-                        tab.Navigate(effect.url);
+                        tab.Navigate(navUrl);
                     }
                 }
             }

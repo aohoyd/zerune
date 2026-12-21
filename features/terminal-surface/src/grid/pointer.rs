@@ -284,7 +284,7 @@ fn handle_drag(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, d: &mu
                         && t.session.selected_text().is_some()
                         && !links::is_url_at(&t.session.peek(), col, row) =>
                 {
-                    needs_outer |= t.retained.has_rendered_quote_corner();
+                    needs_outer |= t.retained.has_rendered_quote_range();
                     t.drag.set(TextDrag::Extending);
                     t.session.select(SelectionOp::Extend(GridPoint::Viewport { col, row }));
                 }
@@ -293,7 +293,7 @@ fn handle_drag(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, d: &mu
                     held = true;
                 }
                 Phase::Down => {
-                    needs_outer |= t.retained.has_rendered_quote_corner();
+                    needs_outer |= t.retained.has_rendered_quote_range();
                     let top = t.session.peek().scrollbar.offset as u32;
                     t.drag.set(TextDrag::Selecting { anchor: (col, top + u32::from(row)) });
                     match d.clicks {
@@ -325,8 +325,8 @@ fn handle_drag(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, d: &mu
                     let follow = !mods.alt && (primary_mod || mods.shift);
                     if prev_drag.is_selecting() && !extending && d.clicks == 1 && d.dx.hypot(d.dy) <= 3.0 && follow {
                         follow_link = true;
-                    } else if t.retained.has_rendered_quote_corner()
-                        || super::selection_corner(&t.session.peek()).is_some()
+                    } else if t.retained.has_rendered_quote_range()
+                        || super::selection(&t.session.peek()).is_some()
                         || t.session.selected_text().is_some()
                     {
                         needs_outer = true;
@@ -357,6 +357,13 @@ fn handle_drag(host: &mut dyn TerminalSurfaceHost, input: &ViewportInput, d: &mu
             }
         }
     };
+    if matches!(d.phase, Phase::Up)
+        && button == PointerButton::Primary
+        && !matches!(outcome, DragOutcome::FollowLink)
+        && (!input.reports || mods.shift)
+    {
+        host.terminal_selection_changed(&input.ws_key, &input.tab_id, tx);
+    }
     match outcome {
         DragOutcome::LiveOnly => tx.live_only(),
         DragOutcome::Retained(token) => tx.retained_only(token),

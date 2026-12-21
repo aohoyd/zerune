@@ -5,6 +5,7 @@ use rune::Tx;
 use rune_knobs::Knobs;
 
 use super::{FollowUp, Quotes, SendResult};
+use crate::selection_composer as selection;
 
 /// Object-safe host boundary for timeline/terminal quoting, composer comment cards, and the
 /// floating quote-comment editor.
@@ -21,6 +22,27 @@ pub trait QuoteHost: opencode_kernel::AppEnv {
     /// The session ID whose composer can currently accept a quote (`None` for read-only subagents,
     /// shell mode, non-session routes, or while Settings covers the window).
     fn quote_session(&self) -> Option<&str>;
+
+    /// Opt in to temporary selection drafts on the displayed server.
+    fn selection_server(&self) -> Option<&opencode_kit::servers::ServerKey> { None }
+
+    fn selection_alt(&self) -> bool { false }
+
+    /// Bounds and origin keys can be reused by different tabs in a pane.
+    fn selection_anchor_visible(&self, source: &selection::Source) -> bool {
+        match source {
+            selection::Source::Watched(super::Origin::MarkdownFile { path, .. }) => {
+                self.quote_session().is_some_and(|session| self.markdown_quote_visible(session, path))
+            }
+            _ => true,
+        }
+    }
+
+    fn selection_delivery(&self, _kind: selection::Kind) -> opencode_ui::compact_comment::selection::Delivery {
+        opencode_ui::compact_comment::selection::Delivery::Send
+    }
+
+    fn selection_event(&mut self, _event: selection::Event<'_>, _tx: &mut Tx) -> bool { false }
 
     /// Whether rendered Markdown file `(session, path)` is currently visible and rendered.
     fn markdown_quote_visible(&self, _session: &str, _path: &str) -> bool { false }

@@ -59,27 +59,30 @@ pub(super) fn restore(s: &mut App, rows: &[Value], ends: &serde_json::Map<String
                     merge_created(&mut s.sessions[i], info);
                 } else {
                     positions.insert(info.id.clone(), s.sessions.len());
-                    s.sessions.push(info);
+                    s.push_session(info);
                 }
             }
-            Some("rewind") => { if let Some(i) = position { s.sessions[i].set_revert(event["boundary"].as_str().map(str::to_owned)); } }
+            Some("rewind") => {
+                if let Some(i) = position {
+                    s.write_session_meta_at(i, |info| info.set_revert(event["boundary"].as_str().map(str::to_owned)));
+                }
+            }
             Some("sessionStarted") => super::native_sessions::observe(s, id, event),
             Some("titleChanged") => {
                 if let (Some(i), Some(title)) = (position, event["title"].as_str()) {
-                    s.sessions[i].title = title.into();
+                    s.write_session_meta_at(i, |info| info.title = title.into());
                     s.rename_home_project_session(&here, id, title);
                     renamed = true;
                 }
             }
             Some("archiveChanged") => {
                 if let Some(i) = position {
-                    let info = &mut s.sessions[i];
                     archive_changes.insert(id);
                     if event["archived"] == true {
-                        info.set_archived(OptTimestamp::some(at));
-                        if info.parent.is_none() { archived.push(i); }
+                        s.write_session_meta_at(i, |info| info.set_archived(OptTimestamp::some(at)));
+                        if s.sessions[i].parent.is_none() { archived.push(i); }
                     } else {
-                        info.set_archived(OptTimestamp::NONE);
+                        s.write_session_meta_at(i, |info| info.set_archived(OptTimestamp::NONE));
                         unarchived = true;
                     }
                 }
@@ -91,20 +94,22 @@ pub(super) fn restore(s: &mut App, rows: &[Value], ends: &serde_json::Map<String
                     .is_some_and(|through| super::history::applied_after(s, id, through)) => {}
             Some("sidebarBusy") => {
                 if let Some(i) = position {
-                    let info = &mut s.sessions[i];
-                    info.updated = at;
-                    info.busy = OptTimestamp::some(at);
-                    info.set_outcome(None);
+                    s.write_session_meta_at(i, |info| {
+                        info.updated = at;
+                        info.busy = OptTimestamp::some(at);
+                        info.set_outcome(None);
+                    });
                     s.running.insert(id.into());
                 }
             }
             Some("sidebarIdle") => {
                 if let Some(i) = position {
-                    let info = &mut s.sessions[i];
-                    info.updated = at;
-                    info.idle = OptTimestamp::some(at);
-                    let failed = event["failed"].as_i64() == Some(1);
-                    info.set_outcome(Some(super::timeline::outcome(event["status"].as_str(), failed)));
+                    s.write_session_meta_at(i, |info| {
+                        info.updated = at;
+                        info.idle = OptTimestamp::some(at);
+                        let failed = event["failed"].as_i64() == Some(1);
+                        info.set_outcome(Some(super::timeline::outcome(event["status"].as_str(), failed)));
+                    });
                     s.running.remove(id);
                 }
             }

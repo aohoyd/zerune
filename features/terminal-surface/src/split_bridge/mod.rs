@@ -5,7 +5,7 @@
 //! has no `build.rs` check-cfg for split web builds. Native builds bypass this module completely.
 //! `opencode-desktop` calls [`install_for`] inside `register_global_hooks` (before Frame 0 on
 //! unsplit web builds, and inside `load_terminal_surface_module` before returning
-//! `TerminalSurfaceModule` on split builds) to register the five erased [`TerminalSurfaceHost`]
+//! `TerminalSurfaceModule` on split builds) to register the four erased [`TerminalSurfaceHost`]
 //! callbacks, while the remaining helpers forward directly to their crate-local implementations.
 
 #![forbid(unsafe_code)]
@@ -20,8 +20,6 @@ use rune::machine::Attempt;
 use rune::{Cx, El, PointerPress, Tx};
 use terminal::TerminalSnapshot;
 
-use crate::grid::QuoteSource;
-use crate::grid::quote;
 use crate::{TerminalSurfaceHost, TerminalTab, find, links, menu, narrow, osc8, paste, rename, touch_keys};
 
 /// Constant overlay generation (always `0` now that overlays load with `terminal_surface`).
@@ -116,21 +114,6 @@ pub(crate) fn touch_keys_bar<H: TerminalSurfaceHost + 'static>(
 #[inline]
 pub(crate) fn narrow_view<H: TerminalSurfaceHost + 'static>(s: &H, p: &Pal, sid: &str) -> El {
     narrow::view_any::<H>(s, p, sid)
-}
-
-#[inline]
-pub(crate) fn quote_bar(p: &Pal, ws_key: &str, tab_id: &str, cell: (f32, f32)) -> Option<El> {
-    core_ops::quote_bar(p, ws_key, tab_id, cell)
-}
-
-#[inline]
-pub(crate) fn quote_origin(
-    snap: &TerminalSnapshot,
-    source: QuoteSource,
-    cell_h: f32,
-    row_offset: u16,
-) -> Option<El> {
-    quote::origin_impl(snap, source, cell_h, row_offset)
 }
 
 #[inline]

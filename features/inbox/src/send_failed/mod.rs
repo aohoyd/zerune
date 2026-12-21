@@ -48,7 +48,6 @@ pub trait SendFailedHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback
     fn unsent_untracked(&self) -> &Log { self.unsent() }
     /// Mutable durable outbox log.
     fn unsent_mut(&mut self) -> &mut Log;
-
     /// Per-session server inbox items and waiting notices.
     fn inboxes(&self) -> &HashMap<String, Inbox>;
     /// Mutable per-session inbox map.
@@ -99,7 +98,8 @@ pub trait SendFailedHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback
     fn is_session_here(&self, session: &str) -> bool;
     /// Whether this window holds an active pending start for `session` (`Starts::has`).
     fn is_session_starting(&self, _session: &str) -> bool { false }
-
+    fn handles_rejection(&self, _id: &str) -> bool { false }
+    fn on_outbox_removed(&mut self, _session: &str, _id: &str) {}
     /// Active composer text editor.
     fn composer(&self) -> &TextEdit;
     /// Mutable active composer text editor.

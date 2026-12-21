@@ -175,7 +175,6 @@ function attach(e, key, files, live, redraw, current) {
         e.pause();
         context.clear();
         // A new patch group has its own native tree even within the same request.
-        e.env.cache[e.viewKey]?.tree.Close();
         delete e.env.cache[e.viewKey];
         e.preview?.Close();
     };

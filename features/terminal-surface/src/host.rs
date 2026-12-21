@@ -200,6 +200,9 @@ pub trait TerminalSurfaceHost: opencode_kernel::AppEnv + opencode_kernel::AppFee
     fn read_clipboard_for_paste(&mut self, ws_key: String, tab_id: String, tx: &mut Tx) {
         let _ = (ws_key, tab_id, tx);
     }
+    /// The primary drag ended or a keyboard/menu action changed the native selection.
+    /// Hosts can mount their own overlay without rebuilding the terminal canvas on hover.
+    fn terminal_selection_changed(&mut self, _workspace: &str, _tab: &str, _tx: &mut Tx) {}
     /// Whether `selected` text may currently be quoted into the composer.
     fn can_quote_terminal_selection(&self, selected: &str) -> bool {
         let _ = selected;

@@ -19,6 +19,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::{Value, json};
 
 pub struct Store(Connection);
+pub const UPDATE_PAGE: usize = 512;
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self> {
@@ -184,9 +185,9 @@ impl Store {
 
     pub fn updates(&self, after: i64) -> Result<Vec<(i64, Value)>> {
         let mut stmt = self.0.prepare(
-            "SELECT seq,session,message,body,CAST(at AS INTEGER) FROM events WHERE seq>? ORDER BY seq LIMIT 512",
+            "SELECT seq,session,message,body,CAST(at AS INTEGER) FROM events WHERE seq>? ORDER BY seq LIMIT ?",
         )?;
-        let rows = stmt.query_map([after], |r| {
+        let rows = stmt.query_map(params![after, UPDATE_PAGE], |r| {
             Ok((
                 r.get::<_, i64>(0)?,
                 r.get::<_, String>(1)?,

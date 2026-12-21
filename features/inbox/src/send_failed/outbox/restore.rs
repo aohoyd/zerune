@@ -33,6 +33,7 @@ pub fn restore_draft(host: &mut dyn SendFailedHost, sent: Sent) {
 }
 
 pub(crate) fn restore_rejection(host: &mut dyn SendFailedHost, id: &str) {
+    if host.handles_rejection(id) { return; }
     let Some(s) = host.unsent().get(id).cloned() else { return };
     if !host.is_session_here(&s.session) {
         // Its session's draft takes it back whole, files and quotes too, when that's empty.

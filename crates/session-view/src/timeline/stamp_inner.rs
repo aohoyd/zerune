@@ -584,6 +584,7 @@ pub(super) struct TurnTailHashInputs<'a> {
     pub(super) base: BaseStamp<'a>,
     pub(super) run: &'a str,
     pub(super) copy_id: &'a str,
+    pub(super) answer_diff: Option<crate::turn_diff::Summary>,
     pub(super) tail_detail: &'a super::super::TurnTailDetail,
     pub(super) reply: Option<usize>,
     pub(super) anchor: usize,
@@ -662,7 +663,7 @@ pub(super) fn hash_turn_tail_ver(t: &Transcript, inp: TurnTailHashInputs<'_>) ->
         ),
         (inp.lane, working_ver, inp.fade_ver, frozen.as_deref()),
         tail_geom,
-        (inp.sources, inp.favicons, inp.meta),
+        (inp.sources, inp.favicons, inp.meta, inp.answer_diff),
         (inp.hint, inp.footer_ver, footer_info, inp.turn_media_ver),
     );
     hash_content_ver(TAG_TURN_TAIL, ver)
@@ -670,6 +671,7 @@ pub(super) fn hash_turn_tail_ver(t: &Transcript, inp: TurnTailHashInputs<'_>) ->
 
 #[derive(Clone, Copy)]
 pub(super) struct TailHashCall<'a> {
+    pub(super) answer_diff: Option<crate::turn_diff::Summary>,
     pub(super) t: &'a Transcript,
     pub(super) ctx: &'a TimelineRowCtx,
     pub(super) base: BaseStamp<'a>,
@@ -751,7 +753,7 @@ pub(super) fn user_mentions_hash(s: &dyn SigHashOps, id: &str, text: &ProseText)
 
 #[inline(never)]
 pub(super) fn turn_tail_ver_hash(s: &dyn SigHashOps, c: &TailHashCall<'_>) -> u64 {
-    let TailHashCall { t, ctx, base, row_key, reply, anchor, tail_detail } = *c;
+    let TailHashCall { t, ctx, base, row_key, reply, anchor, tail_detail, answer_diff } = *c;
     let run = &tail_detail.run;
     let session = t.session.as_str();
     let copy_id = t.messages[reply.unwrap_or(anchor)].id();
@@ -785,7 +787,7 @@ pub(super) fn turn_tail_ver_hash(s: &dyn SigHashOps, c: &TailHashCall<'_>) -> u6
     hash_turn_tail_ver(
         t,
         TurnTailHashInputs {
-            ctx, base, run, copy_id, tail_detail, reply, anchor, is_active, copied, lane, fade_ver,
+            ctx, base, run, copy_id, answer_diff, tail_detail, reply, anchor, is_active, copied, lane, fade_ver,
             sources, favicons, meta, hint, footer_ver, turn_media_ver, working: w, knobs: s.knobs(),
         },
     )

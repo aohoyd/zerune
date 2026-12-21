@@ -25,6 +25,7 @@ use self::paint::{hovered_link_state, render_cursor, render_hovered_links};
 pub(crate) use self::pointer::poll_edge_scroll;
 use self::pointer::{ViewportInput, attach_text_drag, attach_viewport_handlers, render_scrollbar};
 pub use self::quote::{QuotePlace, QuoteSource};
+pub(crate) use self::quote::{Selection, selection};
 use self::rows::build_rows;
 pub use self::rows::{clear_idle_rows, trim_hidden_rows};
 pub(crate) use self::rows::{
@@ -275,7 +276,7 @@ fn populate_screen_layer(
     let mark = tab
         .quote_source
         .get()
-        .and_then(|source| quote::origin(snap, source, cfg.cell_h, row_offset));
+        .and_then(|source| quote::origin(snap, source, cfg.cell_w, cfg.cell_h, row_offset));
     if mark.is_none() {
         tab.quote_source.set(None);
     }
@@ -288,14 +289,12 @@ struct ViewportPrep {
     screen_cfg: ScreenIslandCfg,
     row_offset: u16,
     ime_pos: Option<(u16, u16)>,
-    quote_pos: Option<(f32, f32)>,
     canvas_base: El,
     outer_base: El,
 }
 
 #[inline(never)]
 fn prepare_viewport(
-    host: &dyn TerminalSurfaceHost,
     ws_key: &str,
     tab: &TerminalTab,
     (snap_gen, snap): (u64, &Arc<TerminalSnapshot>),
@@ -355,27 +354,6 @@ fn prepare_viewport(
         shown,
         narrow,
     };
-    // Quote: a settled selection offers to go into the composer, under its last line (above
-    // when that's the screen's bottom), as Desktop's `TerminalQuote` does.
-    let quote_pos = (!tab.drag.get().is_selecting())
-        .then(|| {
-            let selected = tab.session.selected_text()?;
-            host.can_quote_terminal_selection(&selected)
-                .then(|| selection_corner(snap))
-                .flatten()
-        })
-        .flatten()
-        .and_then(|(left, last)| {
-            let vis_last = last.checked_sub(row_offset)?;
-            let below = f32::from(vis_last.saturating_add(1)) * layout.cell_h + 6.0;
-            let y = if below + 28.0 > avail_h {
-                (f32::from(vis_last) * layout.cell_h - 34.0).max(0.0)
-            } else {
-                below
-            };
-            let x = (f32::from(left) * layout.cell_w).min((clip_w - 90.0).max(0.0));
-            Some((x, y))
-        });
     let canvas_base = with_prefixed_key("terminal-canvas-", &tab.id, |k| el().key(k))
         .w(clip_w)
         .h(avail_h)
@@ -397,7 +375,6 @@ fn prepare_viewport(
         screen_cfg,
         row_offset,
         ime_pos,
-        quote_pos,
         canvas_base,
         outer_base,
     }
@@ -415,7 +392,6 @@ struct ViewportArgs<'a> {
 trait ViewportOps {
     fn wire_text_target(&self, target: El, tab: &TerminalTab, input: ViewportInput) -> El;
     fn attach_screen_island(&self, el: El, region: &RetainedRegion, cfg: ScreenIslandCfg) -> El;
-    fn render_quote_bar(&self, p: &Pal, ws_key: &str, tab_id: &str, cell: (f32, f32)) -> Option<El>;
     fn attach_viewport_handlers(&self, outer: El, input: ViewportInput) -> El;
     fn render_scrollbar(&self, p: &Pal, ws_key: &str, tab_id: &str, sb: &ScrollbarSnapshot, body_h: f32) -> El;
     fn attach_scrollbar_island(&self, el: El, region: &RetainedRegion, cfg: ScrollbarIslandCfg) -> El;
@@ -433,17 +409,6 @@ impl<H: TerminalSurfaceHost + 'static> ViewportOps for H {
         el.retained(region, move |host: &H, cx: &mut Cx<H>| {
             build_screen_island(host, cx, &cfg)
         })
-    }
-
-    fn render_quote_bar(&self, p: &Pal, ws_key: &str, tab_id: &str, cell: (f32, f32)) -> Option<El> {
-        #[cfg(target_arch = "wasm32")]
-        {
-            crate::split_bridge::quote_bar(p, ws_key, tab_id, cell)
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            Some(quote::render_bar_impl::<H>(p, ws_key, tab_id, cell))
-        }
     }
 
     fn attach_viewport_handlers(&self, outer: El, input: ViewportInput) -> El {
@@ -488,7 +453,7 @@ fn render_viewport_inner(
 ) -> El {
     let ViewportArgs { ws_key, tab, snap_gen, snap, layout, flags } = args;
     let a11y_active = flags.3;
-    let prep = prepare_viewport(s, ws_key, tab, (snap_gen, snap), layout, flags);
+    let prep = prepare_viewport(ws_key, tab, (snap_gen, snap), layout, flags);
     let (clip_w, avail_h) = (prep.screen_cfg.clip_w, prep.screen_cfg.avail_h);
 
     let canvas_layer = if a11y_active {
@@ -522,17 +487,12 @@ fn render_viewport_inner(
             ops.wire_text_target(el().w(clip_w).h(avail_h), tab, prep.text_input).child(screen_island);
         prep.canvas_base.child(rows_host)
     };
-    let quote = prep.quote_pos.and_then(|pos| {
-        ops.render_quote_bar(p, ws_key, &tab.id, (layout.cell_w, layout.cell_h))
-            .map(|bar| (pos, bar))
-    });
     let canvas_layer = finish_canvas_layer(
         s,
         tab,
         snap,
         &prep.screen_cfg,
         prep.ime_pos,
-        quote,
         canvas_layer,
     );
 
@@ -647,18 +607,4 @@ fn build_marks_island<H: TerminalSurfaceHost + 'static>(
         cx.system_increased_contrast(),
     );
     build_marks_island_dyn(host, &p, cfg)
-}
-
-/// The selection's last row and the first selected column on it.
-pub(crate) fn selection_corner(snap: &TerminalSnapshot) -> Option<(u16, u16)> {
-    snap.screen_rows
-        .iter()
-        .enumerate()
-        .rev()
-        .find_map(|(r, row)| {
-            row.bg_spans
-                .iter()
-                .find(|s| s.selected)
-                .map(|s| (s.start_col, r as u16))
-        })
 }

@@ -15,7 +15,6 @@ pub(super) struct ViewMeasure {
     pub(super) measured: Option<f32>,
     pub(super) chip: Option<[f32; 4]>,
     pub(super) scroll: Option<[f32; 4]>,
-    pub(super) dock: Option<[f32; 4]>,
     pub(super) anchor_origin: Option<[f32; 4]>,
     pub(super) reduced_motion: bool,
     pub(super) hover_none: bool,
@@ -43,12 +42,11 @@ pub(super) fn resolve_editor_layout(host: &dyn QuoteHost, m: &ViewMeasure) -> Ed
     let opening = q.opening.get();
     let height = m.measured.unwrap_or(0.0);
     let rect = m.chip.map(shell).unwrap_or([GAP, m.vh - GAP, 0.0, 0.0]);
-    let header = if host.narrow() || !matches!(q.comment.anchor().map(|a| &a.bounds), Some(Bounds::Timeline(_))) { 0.0 } else { session_view::style::HEADER_H };
     let was = q.placing.get();
     let spot = q
         .comment
         .anchor()
-        .and_then(|a| (opening > 0.0).then(|| source_position(a, m, &shell, width, opening, header, was)).flatten());
+        .and_then(|a| (opening > 0.0).then(|| source_position(a, m, &shell, width, opening, was)).flatten());
     // The bottom edge stays where it opened as the draft grows upward. By its text it's drawn in
     // the timeline's band, so it goes out under the header or the composer with the text.
     let (band, left, bottom, available, place) = match spot {
@@ -94,13 +92,11 @@ struct Spot {
 /// while the text's row isn't laid out it waits past the band's edge the text left by.
 #[inline(never)]
 fn source_position(
-    a: &Anchor, m: &ViewMeasure, shell: &dyn Fn([f32; 4]) -> [f32; 4], width: f32, height: f32, header: f32, was: Placing,
+    a: &Anchor, m: &ViewMeasure, shell: &dyn Fn([f32; 4]) -> [f32; 4], width: f32, height: f32, was: Placing,
 ) -> Option<Spot> {
     let view = shell(m.scroll?);
     let (b_top, b_bottom, b_left, b_right) = (view[1], view[1] + view[3], view[0], view[0] + view[2]);
-    // The timeline runs on under the composer.
-    let dock = m.dock.map(shell).map_or(b_bottom, |d| d[1]);
-    let band = [b_top + header, (b_bottom.min(dock) - b_top - header).max(0.0)];
+    let band = [b_top, view[3]];
     let (high, low) = (band[0] + GAP, band[0] + band[1] - GAP - height);
     // A terminal's editor is drawn over the whole window, as official's (`fixed`, clamped to the
     // viewport): only its place is kept inside the pane.

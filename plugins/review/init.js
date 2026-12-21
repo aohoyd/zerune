@@ -270,7 +270,6 @@ module.exports = plugin.defineWindow((ctx) => {
 
     // A changed source or file set redraws the tab's title and the menu's count.
     ctx.Disposing.Connect(() => {
-        for (const entry of Object.values(env.cache)) entry.tree.Close();
         for (const doc of Object.values(env.docs)) {
             doc.Close();
         }

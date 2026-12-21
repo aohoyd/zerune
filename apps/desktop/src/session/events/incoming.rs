@@ -7,7 +7,6 @@ use std::collections::{HashMap, HashSet};
 use opencode_kit::client::{FlagsOutcome, Incoming, Ticket, TicketKind};
 use opencode_kit::model::{Project, SessionInfo};
 use rune::{Tracked, Tx};
-
 use crate::{App, Route, attachments, fork, permission, reconnect, status_toast, stop};
 mod batch;
 mod deleted;
@@ -96,6 +95,7 @@ fn react_heard(s: &mut App, h: &crate::events::Heard, motion_wanted: bool, need_
                 crate::pickers::saved::forget(s, id);
                 for del in &ids { crate::panels::width::forget_session_compact(s, del); }
                 s.forget_session_queues(&ids);
+                crate::quote::selection::forget(s, &server, Some(&ids));
                 crate::restore::prune_promoted_sessions(s, &server, &ids);
                 let open_here = match &*s.route { Route::Session { id: open, server: on } if *on == server => Some(open.clone()), _ => None };
                 let open_deleted = open_here.as_deref().is_some_and(|open| borrow_in(&ids, id_set.as_ref(), open).is_some());

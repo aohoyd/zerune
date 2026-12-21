@@ -83,8 +83,6 @@ pub struct CodeDocState {
     /// The line (1-based) the keyboard's line cursor is on: the view's one Tab stop, which Up
     /// and Down move (a roving tab index).
     pub(super) cursor: u32,
-    /// Line (1-based) currently under the pointer so `plus_button` mounts lazily on hover.
-    pub(super) hovered_line: Option<u32>,
     /// Counts Find's open, close, query and step transitions, so a `PoseOnly` scroll key
     /// (`CodeDocState::pose_scroll_key`) never replays rows lit for an earlier find state.
     pub(super) pose_epoch: u32,
@@ -149,7 +147,6 @@ impl CodeDocState {
             rev: 1,
             keys_rev: 1,
             cursor: 1,
-            hovered_line: None,
             pose_epoch: 0,
             max_cols_cache: Cell::new(None),
         };
@@ -178,7 +175,6 @@ impl CodeDocState {
         self.line_ids = fresh_line_ids(count);
         self.replaced_bands = 0..0;
         self.digits = digits_for(count);
-        self.hovered_line = None;
         self.reset_syntax_state(16);
         self.slab = Slab::Absent;
         self.prepare_slab();
@@ -236,10 +232,6 @@ impl CodeDocState {
             self.sync_fallback_count(&cache);
             cache.iter().filter_map(|(&c, ch)| ch.is_pending().then_some(c)).max()
         };
-        #[cfg(target_arch = "wasm32")]
-        crate::core_ops::file_retain_heights_prefix(self, prepared.prefix_rows);
-        #[cfg(not(target_arch = "wasm32"))]
-        self.retain_heights_prefix_impl(prepared.prefix_rows);
         // The old text, its folded copy, matches and evicted chunks are let go on a worker when
         // large: freeing a big file's is itself proportional to its size.
         let large = self.source.len() > 512 || !stale_chunks.is_empty();
@@ -254,9 +246,6 @@ impl CodeDocState {
         }
         self.digits = digits_for(self.line_count());
         self.cursor = self.cursor.min(self.lines().max(1));
-        if self.hovered_line.is_some_and(|n| n as usize > self.line_count()) {
-            self.hovered_line = None;
-        }
         self.find.restart();
         match prepared.find {
             Some(find) if self.find_open() => {
@@ -275,26 +264,6 @@ impl CodeDocState {
             }
         }
         self.bump_keys();
-    }
-
-    #[inline]
-    pub(crate) fn hovered_line(&self) -> Option<u32> {
-        self.hovered_line
-    }
-
-    pub(crate) fn set_hovered_line(&mut self, n: u32, inside: bool) -> bool {
-        let next = if inside {
-            Some(n)
-        } else if self.hovered_line == Some(n) {
-            None
-        } else {
-            return false;
-        };
-        if self.hovered_line == next {
-            return false;
-        }
-        self.hovered_line = next;
-        true
     }
 
     pub fn line_id(&self, n: u32) -> u32 { self.line_ids.get((n as usize).wrapping_sub(1)).unwrap_or(0) }
@@ -330,9 +299,6 @@ impl CodeDocState {
         let _ = self.content.step(ContentEvent::LoadedText { size });
     }
 
-    pub(crate) fn retain_heights_prefix_impl(&self, prefix: u32) {
-        self.heights.retain_prefix(prefix);
-    }
 
     #[inline]
     pub(crate) fn mounted_range(&self) -> (u32, u32) {
@@ -401,7 +367,6 @@ impl CodeDocState {
             self.reset_syntax_state(0);
             self.visible_bands.set(None);
             self.cursor_in_view.set(true);
-            self.hovered_line = None;
             self.matches = Vec::new();
             #[cfg(target_arch = "wasm32")]
             {
@@ -575,23 +540,6 @@ impl CodeDocState {
 
     /// A press on line `line`'s number (rune-kit's shared gesture, as Pierre's line numbers).
     pub(crate) fn press_line(&mut self, line: u32, shift: bool) { self.step_lines(LineEvent::Press { at: line, column: Column::Numbers, shift }); }
-
-    pub(super) fn press_plus(&mut self, n: u32) {
-        let before = self.lines.selected();
-        self.lines = crate::notes::begin_plus(n, before);
-        if self.lines.selected() != before {
-            self.rev += 1;
-        }
-    }
-
-    pub(super) fn plus_origin(&self) -> Option<u32> {
-        match self.lines {
-            LineSelection::Dragging { selected, .. } => Some(selected.start),
-            _ => None,
-        }
-    }
-
-    pub fn dragging_plus(&self) -> bool { self.plus_origin().is_some() }
 
     pub(super) fn move_line(&mut self, at: u32) {
         if self.line(at).is_some() {

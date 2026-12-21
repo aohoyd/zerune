@@ -2,6 +2,7 @@
 //! widget shell (`transitionLineCommentEditor`,
 //! `packages/ui/src/data-display/line-comment/machine.ts`, `line-comment.tsx`, `line-comment.css`).
 
+pub mod selection;
 mod shell;
 
 use opencode_kit::async_task::AsyncLatest;

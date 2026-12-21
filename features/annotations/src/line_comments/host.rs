@@ -54,16 +54,23 @@ fn text_selection_impl(
     viewer: &str,
     dragging: bool,
     selected: Option<(&str, Range, bool)>,
+    raw: Option<&rune::TextSelection>,
     tx: &mut Tx,
 ) {
     let event = if dragging {
         selection::Event::Press
     } else if let Some((path, range, backward)) = selected {
         selection::Event::Release(
-            selection::Offer { spot: notes.spot(host, path), range, viewer: viewer.to_owned(), backward },
+            selection::Offer::new(notes.spot(host, path), range, viewer, backward, raw),
             tx.clock(),
         )
     } else {
+        // A previous viewer can report its clear after the new viewer's release.
+        if matches!(&host.line_comments_untracked().selection,
+            selection::State::Settling { offer, .. } | selection::State::Shown(offer) if offer.viewer != viewer)
+        {
+            return;
+        }
         selection::Event::Clear
     };
     selection::dispatch(host, event, tx);
@@ -107,8 +114,9 @@ fn handoff_impl(notes: &Notes, host: &mut dyn LineCommentsHost, path: &str, h: H
     }
 }
 
-fn plus_impl(notes: &Notes, host: &mut dyn LineCommentsHost, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
+fn comment_line_impl(notes: &Notes, host: &mut dyn LineCommentsHost, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
     let spot = notes.spot(host, path);
+    if selection::edit_selected(host, &spot, side, line, tx) { return; }
     let current = host.line_comments().mode(&spot).gutter_selected();
     let range = current.filter(|r| r.contains(line, side)).unwrap_or(Range::line(line, side));
     line_comment(host, &spot, Event::DraftOpened(range), tx);
@@ -149,7 +157,12 @@ fn pointer_moved_impl(host: &mut dyn LineCommentsHost, tx: &mut Tx) {
 
 impl<H: LineCommentsHost + 'static> LineNotes<H> for Notes {
     fn text_selection(&self, s: &mut H, viewer: &str, dragging: bool, selected: Option<(&str, Range, bool)>, tx: &mut Tx) {
-        text_selection_impl(self, s, viewer, dragging, selected, tx);
+        text_selection_impl(self, s, viewer, dragging, selected, None, tx);
+    }
+
+    fn selection_changed(&self, s: &mut H, viewer: &str, change: &rune::SelectionChange, selected: Option<(&str, Range, bool)>, tx: &mut Tx) {
+        let raw = selected.and_then(|_| change.selection());
+        text_selection_impl(self, s, viewer, change.dragging(), selected, raw, tx);
     }
 
     fn version(&self, s: &H, path: &str) -> u64 {
@@ -192,24 +205,8 @@ impl<H: LineCommentsHost + 'static> LineNotes<H> for Notes {
         handoff_impl(self, s, path, h, tx);
     }
 
-    fn plus(&self, s: &mut H, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
-        plus_impl(self, s, path, side, line, tx);
-    }
-
-    fn plus_range(&self, s: &mut H, path: &str, range: Range, tx: &mut Tx) {
-        handoff_impl(self, s, path, Handoff::Ended(Some(range)), tx);
-    }
-
-    fn plus_quiet(&self, s: &H) -> bool {
-        s.line_comments().plus_quiet_for_matching(&self.server, &self.session, self.surface, |a, b| s.same_peer_key(a, b))
-    }
-
-    fn plus_quiet_on(&self, s: &H, path: &str) -> bool {
-        s.line_comments().plus_quiet_on_matching(&self.server, &self.session, self.surface, path, |a, b| s.same_peer_key(a, b))
-    }
-
-    fn pointer_moved(&self, s: &mut H, tx: &mut Tx) {
-        pointer_moved_impl(s, tx);
+    fn comment_line(&self, s: &mut H, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
+        comment_line_impl(self, s, path, side, line, tx);
     }
 
     fn pose_quiet(&self, s: &H, path: &str) -> bool {
@@ -526,9 +523,6 @@ pub fn code_doc_selection(doc: &CodeDocState) -> Option<Range> {
 
 /// Applies `range` to a [`CodeDocState`]'s line selection.
 pub fn set_code_doc_selection(doc: &mut CodeDocState, range: Option<Range>) {
-    // packages/desktop/features/annotations/src/line_comments/host.rs resyncs on
-    // every poll. Replaying a draft's old range mid-gesture cancels the new drag.
-    if doc.dragging_plus() { return; }
     doc.set_selection(range.map(|r| FileLineSelection { start: r.start, end: r.end }));
 }
 
@@ -560,7 +554,6 @@ pub fn diff_doc_file_selection(diffs: &DiffDocState, path: &str) -> Option<Range
 
 /// Applies `range` to a [`DiffDocState`]'s selection for file `path`.
 pub fn set_diff_doc_selection(diffs: &mut DiffDocState, path: &str, range: Option<Range>) {
-    if diffs.dragging_plus() { return; }
     let Some(file) = diffs.file_index(path) else { return };
     diffs.state.set_selection(range.map(|r| super::diff_selection(file, r)));
 }

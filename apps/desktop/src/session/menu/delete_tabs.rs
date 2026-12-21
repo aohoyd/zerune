@@ -172,6 +172,7 @@ impl App {
         if gone.is_empty() {
             return false;
         }
+        crate::quote::selection::forget(self, server, Some(gone));
         let gone_lookup = StrLookup::new(gone);
         let is_gone = |id: &str| gone_lookup.contains(id);
         let mut pending_changed = false;

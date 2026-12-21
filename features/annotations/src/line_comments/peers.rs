@@ -65,19 +65,8 @@ impl LineComments {
     }
 
     #[inline(never)]
-    pub(super) fn plus_quiet_for_matching_dyn(&self, server: &ServerKey, sid: &str, surface: Surface, same_peer: &SamePeer<'_>) -> bool {
-        self.plus_quiet.as_ref().is_some_and(|q| q.session == sid && q.surface == surface && same_peer(&q.server, server))
-    }
-
-    #[inline(never)]
-    pub(super) fn plus_quiet_on_matching_dyn(&self, server: &ServerKey, sid: &str, surface: Surface, path: &str, same_peer: &SamePeer<'_>) -> bool {
-        self.plus_quiet.as_ref().is_some_and(|q| q.session == sid && q.surface == surface && q.path == path && same_peer(&q.server, server))
-    }
-
-    #[inline(never)]
     pub(super) fn surface_version_matching_dyn(&self, server: &ServerKey, sid: &str, surface: Surface, same_peer: &SamePeer<'_>) -> u64 {
         let mut h = DefaultHasher::new();
-        self.plus_quiet_for_matching_dyn(server, sid, surface, same_peer).hash(&mut h);
         if let Some(s) = self.session_matching_dyn(server, sid, same_peer) {
             #[cfg(target_arch = "wasm32")]
             if !s.list.is_empty() || s.modes.get(&surface).is_some_and(|m| !m.is_empty()) {
@@ -104,14 +93,12 @@ impl LineComments {
     #[inline(never)]
     pub(super) fn file_version_matching_dyn(&self, server: &ServerKey, sid: &str, surface: Surface, path: &str, same_peer: &SamePeer<'_>) -> u64 {
         static IDLE: Mode = Mode::Idle;
-        let quiet = self.plus_quiet_on_matching_dyn(server, sid, surface, path, same_peer);
         let session = self.session_matching_dyn(server, sid, same_peer);
         let mode = session.map_or(&IDLE, |s| s.mode(surface, path));
-        if !quiet && matches!(mode, Mode::Idle) && session.is_none_or(|s| s.on_file(path).next().is_none()) {
+        if matches!(mode, Mode::Idle) && session.is_none_or(|s| s.on_file(path).next().is_none()) {
             return 0;
         }
         let mut h = DefaultHasher::new();
-        quiet.hash(&mut h);
         #[cfg(target_arch = "wasm32")]
         self.ui_ready.hash(&mut h);
         if let Some(s) = session { for c in s.on_file(path) { (&c.id, c.selection, &c.comment).hash(&mut h); } }
@@ -130,16 +117,14 @@ impl LineComments {
         self.by_server.iter().any(|(srv, sessions)| {
             same_peer(srv, server)
                 && (sessions.is_empty() || sessions.get(sid).is_some_and(|sc| sc.list.is_empty() || sc.has_transient()))
-        }) || self.plus_quiet.as_ref().is_some_and(|q| q.session == sid && same_peer(&q.server, server))
-            || self.mention_for.as_ref().is_some_and(|m| m.session == sid && same_peer(&m.server, server))
+        }) || self.mention_for.as_ref().is_some_and(|m| m.session == sid && same_peer(&m.server, server))
     }
 
     #[inline(never)]
     pub(super) fn has_prunable_sessions_dyn(&self, keep: &KeepSession<'_>) -> bool {
         self.by_server.iter().any(|(srv, sessions)| {
             sessions.is_empty() || sessions.iter().any(|(id, sc)| !keep(srv, id) && (sc.list.is_empty() || sc.has_transient()))
-        }) || self.plus_quiet.as_ref().is_some_and(|q| !keep(&q.server, &q.session))
-            || self.mention_for.as_ref().is_some_and(|m| !keep(&m.server, &m.session))
+        }) || self.mention_for.as_ref().is_some_and(|m| !keep(&m.server, &m.session))
     }
 
     #[inline(never)]
@@ -160,10 +145,6 @@ impl LineComments {
             if inner { changed = true; shrink_map(sessions, 8); }
             if sessions.is_empty() { changed = true; false } else { true }
         });
-        if self.plus_quiet.as_ref().is_some_and(|q| q.session == sid && same_peer(&q.server, server)) {
-            self.plus_quiet = None;
-            changed = true;
-        }
         if self.mention_for.as_ref().is_some_and(|m| m.session == sid && same_peer(&m.server, server)) {
             self.mention_for = None;
             self.mention_fetch.cancel();
@@ -193,10 +174,6 @@ impl LineComments {
             !sessions.is_empty()
         });
         changed |= self.by_server.len() != prev_servers;
-        if self.plus_quiet.as_ref().is_some_and(|q| !keep(&q.server, &q.session)) {
-            self.plus_quiet = None;
-            changed = true;
-        }
         if self.mention_for.as_ref().is_some_and(|m| !keep(&m.server, &m.session)) {
             self.mention_for = None;
             self.mention_fetch.cancel();
@@ -234,7 +211,6 @@ impl LineComments {
         self.by_server.keys().any(|k| same_peer(k, server))
             || self.has_server_mention_dyn(server, same_peer)
             || self.active_card_for_dyn(server, same_peer).is_some()
-            || self.plus_quiet.as_ref().is_some_and(|q| same_peer(&q.server, server))
             || self.has_server_selection_dyn(server, same_peer)
             || self.saved.has_legacy_for_server(server, same_peer)
             || (record_forgotten && self.saved.needs_forget_filter(server, same_peer))
@@ -270,7 +246,6 @@ impl LineComments {
         if record_forgotten { self.saved.record_forgotten(server, same_peer); }
         self.cancel_server_mention_dyn(server, same_peer);
         if self.active_card_for_dyn(server, same_peer).is_some() { self.active_card = None; }
-        if self.plus_quiet.as_ref().is_some_and(|q| same_peer(&q.server, server)) { self.plus_quiet = None; }
         if changed { self.bump_modes(); shrink_map(&mut self.by_server, 4); }
     }
 }

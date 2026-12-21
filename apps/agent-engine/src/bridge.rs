@@ -61,6 +61,7 @@ pub async fn ensure_running(path: &Path) -> Result<()> {
 pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()> {
     ensure_running(path).await?;
     let mut store = Store::open(path)?;
+    let mut changes = crate::journal_watch::Changes::new(path);
     let client = uuid::Uuid::new_v4().to_string();
     if snapshot {
         // A newly started manager takes its lock before it records interrupted
@@ -68,7 +69,7 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
         store.enqueue(&client, r#"{"id":"ready","op":"list"}"#)?;
         while store.replies(&client)?.is_empty() {
             anyhow::ensure!(running(path)?, "session manager stopped during startup");
-            tokio::time::sleep(Duration::from_millis(25)).await;
+            changes.wait().await;
         }
         let ends = store.replay_ends(cursor)?;
         let sidebar = if cursor == 0 {
@@ -94,7 +95,7 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
             if input.blocking_send(line).is_err() { break; }
         }
     });
-    let mut tick = tokio::time::interval(Duration::from_millis(50));
+    changes.more(); // Publish the initial snapshot and drain the existing journal.
     loop {
         tokio::select! {
             line=lines.recv() => {
@@ -117,7 +118,11 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
                 reply.publish(&store,&mut out)?;
                 out.flush()?;
             }
-            _=tick.tick() => {
+            _=checkouts.changed() => {
+                let mut out=io::stdout().lock();
+                if checkouts.publish(&mut out)? { out.flush()?; }
+            }
+            _=changes.wait() => {
                 let mut out=io::stdout().lock();
                 turns.publish(&store,&mut out)?;
                 checkouts.publish(&mut out)?;
@@ -125,6 +130,7 @@ pub async fn connect(path: &Path, mut cursor: i64, snapshot: bool) -> Result<()>
                     for reply in store.replies(&client)? {writeln!(out,"{reply}")?;outstanding=outstanding.saturating_sub(1);}
                 }
                 let mut updates = store.updates(cursor)?;
+                if updates.len() == crate::store::UPDATE_PAGE { changes.more(); }
                 crate::codex_model::recover(updates.iter_mut().map(|(_, row)| row));
                 for (seq,event) in updates {
                     writeln!(out,"{event}")?;

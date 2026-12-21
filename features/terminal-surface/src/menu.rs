@@ -6,7 +6,6 @@ use opencode_i18n::t;
 use rune::{PointerPress, Tx};
 use terminal::SelectionOp;
 
-use crate::grid::quote::QuoteSourceMode;
 #[cfg(target_arch = "wasm32")]
 use crate::split_bridge::core_ops;
 use crate::{ContextMenuEntry, ContextMenuSpec, TerminalSurfaceHost, find, input, ops};
@@ -101,14 +100,18 @@ pub(crate) fn open_impl(host: &mut dyn TerminalSurfaceHost, wk: &str, tid: &str,
         Box::new(move |host, pick, tx| match pick {
             Some("copy") => dispatch_action(host, &wk, &tid, MenuCoreAction::Copy, tx),
             Some("paste") => host.read_clipboard_for_paste(wk, tid, tx),
-            Some("select-all") => dispatch_action(host, &wk, &tid, MenuCoreAction::SelectAll, tx),
+            Some("select-all") => {
+                dispatch_action(host, &wk, &tid, MenuCoreAction::SelectAll, tx);
+                host.terminal_selection_changed(&wk, &tid, tx);
+            }
             Some("find") => find::open_impl(host, &wk, &tid),
             Some("quote") => {
-                #[cfg(target_arch = "wasm32")]
-                let taken = core_ops::take_selection_quote(host, &wk, &tid, QuoteSourceMode::Preserve);
-                #[cfg(not(target_arch = "wasm32"))]
-                let taken = crate::grid::quote::take_selection(host, &wk, &tid, QuoteSourceMode::Preserve);
-                if let Some((text, _)) = taken {
+                let text = ops::terminal_tab_mut(host, &wk, &tid).and_then(|t| {
+                    let text = t.session.selected_text()?;
+                    t.session.select(SelectionOp::Clear);
+                    Some(text)
+                });
+                if let Some(text) = text {
                     host.quote_terminal_selection(&text, None, tx);
                 }
             }

@@ -33,10 +33,10 @@ fn observe_narrow_selection<H: ReviewHost + 'static>(
 ) -> El {
     rows.on_selection_change(move |s: &mut H, change, tx| {
         let selected = extract_narrow_selection(change);
-        notes.text_selection(
+        notes.selection_changed(
             s,
             &viewer,
-            change.dragging(),
+            change,
             selected.as_ref().map(|(p, r, b)| (p.as_str(), *r, *b)),
             tx,
         );
@@ -117,7 +117,6 @@ mod flat_ops {
     pub(super) trait FlatListOps {
         fn wire_selection(&self, list: El, scroll_key: String) -> El;
         fn attach_virtual(&self, list: El, ctx: FlatBuildCtx, density: &'static str) -> El;
-        fn wire_pointer_move(&self, scroll: El) -> El;
     }
 
     const _: Option<&dyn FlatListOps> = None;
@@ -187,14 +186,7 @@ mod flat_ops {
             })
         }
 
-        fn wire_pointer_move(&self, scroll: El) -> El {
-            match self.0.clone() {
-                Some(n) => scroll.on_pointer_move_local(move |s: &mut H, _, tx: &mut Tx| {
-                    n.pointer_moved(s, tx)
-                }),
-                None => scroll,
-            }
-        }
+
     }
 }
 
@@ -300,7 +292,7 @@ fn list_virtual_inner(
     let list = ops.wire_selection(virtual_list_base(), scroll_key.clone());
     let list = ops.attach_virtual(list, ctx, density);
     let scroll = finish_virtual_list(p, scroll_key, list, keys_version);
-    ops.wire_pointer_move(scroll)
+    scroll
 }
 
 #[inline]
@@ -390,13 +382,7 @@ fn list_unwrapped<H: ReviewHost + 'static>(
             list.child(unwrapped_item_frame(&m.path, trig, open_children))
         },
     );
-    let scroll = list_container(p, scroll_key, items);
-    match notes {
-        Some(n) => {
-            scroll.on_pointer_move_local(move |s: &mut H, _, tx: &mut Tx| n.pointer_moved(s, tx))
-        }
-        None => scroll,
-    }
+    list_container(p, scroll_key, items)
 }
 
 /// An unwrapped file's unified diff, scrolling strictly sideways (`El::scroll_x`) inside the

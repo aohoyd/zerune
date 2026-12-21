@@ -10,6 +10,7 @@ use crate::{TabSession, TerminalSurfaceHost, TerminalTab, dir_name};
 pub enum KeyOutcome {
     Ignored,
     Consumed,
+    SelectionChanged,
     ConsumedResetBlink,
     /// Dispatched with the mobile touch-bar `Ctrl` latch applied; caller consumes `OneShot` and resets blink.
     ConsumedCtrlLatch,
@@ -190,7 +191,14 @@ pub fn dispatch_key(
     ctx: DispatchCtx,
     tx: &mut Tx,
 ) -> KeyOutcome {
-    let session = &tab.session;
+    dispatch_session_key(&tab.session, Some(tab), fixture, ev, ctx, tx)
+}
+
+/// Inline terminals own a session without a tab or a held-key registry.
+pub fn dispatch_session_key(
+    session: &TabSession, tab: Option<&TerminalTab>, fixture: Option<(&StreamHandle, &str)>,
+    ev: &KeyEvent, ctx: DispatchCtx, tx: &mut Tx,
+) -> KeyOutcome {
     let DispatchCtx { viewport_rows, option_meta, plugin_takes_chord, mode, ctrl_latched } = ctx;
     let platform = tx.key_platform();
     let action = if tx.key_repeat() { KeyAction::Repeat } else { KeyAction::Press };
@@ -211,9 +219,9 @@ pub fn dispatch_key(
                 if latched.mods.ctrl && !ctrl_held_on(ev.mods, platform) { flags |= MOD_FORCE_CTRL; }
                 if ev.mods.shift && !latched.mods.shift { flags |= MOD_STRIP_SHIFT; }
                 if latched.mods.shift && !ev.mods.shift { flags |= MOD_FORCE_SHIFT; }
-                send_to_terminal(tab, fixture, &latched, platform, action, physical, flags)
+                send_to_terminal((session, tab), fixture, &latched, platform, action, physical, flags)
             }
-            CtrlLatchKey::PassThroughConsume => send_to_terminal(tab, fixture, ev, platform, action, physical, 0),
+            CtrlLatchKey::PassThroughConsume => send_to_terminal((session, tab), fixture, ev, platform, action, physical, 0),
         };
         if out == KeyOutcome::ConsumedResetBlink {
             return KeyOutcome::ConsumedCtrlLatch;
@@ -221,7 +229,7 @@ pub fn dispatch_key(
     }
 
     if mode == DispatchMode::ForceTerminal {
-        return send_to_terminal(tab, fixture, ev, platform, action, physical, 0);
+        return send_to_terminal((session, tab), fixture, ev, platform, action, physical, 0);
     }
 
     let m = ev.mods;
@@ -328,7 +336,7 @@ pub fn dispatch_key(
 
     if Bind::TerminalSelectAll.matches_tx(ev, tx) {
         session.select(SelectionOp::All);
-        return KeyOutcome::Consumed;
+        return KeyOutcome::SelectionChanged;
     }
 
     // `⌘Backspace` kills the line (`\x15`, matching OpenCode Desktop `terminal-key-event.ts`).
@@ -382,7 +390,7 @@ pub fn dispatch_key(
             _ => (0, 1),
         };
         session.select(SelectionOp::Nudge { dx, dy });
-        return KeyOutcome::Consumed;
+        return KeyOutcome::SelectionChanged;
     }
     // `Shift+PageUp` / `Shift+PageDown` / `Shift+Home` / `Shift+End` scroll terminal scrollback.
     if m.shift && !m.ctrl && !m.alt {
@@ -407,14 +415,15 @@ pub fn dispatch_key(
         return KeyOutcome::ConsumedResetBlink;
     }
 
-    send_to_terminal(tab, fixture, ev, platform, action, physical, 0)
+    send_to_terminal((session, tab), fixture, ev, platform, action, physical, 0)
 }
 
 fn kitty_reports_events(session: &TabSession) -> bool {
     session.is_attached() && (session.peek().kitty_keyboard_flags & KITTY_REPORT_EVENTS) != 0
 }
 
-fn record_held_key(tab: &TerminalTab, action: KeyAction, physical: Option<PhysicalKeyCode>, key: GhosttyKey, unshifted: Option<u32>, mod_flags: u8) {
+fn record_held_key(tab: Option<&TerminalTab>, action: KeyAction, physical: Option<PhysicalKeyCode>, key: GhosttyKey, unshifted: Option<u32>, mod_flags: u8) {
+    let Some(tab) = tab else { return };
     if !kitty_reports_events(&tab.session) {
         if !tab.retained.held_keys_empty() {
             tab.retained.clear_held_keys();
@@ -468,7 +477,7 @@ pub(crate) fn take_release_key(tab: &TerminalTab, ev: &KeyEvent, option_meta: bo
 }
 
 fn send_to_terminal(
-    tab: &TerminalTab,
+    (session, tab): (&TabSession, Option<&TerminalTab>),
     fixture: Option<(&StreamHandle, &str)>,
     ev: &KeyEvent,
     platform: KeyPlatform,
@@ -477,9 +486,9 @@ fn send_to_terminal(
     mod_flags: u8,
 ) -> KeyOutcome {
     let Some(ki) = map_key_event(ev, platform, action) else { return KeyOutcome::Ignored };
-    reset_view(&tab.session);
+    reset_view(session);
     record_held_key(tab, action, physical, ki.key, ki.unshifted_codepoint, mod_flags);
-    tab.session.send_key(ki);
+    session.send_key(ki);
     if let Some((st, dir)) = fixture {
         echo_fixture_key(st, ev, dir_name(dir));
     }

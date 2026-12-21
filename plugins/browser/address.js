@@ -11,6 +11,7 @@
 // - Shift+Delete (or clicking a row's forget button) removes a history page from SQLite + recent.
 
 const history = require("./history");
+const files = require("./file_address");
 
 const address = {};
 
@@ -155,6 +156,9 @@ function listRows(text, pages, completing) {
     const typed = text.trim();
     if (typed === "") {
         return [];
+    }
+    if (files.isFileAddress(typed)) {
+        return [{ type: "address", text: typed, url: typed }];
     }
     const searchRow = { type: "search", text: typed, url: address.searchUrl(typed) };
     const pageRows = [];

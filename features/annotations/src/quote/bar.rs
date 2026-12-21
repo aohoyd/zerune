@@ -1,144 +1,91 @@
-//! The floating Quote button over a settled timeline selection, and the bar a terminal shares.
+//! Add a comment to a settled timeline or Markdown selection.
 
 use opencode_ui::virtual_key::with_prefixed_key;
 use rune::{Cx, El, TextStyle, Transition, Tx, icon, row, text};
 use session_view::composer::composer_fill;
 use session_view::palette::{Elevate as _, Pal};
 
-use super::{OUTLINE_QUOTE, QuoteHost, add, comment};
+use super::{OUTLINE_QUOTE, QuoteHost, comment, machine};
+use crate::selection_composer as composer;
+use opencode_ui::compact_comment::selection as ui;
 
-/// A selection under this many lines (and a half) is short: the button goes above it.
+/// Short selections prefer the space above the text.
 const SHORT_LINES: f32 = 3.0;
-const GAP: f32 = 8.0;
 
 const BUTTON: TextStyle = TextStyle::new(13.0, 530.0).lh(20.0).tracking(-0.04);
 const TOO_LONG: TextStyle = TextStyle::new(12.0, 440.0).lh(16.0);
 
-struct ToolbarMeasure {
-    origin: [f32; 2],
-    rects: Vec<[f32; 4]>,
-    view: [f32; 4],
-    size: Option<(f32, f32)>,
-    first_path: Option<String>,
-    first_origin: Option<[f32; 4]>,
-    hover_none: bool,
+/// The header is optional, even in a wide window. Assuming HEADER_H like
+/// packages/desktop/features/annotations/src/quote/editor/layout.rs can clip
+/// the editor for the first message when the header is absent.
+pub(crate) fn timeline_view<H>(cx: &Cx<H>, session: &str) -> Option<[f32; 4]> {
+    let [x, y, w, h] = with_prefixed_key("scroll-", session, |k| cx.window_layout(k))?;
+    let top = y + cx.layout_size("header-spacer").map_or(0.0, |size| size[1]);
+    let dock = cx.window_layout("composer-dock").or_else(|| cx.window_layout("dock"));
+    let bottom = dock.map_or(y + h, |d| d[1].min(y + h));
+    Some([x, top, w, (bottom - top).max(0.0)])
 }
 
-struct ToolbarPlacement {
-    x: f32,
-    y: f32,
-    opacity: f32,
-    truncated: bool,
-}
-
-fn place_toolbar(host: &dyn QuoteHost, m: ToolbarMeasure) -> Option<ToolbarPlacement> {
-    let q = host.quotes();
-    let offer = q.offer()?;
-    let [ox, oy] = m.origin;
-    let shell = |r: [f32; 4]| [r[0] - ox, r[1] - oy, r[2], r[3]];
-    let rects: Vec<[f32; 4]> = m.rects.into_iter().map(shell).collect();
-    let view = shell(m.view);
-    let (b_top, b_bottom, b_left, b_right) = (view[1], view[1] + view[3], view[0], view[0] + view[2]);
-    let unseen = || {
-        m.size.is_none().then_some(ToolbarPlacement {
-            x: 0.0,
-            y: 0.0,
-            opacity: 0.0,
-            truncated: offer.truncated,
-        })
-    };
-    let (Some(&first), Some(&last)) = (rects.first(), rects.last()) else { return unseen() };
-    let (top, bottom) = (first[1], last[1] + last[3]);
-    let visible: Vec<&[f32; 4]> = rects.iter().filter(|r| r[1] + r[3] > b_top.max(top) && r[1] < b_bottom.min(bottom)).collect();
-    if visible.is_empty() {
-        return unseen();
-    }
-    let left = visible.iter().map(|r| r[0]).fold(f32::INFINITY, f32::min);
-    let right = visible.iter().map(|r| r[0] + r[2]).fold(f32::NEG_INFINITY, f32::max);
-    let short = bottom - top < first[3] * (SHORT_LINES + 0.5);
-    let (w, h) = m.size.unwrap_or((0.0, 0.0));
-    let above = top - h - GAP;
-    let below = bottom + GAP;
-    let fits_above = above >= b_top + GAP && top <= b_bottom;
-    let fits_below = below + h <= b_bottom - GAP && bottom >= b_top;
-    let sides = if short || offer.backward { [(fits_above, above), (fits_below, below)] } else { [(fits_below, below), (fits_above, above)] };
-    let y = sides.iter().find(|(fits, _)| *fits).map_or(b_bottom - h - GAP, |(_, y)| *y);
-    // Where the quoted lines stand from their first text, for an editor that replaces the bar.
-    if let (Some(path), Some(origin)) = (m.first_path, m.first_origin.map(shell)) {
-        let rel_rects = rects.iter().map(|r| [r[0] - origin[0], r[1] - origin[1], r[2], r[3]]).collect();
-        let bounds = match &offer.origin {
-            super::Origin::Timeline => comment::Bounds::Timeline(offer.session.clone()),
-            super::Origin::MarkdownFile { scroll_key, .. } => comment::Bounds::Element(scroll_key.clone()),
-        };
-        *q.placed.borrow_mut() = Some(comment::Anchor {
-            bounds,
-            path,
-            rects: rel_rects,
-            short,
-            backward: offer.backward,
-        });
-    }
-    let x = ((left + right - w) / 2.0).max(b_left + GAP).min((b_left + GAP).max(b_right - w - GAP));
-    let (x, y) = if m.hover_none { ((b_left + b_right - w) / 2.0, b_bottom - h - GAP) } else { (x, y) };
-    Some(ToolbarPlacement {
-        x,
-        y,
-        opacity: if m.size.is_some() { 1.0 } else { 0.0 },
-        truncated: offer.truncated,
-    })
-}
-
-/// The floating Quote button, over the settled selection: above a short or backward one, else
-/// under it, whichever fits in the timeline's viewport, centred on its visible lines.
+/// Like packages/desktop/features/annotations/src/quote/bar.rs, wait for
+/// measured text. A settling prior offer cannot act on the new selection.
 pub fn toolbar<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option<El> {
-    let offer = s.quotes().offer()?;
-    // Rune reads rects in layout points, before the zoomed shell's `El::scale`, and the shell
-    // sits centred in the window-sized root: take off its corner to get the shell's points.
-    let origin = cx.layout_with("zoomed", |r| [r[0], r[1]]).unwrap_or([0.0, 0.0]);
-    // The selection's boxes first, so a pass before the timeline's layout still re-runs when
-    // they arrive.
+    let q = s.quotes();
+    let machine::Toolbar::Shown(offer) = &q.toolbar else { return None };
+    let heard = q.selection.as_ref()?;
+    if heard.server.as_ref() != s.selection_server()
+        || (heard.server.is_some() && !composer::can_offer(s))
+        || !super::origin_valid(s, &offer.session, &offer.origin) {
+        return None;
+    }
     let rects = cx.selection_rects();
-    let view = match &offer.origin {
-        super::Origin::Timeline => with_prefixed_key("scroll-", &offer.session, |k| cx.window_layout(k))?,
+    let pane = match &offer.origin {
+        super::Origin::Timeline => timeline_view(cx, &offer.session)?,
         super::Origin::MarkdownFile { scroll_key, .. } => cx.window_layout(scroll_key)?,
     };
-    // Its own size, from the last layout. Unmeasured, it lays out unseen in the same pass the
-    // selection's boxes first arrive in, so the next pass has both.
-    let size = cx.layout_size("quote-toolbar").map(|[w, h]| (w, h));
-    // Prefer the first logical row's key, falling back to any mounted endpoint/mark key when the
-    // start of a multi-viewport virtualized selection scrolled offscreen before release.
-    let (first_path, first_origin) = s
-        .quotes()
-        .selection
-        .as_ref()
-        .and_then(|h| {
-            h.ident
-                .iter()
-                .map(|(p, _)| p.as_str())
-                .chain(h.source.iter().map(rune::TextMark::path))
-                .filter_map(|p| anchor_key(p, &offer.session, &offer.origin))
-                .find_map(|key| cx.window_layout(&key).map(|origin| (key, origin)))
-        })
-        .unzip();
-    let placed = place_toolbar(
-        s,
-        ToolbarMeasure {
-            origin,
-            rects,
-            view,
-            size,
-            first_path,
-            first_origin,
-            hover_none: cx.hover_none(),
-        },
-    )?;
-    Some(
-        bar_with::<H>(p, placed.truncated, |s: &mut H, tx: &mut Tx| add(s, !tx.mods().alt, tx))
-            .absolute(placed.x, placed.y)
+    let first = rects.first()?;
+    let last = rects.last()?;
+    let short = last[1] + last[3] - first[1] < first[3] * (SHORT_LINES + 0.5);
+    let preferred = if short || offer.backward { ui::Side::Above } else { ui::Side::Below };
+    let layout = composer::placement(cx, pane, &rects, preferred, None)?;
+    // A long selection can begin in a row already evicted from the virtual list.
+    *q.placed.borrow_mut() = heard.ident.iter().map(|(p, _)| p.as_str())
+        .chain(heard.source.iter().map(rune::TextMark::path))
+        .filter_map(|path| anchor_key(path, &offer.session, &offer.origin))
+        .find_map(|path| {
+            let at = cx.window_layout(&path)?;
+            let bounds = match &offer.origin {
+                super::Origin::Timeline => comment::Bounds::Timeline(offer.session.clone()),
+                super::Origin::MarkdownFile { scroll_key, .. } => comment::Bounds::Element(scroll_key.clone()),
+            };
+            Some(comment::Anchor {
+                bounds, path, short, backward: offer.backward,
+                rects: rects.iter().map(|r| [r[0] - at[0], r[1] - at[1], r[2], r[3]]).collect(),
+            })
+        });
+    if heard.server.is_none() {
+        let size = cx.layout_size("quote-toolbar");
+        let [w, h] = size.unwrap_or_default();
+        return Some(bar_with::<H>(p, offer.truncated, |host, tx| super::add(host, !tx.mods().alt, tx))
+            .absolute(layout.left + (layout.width - w) * 0.5, layout.top + (ui::OPENING - h) * 0.5)
             .unmirrored()
             .paint_contained_self()
-            .opacity(placed.opacity),
-    )
+            .opacity(if size.is_some() { 1.0 } else { 0.0 }));
+    }
+    let cfg = ui::Row {
+        phase: if offer.truncated { ui::Phase::TooLong } else { ui::Phase::Offer },
+        delivery: s.selection_delivery(composer::Kind::Quote),
+        alt: s.selection_alt(),
+        spellcheck: s.spellcheck(),
+        source: &offer.text,
+    };
+    let act = std::rc::Rc::new(|host: &mut H, input, tx: &mut Tx| {
+        composer::activate_watched(host, input, tx);
+    });
+    let size = cx.layout_size(ui::KEY);
+    Some(ui::row(p, layout, cfg, act, |el, _| el, None)
+        .on_any_press(move |host: &mut H, _, at, tx| {
+            if composer::outside(size, at) { super::dismiss(host, tx); }
+        }))
 }
 
 /// The element the quoted lines are measured from, which moves with them: the timeline row the
@@ -166,7 +113,7 @@ fn bar_button_shell(p: &Pal) -> El {
     row()
         .key("quote-add")
         .role("button")
-        .label_static(opencode_i18n::t!("session.quote.add"))
+        .label_static(opencode_i18n::t!("session.quote.addComment"))
         .help(opencode_i18n::t!("session.quote.addWithoutComment"))
         .help_keys([opencode_ui::keymap::modifier_label(rune::ChordMod::Alt)])
         .h(24.0)
@@ -175,7 +122,7 @@ fn bar_button_shell(p: &Pal) -> El {
         .center_y()
         .radius(4.0)
         .child(icon(&OUTLINE_QUOTE, 16.0).color(p.text))
-        .child(text(opencode_i18n::t!("session.quote.add")).font(BUTTON).color(p.text))
+        .child(text(opencode_i18n::t!("session.quote.addComment")).font(BUTTON).color(p.text))
 }
 
 fn bar_frame_shell(p: &Pal, truncated: bool, button: El) -> El {

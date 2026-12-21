@@ -7,6 +7,7 @@
 #![deny(unsafe_code)]
 
 pub(crate) mod split;
+pub(crate) mod selection;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod card_stories;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
@@ -154,6 +155,34 @@ impl QuoteHost for App {
 
     fn quotes_mut(&mut self) -> &mut Quotes {
         self.kernel.slots.get_mut(&QUOTE)
+    }
+
+    fn selection_server(&self) -> Option<&opencode_kit::servers::ServerKey> {
+        selection::server(self)
+    }
+
+    fn selection_alt(&self) -> bool {
+        // home_modifiers tracks Option/Alt even when the pointer stays still.
+        self.kernel.slots.get(&crate::home_search::HOME_SEARCH).alt_held
+    }
+
+    fn selection_anchor_visible(&self, source: &opencode_feature_annotations::selection_composer::Source) -> bool {
+        use opencode_feature_annotations::selection_composer::Source;
+        match source {
+            Source::Terminal { workspace, tab } => crate::terminal::selection::shown(self, workspace, tab),
+            Source::Watched(Origin::MarkdownFile { path, .. }) => {
+                self.quote_session().is_some_and(|session| self.markdown_quote_visible(session, path))
+            }
+            _ => true,
+        }
+    }
+
+    fn selection_delivery(&self, kind: selection::Kind) -> opencode_ui::compact_comment::selection::Delivery {
+        selection::policy(self, kind).delivery
+    }
+
+    fn selection_event(&mut self, event: selection::Event<'_>, tx: &mut Tx) -> bool {
+        selection::dispatch(self, event, tx)
     }
 
     fn quote_session(&self) -> Option<&str> {

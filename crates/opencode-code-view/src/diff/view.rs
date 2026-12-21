@@ -4,7 +4,6 @@
 mod narrow;
 
 use std::cell::RefCell;
-mod gesture;
 mod annotations;
 
 use std::io::Write as _;
@@ -15,8 +14,8 @@ use opencode_ui::palette::{Pal, kit};
 use opencode_ui::virtual_key::with_prefixed_key;
 use rune::{Color, El, SelectedText, TextStyle, Tx, col, el, icon, row, text};
 use rune_kit::diff::{
-    DiffLabel, DiffLook, DiffMode, DiffRowKind, DiffRowMeta, DiffSelectEvent, DiffSelectPhase,
-    DiffState, DiffView, FileDiff, FileStatus, FoldRow, LineRange, Side,
+    DiffLabel, DiffLook, DiffRowKind, DiffRowMeta, DiffSelectEvent, DiffSelectPhase,
+    DiffState, DiffView, FileDiff, FileStatus, FoldRow, Side,
 };
 use rune_kit::syntax::SyntaxTheme;
 
@@ -141,7 +140,7 @@ impl<S: 'static> DiffBuildOps for DiffBuildHooks<'_, S> {
     fn build_diff_view(&self, cfg: DiffViewConfig, p: &Pal, k: &rune_kit::Kit) -> El {
         let (sg, sm, mg) = (self.get.clone(), self.get_mut.clone(), self.get.clone());
         let mut dv = DiffView::new(move |s: &S| &(sg)(s).state, move |s: &mut S| &mut (sm)(s).state)
-            .key(cfg.key.clone()).look(cfg.look).syntax_theme(cfg.syntax).code_font(CODE_FONT)
+            .key(cfg.key).look(cfg.look).syntax_theme(cfg.syntax).code_font(CODE_FONT)
             .fold_row(FoldRow::LineInfo).labels(diff_label).sticky_headers(cfg.sticky_cap)
             .whole(cfg.whole).header_height(cfg.header_h).scroll_bar_styled(cfg.bar)
             .marks(move |s: &S, f, at| (mg)(s).find_marks(f, at));
@@ -153,25 +152,18 @@ impl<S: 'static> DiffBuildOps for DiffBuildHooks<'_, S> {
                 .on_visible_rows(move |s: &mut S, rows| on_diff_visible_rows((gm_vis)(s), rows));
         }
         if let (Some(notes), Some(gutters)) = (self.notes.clone(), cfg.gutters) {
-            if let Some(label) = notes.plus_label(self.s) {
-                dv = dv.labels(move |item| match item {
-                    DiffLabel::CommentLine => Some(label.clone()),
-                    other => diff_label(other),
-                });
-            }
-            let drag = gesture::Handles::new(self.get_mut.clone(), notes.clone(), cfg.key);
-            dv = bind_notes_hooks(dv, self.s, *p, self.get.clone(), notes, gutters, drag);
+            dv = bind_notes_hooks(dv, *p, self.get.clone(), notes, gutters);
         }
         dv.build(self.s, k)
     }
 
     fn wire_notes(&self, root: El) -> El {
         let Some(notes) = self.notes.clone() else { return root };
-        let (n2, sel_get, sel_key) = (notes.clone(), self.get.clone(), root.key_ref().unwrap_or("").to_owned());
+        let (sel_get, sel_key) = (self.get.clone(), root.key_ref().unwrap_or("").to_owned());
         root.on_selection_change(move |s: &mut S, change, tx| {
             let sel = extract_selection((sel_get)(s), change);
-            notes.text_selection(s, &sel_key, change.dragging(), sel.as_ref().map(|(p, r, b)| (p.as_str(), *r, *b)), tx);
-        }).on_pointer_move_local(move |s: &mut S, _, tx: &mut Tx| n2.pointer_moved(s, tx))
+            notes.selection_changed(s, &sel_key, change, sel.as_ref().map(|(p, r, b)| (p.as_str(), *r, *b)), tx);
+        })
     }
 
     fn build_rail(&self, p: &Pal, root_key: &str, sticky_cap: bool) -> Option<(El, Option<El>)> {
@@ -292,9 +284,8 @@ impl NoteGutters {
     }
 }
 
-fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, s: &S, pal: Pal, get: Get<S>, notes: Rc<dyn LineNotes<S>>, gutters: NoteGutters, drag: gesture::Handles<S>) -> DiffView<S> {
-    let quiet = notes.plus_quiet(s);
-    let (sg, sn, cg, cn, mg, mn) = (get.clone(), notes.clone(), get.clone(), notes.clone(), get.clone(), notes.clone());
+fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, pal: Pal, get: Get<S>, notes: Rc<dyn LineNotes<S>>, gutters: NoteGutters) -> DiffView<S> {
+    let (sg, sn, mg, mn) = (get.clone(), notes.clone(), get.clone(), notes.clone());
     let visible = notes.clone();
     dv.touch_select_code(true)
         .on_visible_file(move |s, file| visible.visible_file(s, file))
@@ -302,16 +293,10 @@ fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, s: &S, pal: Pal, get: Get<S>, n
             let Some(path) = state_ops::files(&(sg)(s).state).get(ev.file).map(|f| f.path().to_owned()) else { return };
             sn.handoff(s, &path, select_event_handoff(ev), tx);
         })
-        .comment_filter(move |_, _| !quiet)
-        .on_comment(move |s: &mut S, range: LineRange, tx: &mut Tx| {
-            if let Some(path) = state_ops::files(&(cg)(s).state).get(range.file).map(|f| f.path().to_owned()) { tx.instant(); cn.plus(s, &path, Some(range.start.side), range.start.line, tx); }
-        })
-        .marked_line(move |s: &S, f, side, line| state_ops::files(&(mg)(s).state).get(f).is_some_and(|file| mn.commented(s, file.path(), side, line)))
+        .marked_line(move |s: &S, f, side, line| (mg)(s).files().get(f).is_some_and(|file| mn.commented(s, file.path(), side, line)))
         .decorate_row(move |s: &S, meta: DiffRowMeta, row_el: El| {
             let doc = (get)(s);
-            let gutter = gutters.width(&doc.state, meta.file);
-            let line = if quiet { row_el } else { drag.decorate(doc, meta, gutter, pal.interactive, row_el) };
-            let line = decorate_notes_row::<S>(s, &pal, doc, notes.as_ref(), meta, gutter, line);
+            let line = decorate_notes_row::<S>(s, &pal, doc, notes.as_ref(), meta, &gutters, row_el);
             notes.decorate_diff(s, &pal, doc, meta, line)
         })
 }
@@ -342,7 +327,7 @@ fn decorate_notes_row<S: 'static>(s: &S, pal: &Pal, doc: &DiffDocState, notes: &
     let old = old_line.map_or_else(Vec::new, |n| notes.annotations(s, pal, path, Side::Old, n));
     let new = new_line.map_or_else(Vec::new, |n| notes.annotations(s, pal, path, Side::New, n));
     if old.is_empty() && new.is_empty() { return row_el; }
-    let ann = annotations::line(pal, doc, meta, gutter, old, new);
+    let ann = annotations::line(pal, doc, meta, gutters.width(&doc.state, meta.file), old, new);
     col().w_full().child(row_el.key("line")).child(DiffView::<S>::sticky_annotation(&doc.state, ann))
 }
 

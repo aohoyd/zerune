@@ -49,10 +49,7 @@ function evictSessions(env, keepSid) {
             oldDoc.Close();
             delete env.docs[oldSid];
         }
-        if (env.cache != null) {
-            env.cache[oldSid]?.tree.Close();
-            delete env.cache[oldSid];
-        }
+        delete env.cache[oldSid];
     }
 }
 
@@ -75,68 +72,43 @@ panel.doc = function (env, sid) {
     return doc;
 };
 
-// Each Tree() reserves a native handle. Keep one per document even when
-// packages/desktop/plugins/review/panel.js only needs its current Version().
-panel.tree = function (env, sid, doc = panel.doc(env, sid)) {
-    const entry = env.cache[sid] || (env.cache[sid] = { tree: doc.Tree() });
-    return entry.tree;
+// Filters are ui.fileTree props. Only SetFilter retains native handle state
+// (packages/desktop/apps/desktop/src/plugin_host/native/tree.rs).
+function entry(env, sid, doc) {
+    return env.cache[sid] || (env.cache[sid] = { tree: doc.Tree() });
+}
+
+panel.tree = function (env, sid) {
+    return entry(env, sid, panel.doc(env, sid)).tree;
 };
 
-// Single per-session cache deduplicating tree metadata (`kinds`, `marks`, `order` keyed on
-// `doc.Tree().Version()` / `Dep::DiffTree`) and full `files` snapshots (keyed on `doc.Version()`
-// / `Dep::Diff` only when `panel.cached` is asked for `files`).
+// Keep tree-only readers on Dep::DiffTree. A full snapshot also subscribes to
+// Dep::Diff and reuses path metadata across line-only changes.
+function snapshot(env, sid, doc, full) {
+    const cur = entry(env, sid, doc);
+    const version = full ? doc.Version() : null;
+    if (full && cur.filesVersion === version && cur.files != null) return cur;
+    const treeVersion = cur.tree.Version();
+    if (!full && cur.treeVersion === treeVersion) return cur;
+    const files = doc.Files();
+    if (cur.treeVersion !== treeVersion) {
+        const k = kinds.of(files);
+        cur.kinds = k;
+        cur.marks = kinds.marks(k);
+        cur.order = kinds.sorted(kinds.paths(files));
+        cur.treeVersion = treeVersion;
+    }
+    cur.filesVersion = version;
+    cur.files = full ? files : null;
+    return cur;
+}
+
 panel.cached = function (env, sid) {
-    const doc = panel.doc(env, sid);
-    const v = doc.Version();
-    const cur = env.cache[sid];
-    if (cur != null && cur.filesVersion === v && cur.files != null) {
-        return cur;
-    }
-    const files = doc.Files();
-    const tree = panel.tree(env, sid, doc);
-    const tv = tree.Version();
-    if (cur != null && cur.treeVersion === tv) {
-        cur.filesVersion = v;
-        cur.files = files;
-        return cur;
-    }
-    const k = kinds.of(files);
-    const built = {
-        tree,
-        treeVersion: tv,
-        filesVersion: v,
-        files,
-        kinds: k,
-        marks: kinds.marks(k),
-        order: kinds.sorted(kinds.paths(files)),
-    };
-    env.cache[sid] = built;
-    return built;
+    return snapshot(env, sid, panel.doc(env, sid), true);
 };
 
-// Memoizes `kinds`, `marks` and `order` per `doc.Tree().Version()` (`Dep::DiffTree`), so line-only
-// edits inside an already-modified file never re-marshal `doc.Files()` or dirty `review.changes`.
-panel.cachedTree = function (env, sid) {
-    const doc = panel.doc(env, sid);
-    const tree = panel.tree(env, sid, doc);
-    const tv = tree.Version();
-    const cur = env.cache[sid];
-    if (cur.treeVersion === tv) {
-        return cur;
-    }
-    const files = doc.Files();
-    const k = kinds.of(files);
-    const built = {
-        tree,
-        treeVersion: tv,
-        filesVersion: null,
-        files: null,
-        kinds: k,
-        marks: kinds.marks(k),
-        order: kinds.sorted(kinds.paths(files)),
-    };
-    env.cache[sid] = built;
-    return built;
+panel.cachedTree = function (env, sid, doc = panel.doc(env, sid)) {
+    return snapshot(env, sid, doc, false);
 };
 
 panel.cachedKinds = function (env, sid) {
@@ -393,9 +365,7 @@ function noGit(env) {
 
 // Shared with the forge view, following packages/session-ui/src/v2/components/session-review-v2.tsx.
 // The sidebar: its header (source, totals, Open in without changes), the filter and the tree.
-function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, allowed, base, threads) {
-    const totals = doc.Totals();
-    const status = doc.Status();
+function sidebar(env, view, sid, doc, cur, active, status, totals, side, compact, allowed, base, threads) {
     const query = env.filter.Text();
     const themeKey = `${env.Theme.Current().id}:${String(view.dark)}`;
     const look = `${env.I18n.Locale().id}:${themeKey}`;
@@ -445,7 +415,7 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
             }),
         ])
     );
-    const listVer = query === "" ? treeVer : doc.Version();
+    const listVer = query === "" ? cur.treeVersion : doc.Version();
     const list = view.Memo(
         "review-tree-slot",
         `${sid}:${status}:${totals.files}:${JSON.stringify([allowed, threads?.counts, threads?.general.length, threads?.statusLabel])}:${query}:${active || ""}:${listVer}:${String(compact)}:${look}`,
@@ -478,10 +448,10 @@ function sidebar(env, view, sid, doc, marks, active, treeVer, side, compact, all
             if (allowed?.length === 0 && !threads?.general.length)
                 return sidebarMessage("review-tree-empty", threads?.statusLabel || env.I18n.T("comments.noFileComments"), true);
             const treeProps = {
-                tree: panel.tree(env, sid, doc),
+                tree: cur.tree,
                 allowed: allowed || env.request?.paths,
                 filter: query,
-                kinds: marks,
+                kinds: cur.marks,
                 pt: 4,
                 grow: 1,
                 onSelect: (event) => {
@@ -690,7 +660,7 @@ panel.wide = function (env, view, props) {
     const sid = env.request?.viewKey || props.sessionId;
     const doc = panel.doc(env, sid);
     const status = doc.Status();
-    const cur = panel.cachedTree(env, sid);
+    const cur = panel.cachedTree(env, sid, doc);
     const base = baseControl(env, sid, doc);
     const { all, threads, allowed, order, active, single, count } = continuous.model(env, sid, doc, cur.order);
     const bar = env.Layout.PanelSidebar();
@@ -700,7 +670,7 @@ panel.wide = function (env, view, props) {
     const stacked = !!env.request && diffWidth < (bar.opened ? 460 : 720);
     const comments = continuous.navigation(env, sid, doc, order, active, threads);
     const main = [toolbar(env, view, sid, doc, order, active, bar.opened, cur.treeVersion, bar.side, compact, count, comments, base, stacked)];
-    const hasRows = doc.Totals().files > 0;
+    const totals = doc.Totals();
     if (env.notice) main.push(ui.text(env.notice, { px: 16, wrap: true, color: "text-weak" }));
     if (env.request) {
         const notice = env.request.contextNotice(all, continuous.expandMode(env, sid) === "expand");
@@ -720,7 +690,7 @@ panel.wide = function (env, view, props) {
         main.push(failed(env, view, doc, doc.Error() || ""));
     } else if (status === "no-vcs") {
         main.push(noGit(env));
-    } else if (!hasRows) {
+    } else if (totals.files === 0) {
         main.push(emptyChanges(env));
     } else {
         const diffProps = {
@@ -739,7 +709,7 @@ panel.wide = function (env, view, props) {
     if (base?.status) main.push(base.status);
     if (!bar.opened && !env.request) main.push(env.localFooter(sid, doc, threads, order));
     return ui.panelSidebar({ id: "review", maxWidth: maxW }, [
-        bar.opened ? sidebar(env, view, sid, doc, cur.marks, active, cur.treeVersion, bar.side, compact, allowed, base, threads) : ui.col({}, []),
+        bar.opened ? sidebar(env, view, sid, doc, cur, active, status, totals, bar.side, compact, allowed, base, threads) : ui.col({}, []),
         ui.col({ w: "full", h: "full" }, main),
     ]);
 };
@@ -755,7 +725,7 @@ panel.mobile = function (env, view, props) {
     const sid = props.sessionId;
     const doc = panel.doc(env, sid);
     const base = baseControl(env, sid, doc);
-    const { all, threads, order, count, single, active } = continuous.model(env, sid, doc, panel.cachedTree(env, sid).order);
+    const { all, threads, order, count, single, active } = continuous.model(env, sid, doc, panel.cachedTree(env, sid, doc).order);
     const controls = ui.row({ align: "center", minW: 0, shrink: true }, [
         panel.title(env, view, sid, "narrow-review-scope"),
         ...(base ? [base.button()] : []),

@@ -6,14 +6,8 @@ use super::{El, Inner, Tx, build::file_range};
 use crate::notes::Handoff;
 use rune::{Drag, Phase};
 
-#[derive(Clone, Copy, PartialEq)]
-pub(super) enum Origin {
-    Number,
-    Plus,
-}
-
 impl<S: 'static> Inner<S> {
-    pub(super) fn bind_gesture(&self, el: El, n: u32, origin: Origin) -> El {
+    pub(super) fn bind_gesture(&self, el: El, n: u32) -> El {
         let get = self.get_mut.clone();
         let notes = self.notes.clone();
         let path = self.meta.path.clone();
@@ -35,27 +29,13 @@ impl<S: 'static> Inner<S> {
                     let before = doc.selection();
                     doc.move_line(at);
                     let after = doc.selection();
-                    if origin == Origin::Number && before != after && let Some(notes) = notes {
+                    if before != after && let Some(notes) = notes {
                         notes.handoff(s, &path, Handoff::Selected(after.map(file_range)), tx);
                     }
                 });
                 return;
             }
             let doc = get(s);
-            if origin == Origin::Plus {
-                match d.phase {
-                    Phase::Down => doc.press_plus(n),
-                    Phase::Up if d.cancelled() => doc.cancel_line(),
-                    Phase::Up if doc.plus_origin() == Some(n) => {
-                        doc.release_line();
-                        if let (Some(notes), Some(range)) = (&notes, doc.selection()) {
-                            notes.plus_range(s, &path, file_range(range), tx);
-                        }
-                    }
-                    _ => {}
-                }
-                return;
-            }
             let before = doc.selection();
             let unselect = doc.unselecting();
             let ended = match d.phase {

@@ -4,9 +4,9 @@ const ui = require("@opencode/ui");
 
 const idle = { kind: "idle" };
 function step(state, event) {
-    if (event.kind === "close") return [idle, state.kind === "mounted" ? "release" : null];
-    if (state.kind === "mounted" && state.id === event.id) return [state];
-    return [{kind: "mounted", id: event.id, env: event.env}, state.kind === "mounted" ? "release" : null];
+    if (event.kind === "close") return idle;
+    if (state.kind === "mounted" && state.id === event.id) return state;
+    return {kind: "mounted", id: event.id, env: event.env};
 }
 
 // packages/desktop/plugins/review/init.js renders the active source. Only
@@ -29,12 +29,7 @@ function attach(ctx, local, panel, requests) {
     let state = idle;
     let source = idle;
     function dispatch(event) {
-        const [next, effect] = step(state, event);
-        const old = state;
-        state = next;
-        if (effect === "release") {
-            for (const entry of Object.values(old.env.cache)) entry.tree?.Close();
-        }
+        state = step(state, event);
     }
     function close(sid) {
         if (state.kind === "mounted" && (!sid || state.env.turn.sid === sid)) dispatch({kind: "close"});

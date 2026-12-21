@@ -375,6 +375,7 @@ fn on_rested(host: &mut dyn QuoteHost, tx: &mut Tx) {
 }
 
 trait QuoteEditorOps {
+    fn timeline_view(&self, session: &str) -> Option<[f32; 4]>;
     fn layout_size(&self, key: &str) -> Option<[f32; 2]>;
     fn zoomed_origin(&self) -> Option<[f32; 2]>;
     fn window_layout(&self, key: &str) -> Option<[f32; 4]>;
@@ -394,6 +395,7 @@ const _: Option<&dyn QuoteEditorOps> = None;
 struct HostQuoteEditor<'a, H>(&'a Cx<H>);
 
 impl<H: QuoteHost + 'static> QuoteEditorOps for HostQuoteEditor<'_, H> {
+    fn timeline_view(&self, session: &str) -> Option<[f32; 4]> { super::bar::timeline_view(self.0, session) }
     fn layout_size(&self, key: &str) -> Option<[f32; 2]> {
         self.0.layout_size(key)
     }
@@ -469,20 +471,19 @@ fn view_inner(s: &dyn QuoteHost, p: &Pal, ops: &dyn QuoteEditorOps) -> Option<El
     let measured = ops.layout_size("quote-comment").map(|[_, h]| h).filter(|h| *h > 0.0);
     let chip = ops.window_layout(&chip_key(key));
     let opening = if q.opening.get() == 0.0 { measured.unwrap_or(0.0) } else { q.opening.get() };
-    let (scroll, dock, anchor_origin) = match q.comment.anchor().filter(|_| opening > 0.0) {
+    let (scroll, anchor_origin) = match q.comment.anchor().filter(|_| opening > 0.0) {
         // The timeline runs on under the composer; a terminal's pane is its own.
         Some(a) => match &a.bounds {
             Bounds::Timeline(session) => (
-                ops.window_layout(&format!("scroll-{session}")),
-                ops.window_layout("composer-dock").or_else(|| ops.window_layout("dock")),
+                ops.timeline_view(session),
                 ops.window_layout(&a.path),
             ),
-            Bounds::Element(key) => (ops.window_layout(key), None, ops.window_layout(&a.path)),
+            Bounds::Element(key) => (ops.window_layout(key), ops.window_layout(&a.path)),
         },
-        None => (None, None, None),
+        None => (None, None),
     };
     let m = ViewMeasure {
-        vw, vh, origin, measured, chip, scroll, dock, anchor_origin,
+        vw, vh, origin, measured, chip, scroll, anchor_origin,
         reduced_motion: ops.is_reduced_motion(), hover_none: ops.hover_none(),
     };
     let layout = resolve_editor_layout(s, &m);

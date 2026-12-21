@@ -213,7 +213,8 @@ mcp.create = function (ctx, Browser, Layout) {
 
     function normalizeUrl(raw, sid) {
         try {
-            return Browser.NormalizeUrl(raw, sid);
+            const url = require("./file_address").resolve(raw, ctx.GetService("Sessions"), sid);
+            return Browser.NormalizeUrl(url, sid);
         } catch (err) {
             let msg = String(err && err.message !== undefined ? err.message : err).replace(/^runtime error: /, "");
             const firstLine = /^([^\r\n]+)/.exec(msg);

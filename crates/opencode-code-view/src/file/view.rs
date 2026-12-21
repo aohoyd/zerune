@@ -3,7 +3,7 @@
 use std::ops::Range;
 use std::rc::Rc;
 
-use rune::{Color, Drag, El, KeyEvent, ScrollSpec, Tx, col, rich, text, text_static};
+use rune::{Color, El, KeyEvent, ScrollSpec, Tx, col, rich, text, text_static};
 use rune_kit::diff::Side;
 use rune_kit::ScrollBar;
 use opencode_ui::palette::Pal;
@@ -127,9 +127,9 @@ struct CodeBuildHooks<'a, S: 'static> {
 }
 
 impl<S: 'static> CodeBuildOps for CodeBuildHooks<'_, S> {
-    fn notes_meta(&self, path: &str) -> (u64, bool, bool) {
-        self.notes.as_deref().map_or((0, false, true), |n| {
-            (n.version(self.s, path), n.plus_quiet_on(self.s, path), n.pose_quiet(self.s, path))
+    fn notes_meta(&self, path: &str) -> (u64, bool) {
+        self.notes.as_deref().map_or((0, true), |n| {
+            (n.version(self.s, path), n.pose_quiet(self.s, path))
         })
     }
 
@@ -198,12 +198,7 @@ impl<S: 'static> CodeBuildOps for CodeBuildHooks<'_, S> {
         })
     }
 
-    fn wire_pointer_move(&self, root: El) -> El {
-        match self.notes.clone() {
-            Some(notes) => root.on_pointer_move_local(move |s: &mut S, _, tx: &mut Tx| notes.pointer_moved(s, tx)),
-            None => root,
-        }
-    }
+
 }
 
 fn non_text_view(st: &CodeDocState, look: &CodeLook, p: &Pal, root_key: &str) -> Option<El> {
@@ -480,7 +475,7 @@ impl<S: 'static> CodeRowOps for CodeRowHooks<'_, S> {
         let (get_mut, notes, path) = (self.inner.get_mut.clone(), self.inner.notes.clone(), self.inner.meta.path.clone());
         el.on_key(move |s: &mut S, ev: &KeyEvent, tx: &mut Tx| {
             if build::is_line_comment_key(ev) && let Some(notes) = &notes {
-                notes.plus(s, &path, None, n, tx);
+                notes.comment_line(s, &path, None, n, tx);
                 return true;
             }
             build::on_line_key(get_mut(s), n, ev, tx)
@@ -488,7 +483,7 @@ impl<S: 'static> CodeRowOps for CodeRowHooks<'_, S> {
     }
 
     fn wire_gutter_drag(&self, gutter: El, n: u32) -> El {
-        self.inner.bind_gesture(gutter, n, gesture::Origin::Number)
+        self.inner.bind_gesture(gutter, n)
     }
 
     fn wire_code_tap(&self, code: El, n: u32) -> El {
@@ -506,18 +501,7 @@ impl<S: 'static> CodeRowOps for CodeRowHooks<'_, S> {
         })
     }
 
-    fn wire_row_hover(&self, line_el: El, n: u32) -> El {
-        let hover_mut = self.inner.get_mut.clone();
-        line_el.on_hover_change(move |s: &mut S, inside: bool, tx: &mut Tx| {
-            build::on_row_hover(hover_mut(s), n, inside, tx);
-        })
-    }
 
-    fn plus_button(&self, cell_w: f32, _label: &str, n: u32) -> Option<El> {
-        let notes = self.inner.notes.clone()?;
-        let plus = crate::notes::draggable_plus(&self.inner.meta.pal, cell_w, notes, self.inner.meta.path.clone(), None, n);
-        Some(self.inner.bind_gesture(plus, n, gesture::Origin::Plus))
-    }
 }
 
 impl<S: 'static> Inner<S> {

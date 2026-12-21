@@ -554,7 +554,11 @@ pub(crate) fn screen_version_impl(app: &App, session: &str) -> u64 {
     hash_workspace_meta(ws, &mut h);
     if let Some(ws) = ws {
         ws.tabs.iter().for_each(|t| {
-            crate::terminal::outer_shell_stamp(t).hash(&mut h);
+            let shell = crate::terminal::outer_shell_stamp(t);
+            shell.hash(&mut h);
+            if shell.has_quote_range() {
+                crate::quote::QuoteHost::quote_session(app).is_some().hash(&mut h);
+            }
             if a11y {
                 t.session.generation().hash(&mut h);
             }

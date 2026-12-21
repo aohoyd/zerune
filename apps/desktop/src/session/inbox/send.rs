@@ -213,6 +213,7 @@ impl App {
 
     fn send_prompt(&mut self, mode: SubmitMode, origin: PromptOrigin<'_>, tx: &mut Tx) {
         let clear_draft = !matches!(origin, PromptOrigin::Comment(_));
+        let selection_only = !clear_draft && crate::quote::selection::dispatching(self);
         let alternate = mode == SubmitMode::Alternate;
         // Held, not dropped, while the session still opens (`submit.rs`).
         if clear_draft && self.hold_submit(mode) { return; }
@@ -252,7 +253,7 @@ impl App {
                 return;
             }
         }
-        if matches!(mode, SubmitMode::Default | SubmitMode::InPlace) && self.retry_restored() {
+        if !selection_only && matches!(mode, SubmitMode::Default | SubmitMode::InPlace) && self.retry_restored() {
             if session_view::TimelineHost::smooth_timeline(self)
                 && !session_view::TimelineHost::reduced_motion(self)
             {
@@ -400,7 +401,7 @@ impl App {
             Some((_, args)) => args.clone(),
             None => opencode_kit::quote::model_text(&attachments::path_lines(&wire.text, &refs), &quotes),
         };
-        if command.is_none() && let Some(review) = crate::plugin_host::services::comments::reviews::prompt(self, &text) {
+        if !selection_only && command.is_none() && let Some(review) = crate::plugin_host::services::comments::reviews::prompt(self, &text) {
             text.push_str("\n\n");
             text.push_str(&review);
         }
@@ -482,7 +483,7 @@ impl App {
                 }
                 #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
                 if !saved_context.is_empty() { crate::queue::split::attach_pending_context(self, &local, saved_context); }
-                crate::plugin_host::composer_submitted(self, Some(id.clone()), sub_dir.clone(), sub_mode);
+                if !selection_only { crate::plugin_host::composer_submitted(self, Some(id.clone()), sub_dir.clone(), sub_mode); }
             } else if !saved_context.is_empty() {
                 self.composer_ext.attach.context.extend(saved_context);
             }
@@ -615,7 +616,7 @@ impl App {
                 sent
             }
         };
-        crate::plugin_host::composer_submitted(self, sub_sid.or_else(|| Some(id.clone())), sub_dir, sub_mode);
+        if !selection_only { crate::plugin_host::composer_submitted(self, sub_sid.or_else(|| Some(id.clone())), sub_dir, sub_mode); }
         // A prompt sent while a stop settles runs next, so its Working shows; keep a held stop
         // intact so cancelling an earlier in-flight prompt is not discarded before it lands.
         let holding = rune::Tracked::untracked(&self.stops).is_holding(&id);
@@ -661,7 +662,9 @@ impl App {
             }
             self.cancel_pending_draft_blobs(&id);
         }
-        crate::plugin_host::services::composer_state::on_composer_edit(self);
+        if !selection_only {
+            crate::plugin_host::services::composer_state::on_composer_edit(self);
+        }
         rune::marks::mark("send.landed");
     }
 
@@ -685,7 +688,7 @@ impl App {
         let before = self.newest_send(None);
         // What the composer holds steps aside while the comment goes on its own.
         let composer = std::mem::replace(&mut *self.composer, TextEdit::new(""));
-        let saved_lc = self.active_session_id().map(str::to_owned).and_then(|sid| {
+        let saved_lc = self.active_session_id().filter(|_| !crate::quote::selection::dispatching(self)).map(str::to_owned).and_then(|sid| {
             let server = self.comment_server_for_session(&sid);
             let list = self
                 .kernel

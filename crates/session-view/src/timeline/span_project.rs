@@ -613,10 +613,10 @@ pub(super) fn assistant_step_live(a: &model::Assistant, executing: bool) -> bool
         && (a.completed.is_none() || executing)
 }
 
-// As in packages/desktop/crates/session-view/src/timeline/span_project.rs,
-// place Changed files after the footer, including a tool-only turn with no reply.
+// Only steps without their own Copy footer need a separate summary row.
 fn answer_diff(host: &ProjectHost<'_>, t: &Transcript, out: &mut SpanBuilder, open: &Open) {
     let (Some(answers), Some(last)) = (host.answers, open.last_step) else { return };
+    if open.reply == Some(last) { return; }
     let Message::Assistant(a) = &t.messages[last.get()] else { return };
     if a.completed.is_none() || answers.for_answer(&a.id).is_none() { return; }
     out.push(RowSpec {

@@ -185,13 +185,14 @@ impl Payload {
                 Some((path, selected_source(s, f)))
             })
             .collect();
-        let review = crate::plugin_host::services::comments::reviews::prompt(s, &draft.entry.text);
+        let include_draft = !crate::quote::selection::dispatching(s);
+        let review = include_draft.then(|| crate::plugin_host::services::comments::reviews::prompt(s, &draft.entry.text)).flatten();
         Some(Self {
             draft,
             directory,
             server,
             mentions,
-            chat_context: super::references::ready(s).map(str::to_owned),
+            chat_context: include_draft.then(|| super::references::ready(s).map(str::to_owned)).flatten(),
             review,
             comment_sources,
         })

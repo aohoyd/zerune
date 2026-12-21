@@ -10,7 +10,7 @@
 //! A session's comments (`comments.tsx`) and its comment focus hand-off (`focus`) are the app's;
 //! each view keeps its own mode per file (`machine`).
 
-mod cards;
+pub(crate) mod cards;
 mod editor;
 pub mod focus;
 pub mod host;
@@ -402,9 +402,6 @@ pub struct LineComments {
     /// The composer card the user opened last (`activeContextID`) and its owning server, lit until
     /// clicked again.
     pub active_card: Option<(ServerKey, u64)>,
-    /// A box opened or closed at this spot under a pointer that hasn't moved since: the gutter's
-    /// `+` hides until it does (`LineNotes::plus_quiet`).
-    pub plus_quiet: Option<Spot>,
     /// What the database keeps of every session's list (`saved`).
     pub(crate) saved: saved::Saved,
     /// Whether the lazy line-comment UI chunk is ready on `wasm32` (hashed into non-empty
@@ -449,13 +446,13 @@ impl LineComments {
             .saturating_add(self.spare.text.capacity())
             .saturating_add(self.mention_for.as_ref().map_or(0, spot_b))
             .saturating_add(self.active_card.as_ref().map_or(0, |(srv, _)| srv.as_str().len()))
-            .saturating_add(self.plus_quiet.as_ref().map_or(0, spot_b))
             .saturating_add(self.reviews.estimated_bytes())
             .saturating_add(self.saved.estimated_bytes());
         match &self.selection {
             selection::State::Settling { offer, .. } | selection::State::Shown(offer) => {
                 total = total
                     .saturating_add(offer.viewer.capacity())
+                    .saturating_add(offer.selection_bytes())
                     .saturating_add(spot_b(&offer.spot));
             }
             selection::State::Idle | selection::State::Pressing => {}
@@ -610,14 +607,6 @@ impl LineComments {
     /// What `(server, sid)`'s comments and every view's boxes show, for the narrow Changes list.
     pub fn version(&self, server: &ServerKey, sid: &str) -> u64 { self.version_matching_dyn(server, sid, &peers::exact_peer) }
     #[inline] pub fn version_matching(&self, server: &ServerKey, sid: &str, same_peer: impl Fn(&ServerKey, &ServerKey) -> bool) -> u64 { self.version_matching_dyn(server, sid, &same_peer) }
-
-    /// Whether `plus_quiet` currently hides `+` buttons for `(server, sid, surface)`.
-    pub fn plus_quiet_for(&self, server: &ServerKey, sid: &str, surface: Surface) -> bool { self.plus_quiet_for_matching_dyn(server, sid, surface, &peers::exact_peer) }
-    #[inline] pub fn plus_quiet_for_matching(&self, server: &ServerKey, sid: &str, surface: Surface, same_peer: impl Fn(&ServerKey, &ServerKey) -> bool) -> bool { self.plus_quiet_for_matching_dyn(server, sid, surface, &same_peer) }
-
-    /// Whether `plus_quiet` currently hides `+` buttons for `(server, sid, surface, path)`.
-    pub fn plus_quiet_on(&self, server: &ServerKey, sid: &str, surface: Surface, path: &str) -> bool { self.plus_quiet_on_matching_dyn(server, sid, surface, path, &peers::exact_peer) }
-    #[inline] pub fn plus_quiet_on_matching(&self, server: &ServerKey, sid: &str, surface: Surface, path: &str, same_peer: impl Fn(&ServerKey, &ServerKey) -> bool) -> bool { self.plus_quiet_on_matching_dyn(server, sid, surface, path, &same_peer) }
 
     /// What `(server, sid)`'s comments and `surface`'s inline boxes show (`Dep::DiffView`, `Dep::NarrowReview`).
     pub fn surface_version(&self, server: &ServerKey, sid: &str, surface: Surface) -> u64 { self.surface_version_matching_dyn(server, sid, surface, &peers::exact_peer) }

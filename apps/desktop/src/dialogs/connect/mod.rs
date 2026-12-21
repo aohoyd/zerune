@@ -459,6 +459,7 @@ impl App {
         crate::plugin_host::clear_server_resources(self, key, false);
         if permanent {
             crate::session_viewed::forget_server(self, key);
+            crate::quote::selection::forget(self, key, None);
             if rune::Tracked::untracked(&self.turn_diffs).has_server(key) {
                 self.turn_diffs.forget_server(key);
             }

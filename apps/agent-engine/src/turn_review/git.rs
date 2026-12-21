@@ -1,15 +1,15 @@
 //! Only rev-parse and ls-files see the checkout. All writes and comparisons
 //! run inside a separate repository without user configuration or attributes.
+use crate::CancellationToken;
 use anyhow::{Context, Result, ensure};
 use std::fs;
-use std::io::{Read, Write};
+use std::io::{PipeWriter, Read, Write, pipe};
 use std::path::{Path, PathBuf};
-use std::process::{ChildStdin, Command, Stdio};
+use std::process::{Command, Stdio};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use tempfile::TempDir;
 use tokio::sync::{Semaphore, SemaphorePermit};
-use crate::CancellationToken;
 
 // Limit temporary data retained between boundary captures, even when many
 // chats remain open at approval prompts.
@@ -60,8 +60,8 @@ fn command(cwd: &Path) -> Command {
 }
 
 fn execute(
-    cmd: &mut Command,
-    input: impl FnOnce(ChildStdin) -> Result<()> + Send,
+    mut cmd: Command,
+    input: impl FnOnce(PipeWriter) -> Result<()> + Send,
     limit: usize,
     deadline: Instant,
     cancel: &CancellationToken,
@@ -70,13 +70,14 @@ fn execute(
         Instant::now() < deadline && !cancel.is_cancelled(),
         "capture stopped"
     );
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
+    // Keep fast-import's streaming writer and the bounded reader on blocking
+    // threads. Drop the parent's copies of the child pipe ends immediately.
+    let (read, stdin) = pipe()?;
+    let (stdout, write) = pipe()?;
+    cmd.stdin(read).stdout(write).stderr(Stdio::null());
+    let mut child = tokio::process::Command::from(cmd)
+        .kill_on_drop(true)
         .spawn()?;
-    let stdin = child.stdin.take().context("missing Git stdin")?;
-    let stdout = child.stdout.take().context("missing Git stdout")?;
     thread::scope(|scope| {
         let writer = scope.spawn(move || input(stdin));
         let reader = scope.spawn(move || -> Result<Vec<u8>> {
@@ -85,20 +86,19 @@ fn execute(
             ensure!(out.len() <= limit, "Git output exceeds capture limit");
             Ok(out)
         });
-        let status = loop {
-            match child.try_wait() {
-                Ok(Some(status)) => break status,
-                Ok(None) if Instant::now() < deadline && !cancel.is_cancelled() => {
-                    thread::sleep(Duration::from_millis(3));
-                }
-                other => {
-                    let _ = child.kill();
-                    let _ = child.wait();
-                    other?;
-                    anyhow::bail!("Git timed out or capture cancelled");
-                }
+        // Capture and comparison run in spawn_blocking on the engine runtime.
+        let status = tokio::runtime::Handle::current().block_on(async {
+            let result = tokio::select! {
+                status = child.wait() => status.map_err(anyhow::Error::from),
+                _ = cancel.cancelled() => Err(anyhow::anyhow!("Git capture cancelled")),
+                _ = tokio::time::sleep_until(deadline.into()) => Err(anyhow::anyhow!("Git timed out")),
+            };
+            if result.is_err() {
+                let _ = child.start_kill();
+                let _ = child.wait().await;
             }
-        };
+            result
+        })?;
         writer.join().ok().context("Git input failed")??;
         let output = reader.join().ok().context("Git output failed")??;
         Ok(status.success().then_some(output))
@@ -106,7 +106,7 @@ fn execute(
 }
 
 pub(super) fn discover(cwd: &Path, deadline: Instant) -> Result<Option<String>> {
-    let cmd = &mut command(cwd);
+    let mut cmd = command(cwd);
     cmd.args([
         "rev-parse",
         "--path-format=absolute",
@@ -193,12 +193,13 @@ impl Git {
         deadline: Instant,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>> {
+        let mut cmd = command(&worktree.root);
+        cmd.env("GIT_DIR", &worktree.git_dir)
+            .env("GIT_WORK_TREE", &worktree.root)
+            .env("GIT_INDEX_FILE", self.index())
+            .args(args);
         execute(
-            command(&worktree.root)
-                .env("GIT_DIR", &worktree.git_dir)
-                .env("GIT_WORK_TREE", &worktree.root)
-                .env("GIT_INDEX_FILE", self.index())
-                .args(args),
+            cmd,
             |mut pipe| Ok(pipe.write_all(input)?),
             limit,
             deadline,
@@ -216,27 +217,22 @@ impl Git {
         deadline: Instant,
         cancel: &CancellationToken,
     ) -> Result<Vec<u8>> {
-        execute(
-            self.private()
-                .current_dir(root)
-                .env("GIT_WORK_TREE", root)
-                .env("GIT_INDEX_FILE", self.index())
-                .args([
-                    "-c",
-                    "core.bare=false",
-                    "diff-files",
-                    "--name-only",
-                    "-z",
-                    "--no-ext-diff",
-                    "--no-textconv",
-                    "--ignore-submodules=all",
-                ]),
-            |_| Ok(()),
-            limit,
-            deadline,
-            cancel,
-        )?
-        .context("cannot compare worktree to private index")
+        let mut cmd = self.private();
+        cmd.current_dir(root)
+            .env("GIT_WORK_TREE", root)
+            .env("GIT_INDEX_FILE", self.index())
+            .args([
+                "-c",
+                "core.bare=false",
+                "diff-files",
+                "--name-only",
+                "-z",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--ignore-submodules=all",
+            ]);
+        execute(cmd, |_| Ok(()), limit, deadline, cancel)?
+            .context("cannot compare worktree to private index")
     }
 
     fn private(&self) -> Command {
@@ -263,18 +259,13 @@ impl Git {
 
     pub(super) fn import(
         &self,
-        input: impl FnOnce(ChildStdin) -> Result<()> + Send,
+        input: impl FnOnce(PipeWriter) -> Result<()> + Send,
         deadline: Instant,
         cancel: &CancellationToken,
     ) -> Result<()> {
-        execute(
-            self.private().args(["fast-import", "--quiet", "--done"]),
-            input,
-            1024,
-            deadline,
-            cancel,
-        )?
-        .context("cannot capture worktree")?;
+        let mut cmd = self.private();
+        cmd.args(["fast-import", "--quiet", "--done"]);
+        execute(cmd, input, 1024, deadline, cancel)?.context("cannot capture worktree")?;
         Ok(())
     }
 
@@ -285,8 +276,10 @@ impl Git {
         limit: usize,
         deadline: Instant,
     ) -> Result<Vec<u8>> {
+        let mut cmd = self.private();
+        cmd.args(args);
         execute(
-            self.private().args(args),
+            cmd,
             |mut pipe| Ok(pipe.write_all(stdin)?),
             limit,
             deadline,

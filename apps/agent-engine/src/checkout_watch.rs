@@ -51,6 +51,10 @@ pub(super) struct Subscriptions {
 }
 
 impl Subscriptions {
+    pub async fn changed(&self) {
+        self.changed.notified().await;
+    }
+
     pub fn replace(&mut self, value: &Value) -> anyhow::Result<()> {
         let desired = serde_json::from_value(value.clone())?;
         if self.desired != desired {

@@ -766,6 +766,7 @@ pub(super) fn take_from_outbox(host: &mut dyn SendFailedHost, id: &str) -> Optio
     }
     host.remove_transcript_echo(&s.session, id);
     host.retain_echoes_without(id);
+    host.on_outbox_removed(&s.session, id);
     Some(s)
 }
 

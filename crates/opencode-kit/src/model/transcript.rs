@@ -3,6 +3,7 @@
 mod append_proof;
 mod delta_events;
 mod eq;
+mod indexed_edit;
 pub(super) mod order;
 mod retained;
 mod streaming;

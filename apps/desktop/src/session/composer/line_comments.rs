@@ -21,6 +21,7 @@ pub mod host {
     pub use super::split::vtable::Notes;
 }
 pub(crate) mod card;
+pub(crate) mod external;
 pub(crate) mod local;
 pub(crate) mod projection;
 mod review_send;
@@ -37,6 +38,7 @@ use opencode_feature_annotations::line_comments::host::{
 };
 use opencode_feature_annotations::line_comments::{LineComments, LineCommentsHost, machine, selection};
 use opencode_kernel::{EscapeLayer, Feature, KernelBuilder, Slot};
+use opencode_feature_annotations::selection_composer;
 use opencode_kit::model::CommentOrigin;
 use opencode_kit::servers::ServerKey;
 use opencode_ui::popup::Menu;
@@ -78,7 +80,7 @@ fn normalize_peer_key(k: &ServerKey) -> ServerKey {
 /// and cancels any in-flight inline `@` search for `key`. Keeps stored comments, open drafts,
 /// and SQLite rows intact on connection replacement (`!permanent`); on permanent removal, drops
 /// matching server buckets, queues removed rows for deletion (guarding in-flight boot reads),
-/// clears matching selection offers and `plus_quiet`, and prunes discarded-comment undo toasts.
+/// clears matching selection offers, and prunes discarded-comment undo toasts.
 pub(crate) fn forget_server(app: &mut App, key: &ServerKey, permanent: bool, tx: &mut Tx) {
     let same = crate::servers::runtime::same_peer_key;
     crate::plugin_host::services::comments::forget_server(app, key);
@@ -485,6 +487,7 @@ impl App {
     }
 
     pub fn clear_line_comments(&mut self, sid: &str) {
+        if crate::quote::selection::dispatching(self) { return; }
         let server = self.comment_server_for_session(sid);
         split::clear_line_comments(self, &server, sid);
     }
@@ -531,6 +534,7 @@ impl Feature<App> for AnnotationsFeature {
         builder
             .register_slot(&crate::quote::QUOTE)
             .register_slot(&LINE_COMMENTS)
+            .register_slot(&external::SELECTION)
             .register_slot(&split::ANNOTATIONS_SPLIT);
         projection::register(builder);
         builder.register_overlay(
@@ -545,10 +549,29 @@ impl Feature<App> for AnnotationsFeature {
                 .above("overlay.quote_editor"),
         );
         builder.register_overlay(
+            opencode_kernel::OverlayRegistration::<App>::new("overlay.selection_composer")
+                .with_render(crate::overlays::layer::FLOATING_CHROME, |s, cx| {
+                    let p = &crate::palette::pal(s.dark(cx));
+                    selection_composer::view(s, p, cx).into_iter().collect()
+                })
+                .above("overlay.line_comment_toolbar"),
+        );
+        builder.register_overlay(
             opencode_kernel::OverlayRegistration::<App>::new("overlay.line_comment_toolbar")
-                .with_is_open(split::is_line_comment_toolbar_open)
-                .with_render(crate::overlays::layer::FLOATING_CHROME, split::render_line_comment_toolbar_overlay)
+                .with_render(crate::overlays::layer::FLOATING_CHROME, |s, cx| {
+                    let p = &crate::palette::pal(s.dark(cx));
+                    external::toolbar(s, p, cx).or_else(|| split::render_line_comment_toolbar_overlay(s, cx).into_iter().next()).into_iter().collect()
+                })
                 .above("overlay.quote_toolbar"),
+        );
+        builder.register_escape_layer(
+            EscapeLayer::<App>::new(
+                "escape.selection_composer",
+                crate::overlays::escape_band::CHROME,
+                |s| selection_composer::can_escape(s),
+                |s, _, tx| selection_composer::escape(s, tx),
+            )
+            .after("escape.peek"),
         );
         builder.register_escape_layer(
             EscapeLayer::<App>::new(
@@ -566,12 +589,13 @@ impl Feature<App> for AnnotationsFeature {
             EscapeLayer::<App>::new(
                 "escape.comment_selection",
                 crate::overlays::escape_band::CHROME,
-                split::is_comment_selection_escape_open,
+                |s| s.kernel.slots.get(&LINE_COMMENTS).selection.is_active() || external::active(s),
                 |s, _, tx| {
+                    external::dismiss(s, tx);
                     split::selection_dispatch(s, selection::Event::Clear, tx);
                 },
             )
-            .after("escape.peek"),
+            .after("escape.selection_composer"),
         );
         builder.add_setup("annotations.waker", split::setup_waker);
         builder.schedule(crate::tick::stage::INGEST_SESSION_PRE, "quote.poll", |s, now, tx| {
@@ -579,6 +603,22 @@ impl Feature<App> for AnnotationsFeature {
         });
         builder.schedule(crate::tick::stage::INGEST_SESSION_PRE, "line_comments.poll", |s, _, tx| {
             split::poll_line_comments(s, tx)
+        });
+        // The editor polls above can skip quiet frames, including a selection's
+        // final wake. Only check armed toolbar deadlines on those frames.
+        builder.schedule(crate::tick::stage::INGEST_SESSION_PRE, "annotations.selection", |s, _, tx| {
+            let now = tx.clock();
+            let mut changed = external::poll(s, tx);
+            if !s.kernel.slots.untracked(&crate::quote::QUOTE).composer.states().is_empty() {
+                changed |= selection_composer::poll(s, tx);
+            }
+            if s.kernel.slots.untracked(&crate::quote::QUOTE).toolbar.settle_due().is_some_and(|due| now + 1e-3 >= due) {
+                changed |= crate::quote::poll(s, now, tx);
+            }
+            if s.kernel.slots.untracked(&LINE_COMMENTS).selection.due(now) {
+                changed |= selection::dispatch(s, selection::Event::Tick(now), tx);
+            }
+            changed
         });
         builder.schedule(
             crate::tick::stage::PERSIST_FLUSH,

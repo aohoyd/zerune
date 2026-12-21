@@ -3,6 +3,7 @@
 pub use opencode_feature_terminal_surface::*;
 
 pub(crate) mod split;
+pub(crate) mod selection;
 #[cfg(not(target_arch = "wasm32"))]
 mod restore;
 
@@ -332,6 +333,10 @@ impl TerminalSurfaceHost for App {
         input::read_clipboard_into_terminal::<App>(ws_key, tab_id, tx);
     }
 
+    fn terminal_selection_changed(&mut self, workspace: &str, tab: &str, tx: &mut Tx) {
+        selection::changed(self, workspace, tab, tx);
+    }
+
     fn can_quote_terminal_selection(&self, selected: &str) -> bool {
         crate::quote::can_quote(self, selected)
     }
@@ -502,6 +507,7 @@ impl Feature<App> for TerminalSurfaceFeature {
 
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&TERMINAL_SURFACE_SPLIT);
+        selection::register(builder);
         #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
         builder.register_slot(&TERMINAL);
         builder.add_setup("terminal.split_waker", |s, w| {

@@ -1,16 +1,13 @@
-//! Line comments on a code or diff view (Pierre's annotations and gutter utility, as Desktop's
+//! Line comments on a code or diff view (Pierre's annotations, as Desktop's
 //! `createLineCommentController` drives them): the host says which lines carry a comment and
-//! what shows under a line, and hears the view's line selections and the gutter's `+`.
+//! what shows under a line, and hears the view's line selections and comment requests.
 //!
 //! The view draws a line's annotations as Pierre does: a row under it on `--diffs-comment-bg`
 //! (the accent at 6%) across the number column and the code, each annotation 12 in
 //! (`[data-annotation-slot] { padding: 12px }`). Split diffs stack both sides at unified width.
-//! The `+` sits 10 right of a hovered line's number cell, 20 square, centred on
-//! the row (`[data-gutter-utility-slot]`, `comment-hover.ts`).
 
-use rune::{El, Icon, Tx, col, el, icon, row};
+use rune::{El, Tx, col, el, row};
 use rune_kit::diff::Side;
-use rune_kit::line_selection::{LinePoint, LineSelection, Lines};
 use opencode_ui::palette::Pal;
 use opencode_ui::virtual_key::{format_u64, with_u64_key};
 
@@ -95,13 +92,6 @@ impl LineRange {
     }
 }
 
-/// A new plus press owns its line immediately. Keep the previous range only
-/// for Escape. Waiting for movement would let a click inside the old range
-/// reuse it (packages/desktop/features/annotations/src/line_comments/host.rs).
-pub(crate) fn begin_plus<P: LinePoint>(at: P, before: Option<Lines<P>>) -> LineSelection<P> {
-    LineSelection::Dragging { selected: Lines::line(at), before }
-}
-
 /// What a gesture on the view's lines told the host (Pierre's `onLineSelected` and
 /// `onLineSelectionEnd`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -123,13 +113,18 @@ pub trait LineNotes<S> {
     fn visible_file(&self, _s: &mut S, _file: usize) {}
     fn decorate_diff(&self, _s: &S, _p: &Pal, _doc: &crate::DiffDocState, _row: rune_kit::diff::DiffRowMeta, el: El) -> El { el }
     fn text_selection(&self, s: &mut S, viewer: &str, dragging: bool, selected: Option<(&str, LineRange, bool)>, tx: &mut Tx);
+    /// The same snapshot used to decode the range, before a focus change can clear it.
+    /// Hosts with range-only actions keep their existing callback.
+    fn selection_changed(&self, s: &mut S, viewer: &str, change: &rune::SelectionChange, selected: Option<(&str, LineRange, bool)>, tx: &mut Tx) {
+        self.text_selection(s, viewer, change.dragging(), selected, tx);
+    }
     /// Changes whenever anything the other reads show for `path` changes (the rows' memos).
     fn version(&self, s: &S, path: &str) -> u64;
     /// Whether line `line` on `side` carries a saved comment (`commentedLines`).
     fn commented(&self, s: &S, path: &str, side: Side, line: u32) -> bool;
     /// Saved comment anchors (`(side, line)`) on `path`, for overview navigator ticks.
     fn commented_lines(&self, _s: &S, _path: &str) -> Vec<(Side, u32)> { Vec::new() }
-    /// Fingerprint of saved comment anchors on `path` only (ignores drafts and `plus_quiet`).
+    /// Fingerprint of saved comment anchors on `path` only (ignores drafts).
     fn saved_comments_version(&self, s: &S, path: &str) -> u64 { self.version(s, path) }
     /// What shows under line `line` on `side`: each annotation's content, in order.
     fn annotations(&self, s: &S, p: &Pal, path: &str, side: Side, line: u32) -> Vec<El>;
@@ -139,25 +134,8 @@ pub trait LineNotes<S> {
     }
     /// The view's selection changed under a gesture, or the gesture ended.
     fn handoff(&self, s: &mut S, path: &str, h: Handoff, tx: &mut Tx);
-    /// Accessible name when the gutter action does something other than add a comment.
-    fn plus_label(&self, _s: &S) -> Option<String> { None }
     /// Activate a line's comment action, including Return or C on a focused file row.
-    fn plus(&self, s: &mut S, path: &str, side: Option<Side>, line: u32, tx: &mut Tx);
-    /// A gutter `+` click or drag committed this range. Called once on release, without
-    /// a separate [`Self::handoff`]. The default activates the line where the press began.
-    fn plus_range(&self, s: &mut S, path: &str, range: LineRange, tx: &mut Tx) {
-        self.plus(s, path, range.side, range.start, tx);
-    }
-    /// Whether the `+` stays hidden under a pointer that hasn't moved since a box opened or
-    /// closed: Pierre redraws the lines then, and they lose `[data-hovered]` until the next move.
-    fn plus_quiet(&self, s: &S) -> bool;
-    /// Per-file form of [`Self::plus_quiet`] for single-file viewers; defaults to
-    /// [`Self::plus_quiet`].
-    fn plus_quiet_on(&self, s: &S, _path: &str) -> bool {
-        self.plus_quiet(s)
-    }
-    /// The pointer moved over the view.
-    fn pointer_moved(&self, s: &mut S, tx: &mut Tx);
+    fn comment_line(&self, s: &mut S, path: &str, side: Option<Side>, line: u32, tx: &mut Tx);
     /// Whether `path` shows no comment state a `PoseOnly` scroll could replay stale: no saved
     /// comment, no selected lines, draft or comment editor, and no reveal on its way. A host
     /// that doesn't say keeps the view off the pose-only scroll path.
@@ -179,7 +157,7 @@ pub fn observe<S: 'static>(
         let selected = decode_selection(change).and_then(|(f, range, backward)| {
             file(s, f).map(|path| (path.to_owned(), range, backward))
         });
-        notes.text_selection(s, &viewer, change.dragging(), selected.as_ref().map(|(p, r, b)| (p.as_str(), *r, *b)), tx);
+        notes.selection_changed(s, &viewer, change, selected.as_ref().map(|(p, r, b)| (p.as_str(), *r, *b)), tx);
     })
 }
 
@@ -294,87 +272,6 @@ pub(crate) fn annotation_slots_impl(items: Vec<El>) -> El {
         .grow(1.0)
         .min_w(0.0)
         .children(items.into_iter().enumerate().map(|(i, item)| with_u64_key("slot-", i as u64, |k| col().key(k)).w_full().padding(12.0).child(item)))
-}
-
-/// `comment-hover.ts`'s drawn plus.
-static PLUS: Icon = Icon {
-    name: "line-comment-plus",
-    view: 12.0,
-    body: r#"<path d="M6 2V10M2 6H10" stroke="currentColor" stroke-width="1.5"/>"#,
-};
-
-/// Keep the glyph visible when the drag target takes hover from Rune Kit's
-/// underlying plus (rune-kit-core/src/diff/view/rows.rs, View::plus).
-pub(crate) fn diff_plus_handle(accent: rune::Color) -> El {
-    let glyph = el().size(16.0, 16.0).center().fill(accent).radius(4.0)
-        .group_opacity(0.0, 1.0).child(icon(&PLUS, 12.0).color(rune::Color::WHITE));
-    el().size(16.0, 16.0).cursor(rune::Cursor::Pointer).hover_group().child(glyph)
-}
-
-#[inline]
-fn plus_button_shell(p: &Pal, cell_w: f32, label: &str) -> El {
-    #[cfg(target_arch = "wasm32")]
-    {
-        return crate::core_ops::notes_plus_button_shell(p, cell_w, label);
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    plus_button_shell_impl(p, cell_w, label)
-}
-
-pub(crate) fn plus_button_shell_impl(p: &Pal, cell_w: f32, label: &str) -> El {
-    // Out of the Tab order: the keyboard comments from the line itself (Return or C).
-    let button = el()
-        .key("comment-plus")
-        .role("button")
-        .label(label.to_owned())
-        .tab_index(-1)
-        .a11y_hidden()
-        .absolute(cell_w + 10.0, 2.0)
-        .size(20.0, 20.0)
-        .radius(6.0)
-        .center()
-        .fill(p.interactive);
-    shadow_xs(p.dark)
-        .into_iter()
-        .rev()
-        .fold(button, El::box_shadow)
-        .group_opacity(0.0, 1.0)
-        .child(icon(&PLUS, 12.0).color(rune::Color::WHITE))
-}
-
-/// The gutter's `+` for a line's number cell `cell_w` wide: 20 square, its left edge 10 past
-/// the cell's right one, on `--icon-interactive-base` with `--shadow-xs`, shown while the cell's
-/// row is under the pointer.
-pub fn plus_button<S: 'static>(p: &Pal, cell_w: f32, label: &str, on: impl Fn(&mut S, &mut Tx) + 'static) -> El {
-    plus_button_shell(p, cell_w, label).on_press(move |s: &mut S, tx: &mut Tx| {
-        tx.instant();
-        on(s, tx);
-    })
-}
-
-/// Keep the button's accessibility action from packages/desktop/crates/opencode-code-view/src/file/view.rs.
-/// Pointer activation is handled by the drag's release, including a stationary click.
-pub(crate) fn draggable_plus<S: 'static>(
-    p: &Pal, cell_w: f32, notes: std::rc::Rc<dyn LineNotes<S>>, path: std::rc::Rc<str>, side: Option<Side>, line: u32,
-) -> El {
-    plus_button(p, cell_w, opencode_i18n::t!("ui.lineComment.submit"), move |s: &mut S, tx| {
-        if tx.press_point().is_none() {
-            notes.plus(s, &path, side, line, tx);
-        }
-    })
-}
-
-/// `--shadow-xs` (`light-dark` alphas), in CSS order.
-fn shadow_xs(dark: bool) -> [rune::Shadow; 3] {
-    let s = |y: f32, blur: f32, spread: f32, a: f32| rune::Shadow {
-        y,
-        blur,
-        spread,
-        color: rune::Color::BLACK.alpha(a),
-        ..rune::Shadow::default()
-    };
-    let (a, b, c) = if dark { (0x0f_u8, 0x14_u8, 0x1a_u8) } else { (0x0a, 0x06, 0x0d) };
-    [s(1.0, 2.0, -0.5, f32::from(a) / 255.0), s(0.5, 1.5, 0.0, f32::from(b) / 255.0), s(1.0, 3.0, 0.0, f32::from(c) / 255.0)]
 }
 
 /// A diff's selected lines as a comment's: each end's line and side, the end's only when it

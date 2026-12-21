@@ -25,7 +25,7 @@
   "command.playing": "Go to the browser tab playing audio",
   "prompt.tab": "Waiting for you",
   "address.label": "Browser address",
-  "address.search": "Search or enter address",
+  "address.search": "Search or enter a URL or file path",
   "address.search.web": "Google Search",
   "address.suggestions": "Suggestions",
   "refused.web": "Only web pages can open here.",

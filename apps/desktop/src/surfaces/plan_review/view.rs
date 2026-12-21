@@ -1,6 +1,6 @@
 use std::rc::Rc;
 
-use crate::line_comments::view as comments;
+use crate::line_comments::{external, view as comments};
 use opencode_code_view::notes;
 use opencode_i18n::t;
 use opencode_ui::palette::{Pal, kit};
@@ -145,7 +145,7 @@ fn bubble(p: &Pal, target: &Target, line: usize, body: &str, editable: bool) -> 
 // Typography and outside list markers follow packages/session-ui/src/components/markdown.css.
 // Keeping the marker separate also keeps wrapped text aligned under the first word.
 fn markdown_line(p: &Pal, line: &Line, source: &str) -> El {
-    let literal = |font, color| text(source.to_owned()).font(font).color(color).wrap();
+    let literal = |font, color| opencode_ui::style::readable(p, text(source.to_owned()).font(font).color(color).wrap());
     match line.kind {
         Kind::Code => return literal(CODE, p.muted).fill(p.code_bg),
         Kind::HeadingUnderline => return literal(CODE, p.faint),
@@ -177,7 +177,7 @@ fn markdown_line(p: &Pal, line: &Line, source: &str) -> El {
     if line.text.is_empty() && line.marker.is_none() {
         return literal(font, ink);
     }
-    let content = rich(line.text.clone(), spans)
+    let content = opencode_ui::style::readable(p, rich(line.text.clone(), spans))
         .font(font)
         .color(ink)
         .wrap()
@@ -214,26 +214,17 @@ fn line_row(app: &App, p: &Pal, target: &Target, review: &Review, line: usize, s
             .label(format!("{label} · {}", line + 1))
             .on_press(move |app: &mut App, tx: &mut rune::Tx| target.act(app, Action::Edit(line), tx));
     }
-    let mut row = row()
+    let row = row()
         .w_full()
         .min_h(24.0)
         .py(3.0)
         .items_start()
         .child(number)
-        .child(col().min_w(0.0).grow(1.0).pl(32.0).child(markdown_line(
+        .child(col().min_w(0.0).grow(1.0).child(markdown_line(
             p,
             &review.formatted[line],
             source,
         )));
-    if editable {
-        let target = target.clone();
-        row = row.hover_group().child(notes::plus_button(
-            p,
-            GUTTER,
-            label,
-            move |app: &mut App, tx| target.act(app, Action::Edit(line), tx),
-        ));
-    }
     let mut item = col().key(format!("line-{line}")).w_full().child(row);
     let note = review.notes.get(&line);
     let annotation = match &review.phase {
@@ -264,8 +255,28 @@ pub(crate) fn render(app: &App, p: &Pal, session: &str) -> El {
     let pal = *p;
     let band_lines = opencode_code_view::BAND_LINES as usize;
     let count = review.lines.len() as usize;
+    let viewer = format!("plan-review-lines-{session}-{}", review.id);
+    let watch = viewer.clone();
+    let editable = matches!(review.phase, Phase::Reading | Phase::Failed(_));
     let content = col()
         .key("source-bands")
+        .selection_group(true)
+        .on_selection_change(move |app: &mut App, change, tx| {
+            let action = change.selection().filter(|_| editable && !change.dragging()).and_then(|sel| {
+                // Plan comments are anchored to one line, where the selection ends.
+                let mut texts = sel.texts().iter().filter(|t| t.is_selected());
+                let end = if sel.backward() { texts.next()? } else { texts.next_back()? };
+                let line = end.path().rsplit('/').find_map(|k| k.strip_prefix("line-")?.parse().ok())?;
+                let target = target.clone();
+                Some(external::Action {
+                    viewer: watch.clone(),
+                    backward: sel.backward(),
+                    label: t!("ui.lineComment.add"),
+                    open: Box::new(move |app, tx| target.act(app, Action::Edit(line), tx)),
+                })
+            });
+            external::update(app, &watch, action, tx);
+        })
         .w_full()
         .padding(8.0)
         .growth(rune::GrowthSpec::default())
@@ -295,7 +306,7 @@ pub(crate) fn render(app: &App, p: &Pal, session: &str) -> El {
         )
         .virtual_rows_version(&review.id);
     let scroll =
-        opencode_ui::scroller::scroller(format!("plan-review-lines-{session}-{}", review.id))
+        opencode_ui::scroller::scroller(viewer)
             .stable_gutter()
             .build::<App>(p, col().w_full().min_h(0.0).grow(1.0), content);
     let mut panel = col().w_full().h_full().min_h(0.0).child(scroll);

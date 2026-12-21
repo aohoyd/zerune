@@ -166,7 +166,7 @@ struct Manager {
 }
 
 impl Manager {
-    fn process_commands(&mut self) -> Result<bool> {
+    fn process_commands(&mut self, changes: &mut crate::journal_watch::Changes) -> Result<bool> {
         for live in self.live.values() {
             if matches!(live.state,Turn::Settled(at) if at.elapsed()>=std::time::Duration::from_secs(60))
                 && !live.control.background_live()
@@ -179,7 +179,7 @@ impl Manager {
             let Some((key, line)) = self.store.next_call()? else {
                 // Pending control requests, including Stop, precede automatic dispatch.
                 self.dispatch_queue()?;
-                break;
+                return Ok(true);
             };
             let response = match serde_json::from_str::<Envelope>(&line) {
                 Ok(Envelope { id, command: Command::ConfigureTurnReview { session, project, generation, action }, .. }) => {
@@ -213,6 +213,7 @@ impl Manager {
             self.store.replied(key, response)?;
         }
 
+        changes.more(); // Continue a full command batch without waiting for another writer.
         Ok(true)
     }
 
@@ -763,15 +764,21 @@ pub async fn serve(path: &Path) -> Result<()> {
     crate::store::migrate::before_daemon(&manager.store, path)?;
     manager.store.recover()?;
     manager.recover_reviews();
-    let mut tick = tokio::time::interval(std::time::Duration::from_millis(50));
+    let mut changes = crate::journal_watch::Changes::new(path);
     loop {
         tokio::select! {
-            _ = tick.tick() => {
-                if !manager.process_commands()? {break;}
+            _ = changes.wait() => {
+                if !manager.process_commands(&mut changes)? {break;}
             }
-            Some(reply) = manager.reviews.jobs.join_next() => manager.review_reply(reply),
+            Some(reply) = manager.reviews.jobs.join_next() => {
+                manager.review_reply(reply);
+                changes.more(); // Finishing a capture can unblock a queued prompt.
+            }
             signal = rx.recv() => {
                 let Some(signal) = signal else {bail!("session channel closed")};
+                if matches!(signal.update, Update::Closed(_) | Update::Event(AgentEvent::Done { .. })) {
+                    changes.more();
+                }
                 manager.signal(signal);
             }
         }

@@ -61,12 +61,10 @@ trait NarrowRowOps {
     fn wire_gap(&self, file: usize, gap: usize, btn: El, words: El) -> (El, El);
     fn commented(&self, path: &str, side: Side, line: u32) -> bool;
     fn notes_version(&self, path: &str) -> Option<(u64, bool)>;
-    fn plus_quiet_on(&self, path: &str) -> bool;
     fn has_annotations(&self, path: &str, meta: DiffRowMeta) -> bool;
     fn annotations(&self, path: &str, meta: DiffRowMeta) -> Vec<El>;
     fn share_path(&self, path: &str) -> Option<Rc<str>>;
     fn wire_drag(&self, el: El, file: usize, idx: usize, at: LineRef, path: Option<Rc<str>>) -> El;
-    fn plus_button(&self, gutter: f32, label: &str, path: Rc<str>, side: Side, ln: u32) -> Option<El>;
     fn wire_line_key_and_height(&self, row_el: El, meta: DiffRowMeta, side: Side, line_no: Option<u32>, path: Option<Rc<str>>, measure_height: bool) -> El;
 }
 
@@ -83,8 +81,7 @@ impl<S: 'static> NarrowRowOps for NarrowRowHooks<'_, S> {
         )
     }
     fn commented(&self, path: &str, side: Side, line: u32) -> bool { self.r.notes.as_ref().is_some_and(|n| n.commented(self.s, path, side, line)) }
-    fn notes_version(&self, path: &str) -> Option<(u64, bool)> { self.r.notes.as_ref().map(|n| (n.version(self.s, path), n.plus_quiet_on(self.s, path))) }
-    fn plus_quiet_on(&self, path: &str) -> bool { self.r.notes.as_ref().is_some_and(|n| n.plus_quiet_on(self.s, path)) }
+    fn notes_version(&self, path: &str) -> Option<(u64, bool)> { self.r.notes.as_ref().map(|n| (n.version(self.s, path), n.pose_quiet(self.s, path))) }
     fn has_annotations(&self, path: &str, meta: DiffRowMeta) -> bool {
         let Some(nc) = &self.r.notes else { return false };
         if nc.pose_quiet(self.s, path) { return false; }
@@ -103,16 +100,12 @@ impl<S: 'static> NarrowRowOps for NarrowRowHooks<'_, S> {
     fn wire_drag(&self, el: El, f: usize, idx: usize, at: LineRef, path: Option<Rc<str>>) -> El {
         bind_narrow_drag(el, self.r.get_mut.clone(), self.r.notes.clone().zip(path), f, idx, at)
     }
-    fn plus_button(&self, gutter: f32, label: &str, path: Rc<str>, side: Side, ln: u32) -> Option<El> {
-        let nc = self.r.notes.clone()?;
-        Some(crate::notes::plus_button(&self.r.pal, gutter, label, move |s: &mut S, tx: &mut Tx| nc.plus(s, &path, Some(side), ln, tx)))
-    }
     fn wire_line_key_and_height(&self, row_el: El, meta: DiffRowMeta, side: Side, line_no: Option<u32>, path: Option<Rc<str>>, measure_height: bool) -> El {
         let (gm_k, prefix_k, notes_k) = (self.r.get_mut.clone(), self.r.key_prefix.clone(), self.r.notes.clone().zip(path));
         let stopped = row_el.on_key(move |s: &mut S, ev: &rune::KeyEvent, tx: &mut Tx| match classify_narrow_key(ev) {
             NarrowKey::Ignore => false,
             NarrowKey::Comment => {
-                if let (Some((nc, path_k)), Some(ln)) = (&notes_k, line_no) { nc.plus(s, path_k, Some(side), ln, tx); true } else { false }
+                if let (Some((nc, path_k)), Some(ln)) = (&notes_k, line_no) { nc.comment_line(s, path_k, Some(side), ln, tx); true } else { false }
             }
             NarrowKey::Navigate => narrow_line_key((gm_k)(s), prefix_k.as_deref(), &ev.key, tx),
         });
@@ -205,7 +198,7 @@ type WireGap<'a> = &'a dyn Fn(El, El) -> (El, El);
 
 #[inline(never)]
 fn build_narrow_gap(p: &Pal, l: &CodeLook, hidden: u32, expandable: bool, gutter: f32, wire: WireGap<'_>) -> El {
-    let label = if hidden == 1 { "1 unmodified line".to_owned() } else { format!("{hidden} unmodified lines") };
+    let label = super::super::review_context::line_count(hidden);
     let (ty, mut inner) = (UI.lh(GAP_H), row().key("inner").h(GAP_H).center_y().gap(l.adv));
     if hidden > 0 && expandable {
         let btn = row().key("expand").w(gutter).h(GAP_H).center().fill(p.diff.separator).role("button")
@@ -271,10 +264,6 @@ fn build_narrow_line_inner(cfg: &NarrowRowCfg<'_>, doc: &DiffDocState, path: &st
     let mut code = col().key("code").grow(1.0).px(l.adv).child(ct).children(no_nl.then(|| text(opencode_i18n::t!("rune.diff.noNewline")).font(l.mono).color(l.plain).opacity(0.6).key("eof")));
     if wrap { code = code.min_w(0.0); }
     let mut line_el = row().w_full().min_h(LINE_H).items_start().fill(bg).child(num).child(code);
-    if let (Some(ln), Some(po)) = (line_no, path_rc.as_ref()) && !ops.plus_quiet_on(path) {
-        let comment_label = format!("{}: {path}:{ln}", opencode_i18n::t!("ui.lineComment.add"));
-        line_el = line_el.hover_group().children(ops.plus_button(gutter, &comment_label, Rc::clone(po), side, ln));
-    }
     if !selected && kind == LineKind::Context { line_el = line_el.hover(l.hover); }
     let items = if annotated { ops.annotations(path, meta) } else { Vec::new() };
     let has_items = !items.is_empty();

@@ -7,7 +7,7 @@ use rune_kit::diff::Side;
 
 use super::{LineComment, LineComments, LineCommentsHost, Range, Spot, Surface, focus, resolve_bucket, session_bucket};
 
-fn ordered_selection(selection: Range) -> ((u32, u32), Option<DiffSide>, Option<DiffSide>) {
+pub(crate) fn ordered_selection(selection: Range) -> ((u32, u32), Option<DiffSide>, Option<DiffSide>) {
     let to_side = |s| match s {
         Side::Old => DiffSide::Deletions,
         Side::New => DiffSide::Additions,
@@ -40,7 +40,7 @@ fn step_focus(lc: &mut LineComments, bucket: &ServerKey, sid: &str, event: focus
 }
 
 #[allow(clippy::too_many_arguments)]
-fn store_and_attach_comment(
+pub(crate) fn store_and_attach_comment(
     host: &mut dyn LineCommentsHost, server: &ServerKey, sid: &str, id: String, file: String,
     selection: Range, comment: String, preview: Option<String>, origin: Option<CommentOrigin>,
     tx: &mut Tx,
@@ -135,11 +135,17 @@ fn update_card_comment(host: &mut dyn LineCommentsHost, id: &str, selection: Ran
         if let PromptComment::File(f) = &mut item.comment
             && f.id.as_deref() == Some(id)
         {
-            f.lines = Some(lines);
-            f.side = side;
-            f.end_side = end_side;
             comment.clone_into(&mut f.comment);
             trim_comment_buf(&mut f.comment);
+            key = Some(item.key);
+            if crate::selection_composer::file_excerpt(f).is_some() { continue; }
+            f.side = side;
+            f.end_side = end_side;
+            // A card restored from an older draft can still have a numeric range.
+            if selection.crosses_sides() && f.lines.is_some() {
+                f.lines = None;
+                if preview.is_none() { f.preview = Some(selection.label()); }
+            }
             if let Some(p) = preview {
                 if let Some(buf) = &mut f.preview {
                     p.clone_into(buf);
@@ -148,7 +154,6 @@ fn update_card_comment(host: &mut dyn LineCommentsHost, id: &str, selection: Ran
                     f.preview = Some(p.to_owned());
                 }
             }
-            key = Some(item.key);
         }
     }
     key

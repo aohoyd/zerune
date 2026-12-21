@@ -152,11 +152,11 @@ function registerMcpTools(ctx, Browser, Layout) {
 
     const baseSpecs = [
         makeSpec("browser_tabs", "List browser tabs in this session's Zerune side panel and which tab is focused.", {}, null),
-        makeSpec("browser_open", "Open a URL or local ':port' in a new browser tab in the Zerune side panel.", {
-            url: { type: "string", description: "URL or ':port' address to open (defaults to 'about:blank')." },
+        makeSpec("browser_open", "Open a URL, local port or workspace file in a new Zerune browser tab.", {
+            url: { type: "string", description: "URL, ':port', absolute workspace file path or ./relative/path (defaults to 'about:blank')." },
         }, null),
-        makeSpec("browser_navigate", "Navigate a browser tab in Zerune to a URL or ':port', opening a tab if none exists.", {
-            url: { type: "string", description: "URL or ':port' address to navigate to." },
+        makeSpec("browser_navigate", "Navigate to a URL, local port or workspace file in Zerune, opening a tab if needed.", {
+            url: { type: "string", description: "URL, ':port', absolute workspace file path or ./relative/path." },
             tabID: tabSchema("Target browser tab ID (defaults to this session's active browser tab)."),
         }, ["url"]),
         makeSpec("browser_focus", "Show and focus an existing browser tab in the Zerune side panel.", {

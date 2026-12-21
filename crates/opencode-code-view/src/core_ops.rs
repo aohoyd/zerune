@@ -114,7 +114,6 @@ pub(crate) struct CodeViewCoreOps {
     notes_comment_bg: fn(&Pal) -> Color,
     notes_annotation_row: fn(&Pal, f32, Vec<El>) -> El,
     notes_annotation_slots: fn(Vec<El>) -> El,
-    notes_plus_button_shell: fn(&Pal, f32, &str) -> El,
     find_bar_classify_key: fn(&KeyEvent, &Tx) -> FindKeyAction,
     find_bar_focus_input: fn(&mut TextEdit, &mut Tx),
     find_bar_inner: FindBarInnerFn,
@@ -130,7 +129,6 @@ pub(crate) struct CodeViewCoreOps {
     scroll_metrics_on_rows: fn(&ScrollMetrics, f32, f32, bool) -> bool,
     layer_spans: LayerSpansFn,
     file_step_loaded_text: fn(&mut CodeDocState, usize),
-    file_retain_heights_prefix: fn(&CodeDocState, u32),
     file_mounted_range: fn(&CodeDocState) -> (u32, u32),
     file_bump_keys: fn(&mut CodeDocState),
     file_line: fn(&CodeDocState, u32) -> Option<&str>,
@@ -175,7 +173,6 @@ fn build() -> CodeViewCoreOps {
         notes_comment_bg: notes::comment_bg_impl,
         notes_annotation_row: notes::annotation_row_impl,
         notes_annotation_slots: notes::annotation_slots_impl,
-        notes_plus_button_shell: notes::plus_button_shell_impl,
         find_bar_classify_key: find_bar::classify_find_key_impl,
         find_bar_focus_input: find_bar::focus_find_input_impl,
         find_bar_inner: find_bar::find_bar_inner_impl,
@@ -191,7 +188,6 @@ fn build() -> CodeViewCoreOps {
         scroll_metrics_on_rows: ScrollMetrics::on_rows_layout_impl,
         layer_spans: spans::layer_spans_impl,
         file_step_loaded_text: CodeDocState::step_loaded_text_impl,
-        file_retain_heights_prefix: CodeDocState::retain_heights_prefix_impl,
         file_mounted_range: CodeDocState::mounted_range_impl,
         file_bump_keys: CodeDocState::bump_keys_impl,
         file_line: CodeDocState::line_impl,
@@ -474,9 +470,6 @@ pub(crate) fn notes_annotation_row(p: &Pal, gutter_w: f32, items: Vec<El>) -> El
 pub(crate) fn notes_annotation_slots(items: Vec<El>) -> El {
     CORE_OPS.get().map_or_else(el, |ops| (ops.notes_annotation_slots)(items))
 }
-pub(crate) fn notes_plus_button_shell(p: &Pal, cell_w: f32, label: &str) -> El {
-    CORE_OPS.get().map_or_else(el, |ops| (ops.notes_plus_button_shell)(p, cell_w, label))
-}
 
 pub(crate) fn find_bar_classify_key(ev: &KeyEvent, tx: &Tx) -> FindKeyAction {
     CORE_OPS.get().map_or(FindKeyAction::Ignore, |ops| (ops.find_bar_classify_key)(ev, tx))
@@ -535,9 +528,6 @@ pub(crate) fn layer_spans(len: usize, syntax: &[(Range<usize>, Color)], bgs: &[(
 
 pub(crate) fn file_step_loaded_text(doc: &mut CodeDocState, size: usize) {
     if let Some(ops) = CORE_OPS.get() { (ops.file_step_loaded_text)(doc, size); }
-}
-pub(crate) fn file_retain_heights_prefix(doc: &CodeDocState, prefix: u32) {
-    if let Some(ops) = CORE_OPS.get() { (ops.file_retain_heights_prefix)(doc, prefix); }
 }
 pub(crate) fn file_mounted_range(doc: &CodeDocState) -> (u32, u32) {
     CORE_OPS.get().map_or((1, CHUNK_LINES * 2), |ops| (ops.file_mounted_range)(doc))

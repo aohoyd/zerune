@@ -284,7 +284,6 @@ pub(super) fn release_buffers_off_ui(doc: &mut CodeDocState) {
     let old_ids = std::mem::take(&mut doc.line_ids);
     doc.replaced_bands = 0..0;
     let old_matches = std::mem::take(&mut doc.matches);
-    doc.heights.clear();
     doc.content = Content::Loading;
     if large {
         drop_off_ui((old_source, old_ids, old_matches));
@@ -320,7 +319,6 @@ pub(super) fn refresh(doc: &mut CodeDocState, prepared: Prepared) {
     let _effect = doc.content.step(ContentEvent::LoadedText { size: prepared.source.text().len() });
     doc.trailing = prepared.trailing;
     doc.content_id = prepared.content_id;
-    doc.heights.retain_prefix(prepared.prefix_rows);
     let large = doc.source.len() > 512;
     let old_source = std::mem::replace(&mut doc.source, prepared.source);
     let old_ids = std::mem::replace(&mut doc.line_ids, prepared.line_ids);
@@ -331,9 +329,6 @@ pub(super) fn refresh(doc: &mut CodeDocState, prepared: Prepared) {
     }
     doc.digits = digits_for(doc.line_count());
     doc.cursor = doc.cursor.min(doc.lines().max(1));
-    if doc.hovered_line.is_some_and(|n| n as usize > doc.line_count()) {
-        doc.hovered_line = None;
-    }
     doc.restart_find();
     find_recompute(doc);
     doc.bump_keys_impl();

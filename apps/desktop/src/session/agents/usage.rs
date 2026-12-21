@@ -128,11 +128,15 @@ pub(crate) fn load_fixture(app: &mut App, allowances: &serde_json::Value) {
 }
 
 pub(super) fn apply_context(app: &mut App, id: &str, event: &Value) {
-    if let Some(info) = app.sessions.iter_mut().find(|info| info.id == id) {
-        let rare = info.cold.get_or_insert_with(Default::default).rare.get_or_insert_with(Default::default);
-        let (tokens, window) = &mut rare.context_usage;
-        *tokens = event["tokens"].as_u64().or(*tokens);
-        *window = event["window"].as_u64().or(*window);
+    if let Some(i) = app.session_index(id) {
+        let (tokens, window) = context(&app.sessions[i]);
+        let next = (event["tokens"].as_u64().or(tokens), event["window"].as_u64().or(window));
+        if next != (tokens, window) {
+            app.write_session_meta_at(i, |info| {
+                let cold = info.cold.get_or_insert_with(Default::default);
+                cold.rare.get_or_insert_with(Default::default).context_usage = next;
+            });
+        }
     }
 }
 

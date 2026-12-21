@@ -275,6 +275,10 @@ pub(crate) fn key_terminal_in(
     match blink {
         input::KeyOutcome::Ignored => false,
         input::KeyOutcome::Consumed => true,
+        input::KeyOutcome::SelectionChanged => {
+            host.terminal_selection_changed(&wk, &id, tx);
+            true
+        }
         input::KeyOutcome::OpenFind => {
             find::open(host, &wk, &id);
             true
