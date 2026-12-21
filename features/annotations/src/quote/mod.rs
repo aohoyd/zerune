@@ -331,6 +331,14 @@ impl Quotes {
         }
     }
 
+    /// Save a source editor's text and invalidate the persisted draft without changing its card key.
+    pub fn replace_text(&mut self, key: u64, text: String) {
+        if let Some(q) = self.items.iter_mut().find(|q| q.key == key).and_then(|item| item.comment.quote_mut()) {
+            q.text = text;
+            self.next += 1;
+        }
+    }
+
     fn sending_key(&self) -> Option<u64> {
         match &self.comment {
             machine::Comment::Sending { key, .. } => Some(*key),

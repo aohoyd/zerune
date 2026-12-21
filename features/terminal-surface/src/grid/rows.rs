@@ -464,7 +464,7 @@ pub(super) fn build_rows(
 /// A terminal row as the grid draws it: background and selection runs, the narrow cells' text
 /// in one styled line, cells that must sit exactly on their column (wide, emoji, other scripts)
 /// on their own, and box drawing, curly and double underlines and strikethrough as vectors.
-fn grid_row(
+pub(super) fn grid_row(
     row_data: &TerminalRow,
     p: &Pal,
     cell_w: f32,

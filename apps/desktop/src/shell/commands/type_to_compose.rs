@@ -428,7 +428,7 @@ impl App {
     /// Whether the active route renders the composer instead of a server/session cover panel or
     /// subagent status bar.
     pub(crate) fn composer_mounted(&self) -> bool {
-        if !self.has_composer() || crate::location_missing::replaces_composer(self) {
+        if !self.has_composer() || crate::location_missing::replaces_composer(self) || crate::session::composer::inline_terminal::active(self) {
             return false;
         }
         match &*self.route {

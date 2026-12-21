@@ -235,6 +235,7 @@ pub(in crate::shell::view) fn composer_chrome_stamp_hash(s: &App) -> u64 {
     let (has_pills, has_newline) = (e.pills().next().is_some(), e.text.contains('\n'));
     let mut h = DefaultHasher::new();
     (id, composing, focused, has_pills, has_newline).hash(&mut h);
+    crate::session::composer::inline_terminal::stamp(s).hash(&mut h);
     h.finish()
 }
 

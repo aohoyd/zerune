@@ -104,7 +104,7 @@ pub(crate) fn render_toolbar_overlay(s: &App, cx: &mut Cx<App>) -> Vec<El> {
     dispatch!(s, quote::toolbar::<App>(s, &crate::palette::pal(s.dark(cx)), cx).into_iter().collect(), |m| (m.toolbar)(s, &crate::palette::pal(s.dark(cx)), cx).into_iter().collect(), lazy::toolbar_unloaded(s))
 }
 pub(super) fn chips(s: &App, p: &Pal) -> Vec<El> {
-    dispatch!(s, quote::cards::chips::<App>(s, p), |m| (m.chips)(s, p), lazy::chips_unloaded(s, p))
+    dispatch!(s, quote::cards::chips_where(s, p, crate::session::composer::inline_terminal::regular_chip), |m| (m.chips)(s, p), lazy::chips_unloaded(s, p))
 }
 pub(super) fn editor_modifiers(s: &mut App, mods: Mods, tx: &mut Tx) -> bool {
     dispatch!(s, quote::editor::modifiers(s, mods, tx), |m| (m.editor_modifiers)(s, mods, tx), false)

@@ -15,6 +15,7 @@ use rune::machine::Attempt;
 use rune::{TextEdit, Tx};
 
 pub(crate) mod core_ops;
+mod comments;
 pub mod delivery;
 pub mod drag;
 pub mod edit;
@@ -128,6 +129,8 @@ pub trait QueueHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {
 
     /// Whether `session`'s active draft has attachment blobs still hydrating from storage.
     fn has_pending_draft_blobs(&self, _session: &str) -> bool { false }
+    /// Another editor holds this draft until it returns to the composer.
+    fn queue_edit_locked(&self, _session: &str) -> bool { false }
 
     /// Active composer text editor.
     fn composer(&self) -> &TextEdit;
@@ -173,6 +176,10 @@ pub trait QueueHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {
     fn queue_composer_shown(&self, session: &str) -> bool { self.composer_holds_session(session) }
     /// Returns review-note attachments from a withdrawn admission to their owning composer.
     fn restore_review_notes(&mut self, _session: &str, _admission: &str) {}
+    /// Whether a queue edit can load and replace the admission's full comment list.
+    fn edits_comments(&self, _comments: &[PromptComment]) -> bool { false }
+    /// Returns editable cards when a replacement admission failed.
+    fn restore_edit_comments(&mut self, _session: &str, _comments: Vec<PromptComment>) {}
     /// Merges text and attachments into the saved/parked draft of a non-shown `session`.
     fn merge_parked_draft(&mut self, session: &str, text: String, files: Vec<Attachment>, paths: Vec<PathAttachment>) {
         let _ = (session, text, files, paths);
@@ -474,6 +481,7 @@ pub fn step_queue(host: &mut dyn QueueHost, session: &str, event: Event) {
             ),
             Effect::Reverted => host.toast_say(opencode_i18n::t!("session.queue.reverted").into(), String::new()),
             Effect::RestoreComments(id) => host.restore_review_notes(session, &id),
+            Effect::RestoreEditComments(comments) => host.restore_edit_comments(session, comments),
             Effect::UndoShell => host.toast_say(opencode_i18n::t!("session.queue.undoShell").into(), String::new()),
             Effect::Load(_) | Effect::Park(_) | Effect::Resume(_) | Effect::Restore(_) | Effect::Merge { .. } => {}
         }

@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 
 use crate::prompt_history::Entry;
 use crate::send::SubmitMode;
+use crate::submit::ComposerStamp;
 use crate::{App, Route, Source};
 
 #[derive(Clone, Debug, PartialEq)]
@@ -169,6 +170,7 @@ pub(super) fn resolve(refs: &[Reference], db: &Path, server: &Server) -> Result<
 #[derive(Clone, PartialEq)]
 pub(super) struct Selection {
     entry: Entry,
+    stamp: ComposerStamp,
     route: Route,
     harness: super::Harness,
     directory: String,
@@ -248,6 +250,7 @@ pub(crate) fn hold(s: &mut App, mode: SubmitMode) -> bool {
     }
     let selection = Selection {
         entry: Entry::of(&s.composer),
+        stamp: ComposerStamp::of(s),
         route: (*s.route).clone(),
         harness,
         directory: s.composer_directory(),
@@ -284,7 +287,8 @@ pub(crate) fn hold(s: &mut App, mode: SubmitMode) -> bool {
                 if !matches!(state, Preparation::Reading(current) if *current == selection) {
                     return;
                 }
-                if !selection.current(s) {
+                // Check the payload only on resume. Submission may consume it before ready().
+                if !selection.current(s) || selection.stamp != ComposerStamp::of(s) {
                     s.kernel
                         .slots
                         .get_mut(&super::STATE)

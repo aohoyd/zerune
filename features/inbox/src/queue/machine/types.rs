@@ -271,6 +271,7 @@ pub enum Effect {
     /// that prompt joins it (`edited` when the session was parked).
     Restore(Box<RestoreEdit>),
     RestoreComments(String),
+    RestoreEditComments(Vec<opencode_kit::model::PromptComment>),
     /// Words join what the composer holds: an undone prompt's, or a failed edit's.
     Merge { text: String, files: Vec<Attachment>, paths: Vec<PathAttachment> },
     /// Restores an admitted optimistic pose strictly before advancing to the next pending operation.

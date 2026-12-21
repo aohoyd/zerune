@@ -92,6 +92,7 @@ pub(super) fn collect(
     push("app.session.meta", session_meta_bytes(app));
     push("app.timeline.fx", timeline_fx_bytes(app));
     push("app.composer.attachments", composer_attachments_bytes(app, seen_bytes));
+    push("app.composer.terminal", crate::session::composer::inline_terminal::estimated_bytes(app));
     push("app.composer.pickers_state", app.composer_ext.pickers.state_estimated_bytes());
     let (media_overhead, projects_state) = half_and_projects_state_bytes(app, seen_bytes);
     push("app.media.overhead", media_overhead);

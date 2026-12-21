@@ -333,9 +333,21 @@ impl QueueHost for App {
         self.composer_ext.attach.files = files;
         self.composer_ext.attach.paths = paths;
     }
-    fn composer_context(&self) -> &[opencode_runtime::ContextFile] { &self.composer_ext.attach.context }
-    fn set_composer_context(&mut self, context: Vec<opencode_runtime::ContextFile>) { self.composer_ext.attach.context = context; }
-    fn composer_quotes(&self) -> Vec<PromptComment> { self.kernel.slots.get(&crate::quote::QUOTE).quotes() }
+
+    fn composer_context(&self) -> &[opencode_runtime::ContextFile] {
+        &self.composer_ext.attach.context
+    }
+
+    fn set_composer_context(&mut self, context: Vec<opencode_runtime::ContextFile>) {
+        self.composer_ext.attach.context = context;
+    }
+
+    fn composer_quotes(&self) -> Vec<PromptComment> {
+        self.kernel.slots.get(&crate::quote::QUOTE).quotes()
+    }
+
+    fn queue_edit_locked(&self, session: &str) -> bool { crate::session::composer::inline_terminal::locks_edit(self, session) }
+    fn edits_comments(&self, comments: &[PromptComment]) -> bool { withdrawn::editable(comments) }
     fn set_composer_quotes(&mut self, quotes: Vec<PromptComment>) {
         let q = self.kernel.slots.get_mut(&crate::quote::QUOTE);
         let _ = q.take();
@@ -366,6 +378,7 @@ impl QueueHost for App {
     }
     fn queue_composer_shown(&self, session: &str) -> bool { withdrawn::shown(self, session) }
     fn restore_review_notes(&mut self, session: &str, admission: &str) { withdrawn::restore_review_notes(self, session, admission); }
+    fn restore_edit_comments(&mut self, session: &str, comments: Vec<PromptComment>) { withdrawn::restore(self, session, comments); }
     fn merge_parked_draft(&mut self, session: &str, text: String, files: Vec<Attachment>, paths: Vec<PathAttachment>) {
         drafts::merge_parked_draft(self, session, text, files, paths);
     }

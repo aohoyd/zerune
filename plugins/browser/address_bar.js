@@ -41,6 +41,7 @@ function codepointLen(s) {
 function create(deps) {
     const {
         Browser,
+        Sessions,
         editor,
         visits,
         forgetVisit,

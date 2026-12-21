@@ -88,6 +88,7 @@ pub(super) fn unwithdraw_impl(host: &mut dyn QueueHost, session: &str, removed: 
     let id = message_id();
     let item = InboxItem { id: id.clone(), text: removed.text.clone(), delivery: removed.delivery, files: removed.files.clone() };
     model::set_user_files(&id, removed.files.clone());
+    super::comments::requeue(host, &id, &removed);
     super::core_ops::put_back(host, session, item, removed.at);
     host.on_peer_touch();
     if host.is_fixture() {
@@ -176,6 +177,7 @@ pub(super) fn put_back(host: &mut dyn QueueHost, session: &str, item: InboxItem,
 
 /// The words and files go back into `session`'s composer.
 fn to_composer(host: &mut dyn QueueHost, session: &str, removed: Removed, title: &str, description: &str) {
+    super::comments::restore(host, session, &removed);
     let _rest = super::core_ops::apply_draft_effect(host, session, Effect::Merge { text: removed.text, files: removed.files, paths: Vec::new() });
     if !title.is_empty() {
         host.toast_say(title.into(), description.into());

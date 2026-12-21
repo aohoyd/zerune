@@ -49,6 +49,7 @@ pub(super) fn merge(into: &mut Draft, prompt: Draft) {
     into.caret = into.entry.text.len();
     into.files.extend(prompt.files);
     into.paths.extend(prompt.paths);
+    super::comments::merge(into, prompt.quotes, &[]);
 }
 
 /// `appendPrompt`: a paragraph break between two prompts with words; a prompt of only files adds
@@ -95,7 +96,7 @@ pub fn edit_queued(host: &mut dyn QueueHost, session: &str, id: &str) -> bool {
 
 #[inline(never)]
 pub(super) fn edit_queued_impl(host: &mut dyn QueueHost, session: &str, id: &str) -> bool {
-    if super::core_ops::is_acting(host, session, id) {
+    if host.queue_edit_locked(session) || super::core_ops::is_acting(host, session, id) {
         return false;
     }
     if host.has_pending_draft_blobs(session) {
@@ -106,9 +107,10 @@ pub(super) fn edit_queued_impl(host: &mut dyn QueueHost, session: &str, id: &str
         return false;
     }
     let Some(item) = host.inboxes().get(session).and_then(|i| i.queued().find(|i| i.id == id)).cloned() else { return false };
+    let quotes = super::comments::load(host, id);
     let loaded = match model::inbox_payload(id) {
         Some(payload) => {
-            let text = queued_text(&payload);
+            let text = if quotes.is_empty() { queued_text(&payload) } else { item.text };
             let mut files: Vec<model::Attachment> = Vec::new();
             let mut pills: Vec<(std::ops::Range<usize>, String)> = Vec::new();
             let mut by_key: std::collections::HashMap<(String, String, String), String> = std::collections::HashMap::new();
@@ -156,13 +158,13 @@ pub(super) fn edit_queued_impl(host: &mut dyn QueueHost, session: &str, id: &str
                 }
             }
             pills.sort_by_key(|(r, _)| r.start);
-            Draft { caret: text.len(), entry: Entry { text, pills }, files, paths, ..Default::default() }
+            Draft { caret: text.len(), entry: Entry { text, pills }, files, paths, quotes, ..Default::default() }
         }
         None => {
             let files = model::user_files(id);
             let files = if files.is_empty() { item.files.clone() } else { files.to_vec() };
             let paths = opencode_kit::mention::user_path_attachments(id).to_vec();
-            Draft { caret: item.text.len(), entry: Entry { text: item.text.clone(), pills: Vec::new() }, files, paths, ..Default::default() }
+            Draft { caret: item.text.len(), entry: Entry { text: item.text, pills: Vec::new() }, files, paths, quotes, ..Default::default() }
         }
     };
     let event = Event::EditStart { id: id.to_owned(), reverted: host.has_staged_revert(session), draft: super::core_ops::composer_draft(host), loaded };
@@ -203,6 +205,7 @@ pub(super) fn confirm_edit_impl(host: &mut dyn QueueHost, alternate: bool) -> Co
     let Some(session) = host.active_session_id().map(str::to_owned) else {
         return ConfirmedEdit::None;
     };
+    if host.queue_edit_locked(&session) { return ConfirmedEdit::None; }
     let Some(original) = host.queue_ops().get(&session).and_then(|q| q.editing()).map(str::to_owned) else {
         return ConfirmedEdit::None;
     };
@@ -227,7 +230,7 @@ pub(super) fn confirm_edit_impl(host: &mut dyn QueueHost, alternate: bool) -> Co
         attachments: refs,
         ..Default::default()
     };
-    let payload = model::inbox_payload(&original).unwrap_or_else(|| {
+    let mut payload = model::inbox_payload(&original).unwrap_or_else(|| {
         serde_json::json!({
             "text": host.inboxes().get(&session).and_then(|i| i.items.iter().find(|i| i.id == original)).map(|i| i.text.clone()).unwrap_or_default()
         })
@@ -236,7 +239,7 @@ pub(super) fn confirm_edit_impl(host: &mut dyn QueueHost, alternate: bool) -> Co
         .map(|_| message_id())
         .collect();
     let first_new_id = ids.first().cloned();
-    let draft = super::core_ops::composer_draft(host);
+    let draft = super::comments::prepare(host, &session, &mut payload, super::core_ops::composer_draft(host));
     let was_empty = draft.is_empty();
     let event = Event::EditConfirm {
         delivery: if alternate { Delivery::Steer } else { Delivery::Queue },
@@ -333,6 +336,7 @@ pub fn key(host: &mut dyn QueueHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
     let plain = !ev.mods.shift && !ev.mods.alt;
     if ev.key == Key::Escape && plain && !ev.mods.cmd && !ev.mods.ctrl && editing(host).is_some() {
         let Some(id) = host.active_session_id().map(str::to_owned) else { return false };
+        if host.queue_edit_locked(&id) { return false; }
         tx.instant();
         super::step_queue(host, &id, Event::EditCancel);
         return true;
@@ -385,8 +389,9 @@ fn put_draft(host: &mut dyn QueueHost, draft: Draft, focus: bool) {
     }
 }
 
-fn restored_draft(stash: Draft, current: Draft, keep: Option<Draft>) -> Draft {
+fn restored_draft(mut stash: Draft, current: Draft, keep: Option<Draft>) -> Draft {
     let changed = keep.is_some_and(|k| {
+        super::comments::merge(&mut stash, current.quotes, &k.quotes);
         current.entry.text.trim() != k.entry.text.trim()
             || current.files != k.files
             || current.paths != k.paths

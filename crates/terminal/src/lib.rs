@@ -7,6 +7,7 @@
 #![cfg_attr(not(target_arch = "wasm32"), deny(unsafe_code))]
 #![deny(clippy::undocumented_unsafe_blocks)]
 
+mod capture;
 mod compress;
 mod connection;
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,6 +23,8 @@ mod grapheme;
 mod inbox;
 #[cfg(not(target_arch = "wasm32"))]
 mod input;
+#[cfg(not(target_arch = "wasm32"))]
+mod local;
 #[cfg(not(target_arch = "wasm32"))]
 mod marks;
 pub mod persistent_pty;
@@ -46,6 +49,7 @@ pub use wasm::WasmVtCore as VtCore;
 pub fn guest_scratch_bytes() -> usize {
     wasm::total_guest_scratch_bytes()
 }
+pub use capture::{CaptureBatch, CapturePhase, CapturedCommand};
 pub use ffi::GhosttyKey;
 pub use grapheme::Grapheme;
 pub use types::CommandMark;

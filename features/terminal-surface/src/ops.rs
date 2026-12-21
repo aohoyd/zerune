@@ -464,6 +464,7 @@ pub fn persistent_tab(
     srv: Server,
     info: PersistentPtyInfo,
 ) -> Result<TerminalTab, String> {
+    if calls::inline::reserved(&srv, &info) { return Err("Composer terminal".into()); }
     let observer = live_terminals(host).is_none_or(|(_, observer)| observer);
     let config = TerminalConfig {
         cols: info.size.0,

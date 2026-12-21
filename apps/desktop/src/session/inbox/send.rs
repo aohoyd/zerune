@@ -79,6 +79,8 @@ impl App {
     }
 
     pub(crate) fn submit_mode_from(&mut self, mode: SubmitMode, origin: PromptOrigin<'_>, tx: &mut Tx) {
+        use crate::session::composer::inline_terminal::actions;
+        if actions::blocks_submit(self) { return; }
         // Finish before capturing a draft or confirming a queue edit. Dictation
         // resumes here with the original delivery mode and optional preview.
         if matches!(origin, PromptOrigin::Editor | PromptOrigin::Deferred)
@@ -86,6 +88,7 @@ impl App {
         if crate::location_missing::replaces_composer(self) {
             return;
         }
+        if actions::submit_direct(self, |s| s.send_prompt(mode, origin, tx)) { return; }
         #[cfg(not(target_arch = "wasm32"))]
         if crate::session::agents::references::hold(self, mode) { return; }
         let alternate = mode == SubmitMode::Alternate;

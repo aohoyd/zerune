@@ -449,7 +449,8 @@ impl Queue {
         let mut effects = Effects::one(Effect::restore(edit.clone(), true, None));
         if prompt.is_empty() { return effects; }
         fn pills(e: &Entry) -> Vec<(&str, &str)> { e.pills.iter().filter(|(_, id)| id.starts_with("attachment:")).filter_map(|(r, id)| Some((id.as_str(), e.text.get(r.clone())?))).collect() }
-        let pristine = prompt.entry.text.trim() == edit.loaded.entry.text.trim() && prompt.files == edit.loaded.files && prompt.paths == edit.loaded.paths && pills(&prompt.entry) == pills(&edit.loaded.entry);
+        let pristine = prompt.entry.text.trim() == edit.loaded.entry.text.trim() && prompt.files == edit.loaded.files && prompt.paths == edit.loaded.paths
+            && prompt.quotes == edit.loaded.quotes && pills(&prompt.entry) == pills(&edit.loaded.entry);
         if pristine && delivery == Delivery::Queue { return effects; }
         if pristine {
             effects.extend(self.enqueue(Operation::Steer { id: edit.id }, base_rows, now));
@@ -569,7 +570,7 @@ impl Queue {
         };
         match (returned, &mut self.state) {
             (Some(prompt), State::EditingWhileMutating { edit, .. }) => merge(&mut edit.stash, prompt),
-            (Some(prompt), _) => effects.push(Effect::Merge { text: prompt.entry.text, files: prompt.files, paths: prompt.paths }),
+            (Some(prompt), _) => super::comments::failed(&mut effects, prompt),
             (None, _) => {}
         }
         effects.extend(self.advance(&[], base_rows, now));

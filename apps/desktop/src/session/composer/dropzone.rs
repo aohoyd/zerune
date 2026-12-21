@@ -41,7 +41,7 @@ impl DropzoneHost for App {
 
 /// Whether the composer may currently accept dropped files or pasted binary/file attachments:
 /// blocked when no composer is visible, Settings is open, any modal dialog is open, or Shell
-/// Mode (`!`) is active.
+/// Mode is active.
 pub(crate) fn accepts_attachments(s: &App) -> bool {
     s.has_composer()
         && !s.settings_open()

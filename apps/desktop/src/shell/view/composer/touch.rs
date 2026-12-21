@@ -44,7 +44,7 @@ pub(in crate::shell::view) fn bar(s: &App, p: &Pal) -> Option<El> {
     // Show the touch bar only while composing (composer focused) or while a run can be stopped,
     // while keeping `mounted(s)` / `composer_docked_actions()` true for the touch composer
     // (`packages/app/src/composer/editor/editor.tsx:144,465,531,637`, `opencode#69175`).
-    if !mounted(s) || (!s.composer.focused && !stopping(s)) { return None; }
+    if !mounted(s) || crate::session::composer::inline_terminal::active(s) || (!s.composer.focused && !stopping(s)) { return None; }
     let shell = s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell();
     // `h-14` under its 1 pt rule, `px-2`; the page's `p-px` root (`view::shell`) keeps it 1 pt in.
     let mut bar = row().key("composer-touch-bar").w_full().min_h(57.0).h(57.0).pt(1.0).px(8.0).gap(4.0).center_y()
@@ -63,7 +63,7 @@ pub(in crate::shell::view) fn bar(s: &App, p: &Pal) -> Option<El> {
             ("attach", t!("ui.promptInput.add"), Item::Attach, None),
             ("commands", t!("ui.promptInput.commands"), Item::Commands, Some("/")),
             ("context", t!("ui.promptInput.context"), Item::Context, Some("@")),
-            ("shell", t!("ui.promptInput.shell"), Item::Shell, Some("!")),
+            ("inline-terminal", t!("rune.inlineTerminal.open"), Item::Terminal, Some("!")),
         ] {
             let mark = symbol.map_or_else(|| icon(&ic::PLUS, 16.0).color(p.icon_muted), |glyph| text(glyph).font(SYMBOL).color(p.icon_muted));
             bar = bar.child(control(p, key, label).w(44.0).on_press(move |s: &mut App, tx: &mut Tx| s.choose_add(item, tx)).child(mark));

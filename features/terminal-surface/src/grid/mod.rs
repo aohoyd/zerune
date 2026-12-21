@@ -4,6 +4,7 @@
 mod cell;
 mod edge;
 mod hover_cache;
+pub mod inline;
 mod metrics;
 mod paint;
 mod pointer;

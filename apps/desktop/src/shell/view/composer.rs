@@ -538,7 +538,10 @@ impl ComposerHost for App {
         chips.extend(crate::surfaces::plan_review::cards(self, p));
         chips
     }
-    fn composer_send_ready(&self) -> Option<bool> { crate::surfaces::plan_review::send_ready(self) }
+    fn composer_send_ready(&self) -> Option<bool> {
+        if !crate::session::composer::inline_terminal::review_ready(self) { return Some(false); }
+        crate::surfaces::plan_review::send_ready(self)
+    }
     fn composer_has_extra_payload(&self) -> bool {
         !self.composer_ext.attach.context.is_empty() || self.kernel.slots.get(&crate::quote::QUOTE).any()
     }
@@ -581,7 +584,7 @@ impl ComposerHost for App {
         }
     }
     fn composer_face(&self, p: &Pal) -> Option<Vec<El>> {
-        session_view::dock::face(self, p)
+        session_view::dock::face(self, p).or_else(|| crate::session::composer::inline_terminal::face(self, p))
     }
     fn composer_face_transition(&self) -> Transition {
         crate::question::face_transition(self)
@@ -602,7 +605,7 @@ impl ComposerHost for App {
         toolbar::trailing(self, p, scope)
     }
     fn composer_before_editor(&self, p: &Pal) -> Option<El> {
-        crate::dictation::preview(self, p)
+        crate::session::composer::inline_terminal::before_editor(self, p, crate::dictation::preview(self, p))
     }
     fn composer_held_height(&self) -> Option<f32> {
         self.kernel.slots.get(&crate::suggestions::SUGGEST).state.held_height()
@@ -613,8 +616,8 @@ impl ComposerHost for App {
             crate::key_sequence::cancel(self, tx);
         }
         // Keep pinned timeline rows riding the composer edge on animated edits (typing line wraps,
-        // `FallbackText::apply` paste, field-menu undo/redo/paste plain, touch Return, and `!`
-        // shell mode); instant commits such as suggestion toggles ignore `follow_edge`.
+        // `FallbackText::apply` paste, field-menu undo/redo/paste plain, touch Return, and opening
+        // the inline terminal with `!`). Instant commits such as suggestion toggles ignore `follow_edge`.
         tx.follow_edge();
         let before = composer_on_change_guards(self);
         if let Some(cause @ (rune::InputCause::Undo | rune::InputCause::Redo)) = tx.input_cause() {
@@ -623,16 +626,8 @@ impl ComposerHost for App {
         crate::dictation::dismiss_error(self);
         crate::plugin_host::services::composer_state::on_composer_edit(self);
         crate::tab_hints::cancel(self, tx);
-        // Only `!` in normal mode without IME preedit transitions `ADD_MENU` to shell mode;
-        // skip `composer_typed()` otherwise so plain typing never bumps `ADD_MENU`'s `Tracked`
-        // version and preserves `composer-toolbar-items` cache hits.
-        if !self.kernel.slots.untracked(&crate::add_menu::ADD_MENU).shell()
-            && self.composer.text == "!"
-            && self.composer.preedit().is_none()
-            && self.composer_typed()
-        {
-            // The + button and the pickers fade out over 200 ms (`editor.tsx:178-182`).
-            tx.animated();
+        // Zerune extends packages/app/src/composer/model.ts's lone-bang transition.
+        if crate::session::composer::inline_terminal::typed(self, tx) {
             return;
         }
         crate::quote::typed(self, tx);

@@ -96,6 +96,7 @@ pub const ZOOM_OUT: u16 = 460;
 pub const ZOOM_RESET: u16 = 470;
 pub const FILE_ATTACH: u16 = 475;
 pub const PROMPT_MODE_TOGGLE: u16 = 480;
+pub const INLINE_TERMINAL: u16 = 485;
 pub const PROMPT_MODE_SHELL: u16 = 490;
 pub const PROMPT_MODE_NORMAL: u16 = 500;
 pub const PROMPT_STOP: u16 = 505;

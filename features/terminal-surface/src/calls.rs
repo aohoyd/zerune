@@ -6,6 +6,8 @@
 //! As Desktop (`packages/gui-plugins/src/terminal/machine.ts`): no tab shows while a create is
 //! out, the tab is added when it succeeds, and a second ask joins the one in flight.
 
+pub mod inline;
+
 use std::path::Path;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;

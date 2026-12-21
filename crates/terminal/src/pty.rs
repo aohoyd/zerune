@@ -23,7 +23,7 @@ use crate::inbox::{Inbox, SocketWait};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::persistent_pty::run_persistent_worker;
 use crate::publish::{self, FOREGROUND_ECHO_WINDOW, Handoff, PressureMode, Publish, Urgency};
-pub(crate) use crate::pty_worker::{DirtyKind, apply_worker_cmd};
+pub(crate) use crate::{capture::apply_remote_cmd as apply_worker_cmd, pty_worker::DirtyKind};
 #[cfg(not(target_arch = "wasm32"))]
 use crate::pty_worker::run_stream_worker;
 use crate::theme::TerminalTheme;
@@ -180,6 +180,7 @@ impl EventQueue {
 }
 
 pub(crate) struct SharedState {
+    pub(crate) capture: crate::capture::Slot,
     pub(crate) snapshot: Lock<Arc<TerminalSnapshot>>,
     pub(crate) handoff: Handoff,
     /// Bumped by every publish and status change, so a view can tell it changed without reading.
@@ -199,8 +200,9 @@ pub(crate) struct SharedState {
 }
 
 impl SharedState {
-    fn new(snapshot: Arc<TerminalSnapshot>, status: SessionStatus, cursor: i64, revealed: bool) -> SharedState {
+    pub(crate) fn new(snapshot: Arc<TerminalSnapshot>, status: SessionStatus, cursor: i64, revealed: bool) -> SharedState {
         SharedState {
+            capture: Default::default(),
             snapshot: Lock::new(snapshot), handoff: Handoff::default(), generation: AtomicU64::new(0),
             read_at: AtomicU64::new(0), status: Lock::new(status), retryable_failure: AtomicBool::new(false), selected_text: Lock::new(None),
             events: EventQueue { inner: Lock::new(Vec::new()), has_events: AtomicBool::new(false) },
@@ -273,7 +275,7 @@ impl SessionPersistHandle {
 
 pub struct TerminalSession {
     pub(crate) shared: Arc<SharedState>,
-    inbox: Inbox,
+    pub(crate) inbox: Inbox,
 }
 
 impl TerminalSession {
@@ -292,7 +294,7 @@ impl TerminalSession {
         let worker_shared = shared.clone();
         std::thread::Builder::new()
             .name("terminal-stream".into())
-            .spawn(move || run_stream_worker(config, restore, rx, worker_shared, waker))
+            .spawn(move || run_stream_worker(config, restore, rx, worker_shared, waker, None))
             .map_err(|e| format!("failed to spawn terminal worker: {e}"))?;
 
         Ok((Self { shared, inbox: inbox.clone() }, StreamHandle { inbox }))
@@ -316,19 +318,18 @@ impl TerminalSession {
 
     /// Attaches to an OpenCode session terminal (`persistent_pty.rs`): restores its screen from
     /// the server's snapshot, then streams it. An observer watches without taking control.
-    pub fn spawn_persistent_pty(
-        server: Server,
-        pty_id: String,
-        config: TerminalConfig,
-        observer: bool,
-        waker: Waker,
-    ) -> Result<Self, String> {
+    pub fn spawn_persistent_pty(server: Server, pty_id: String, config: TerminalConfig, observer: bool, waker: Waker) -> Result<Self, String> {
+        Self::connect_pty(server, pty_id, config, observer, waker, false)
+    }
+
+    pub(crate) fn connect_pty(server: Server, pty_id: String, config: TerminalConfig, observer: bool, waker: Waker, capture: bool) -> Result<Self, String> {
         let (tx, rx) = mpsc::channel();
         let wait = Arc::new(SocketWait::new().map_err(|e| format!("failed to start terminal PTY worker: {e}"))?);
         let inbox = Inbox::socket(tx, wait.clone());
         // The server's checkpoint paints the screen; until it comes, an empty one at its size.
         let blank = Arc::new(TerminalSnapshot::blank(config.cols.max(1), config.rows.max(1), &config.theme));
         let shared = Arc::new(SharedState::new(blank, SessionStatus::Connecting, 0, false));
+        if capture { shared.capture.enable(); }
         let worker_shared = shared.clone();
         #[cfg(not(target_arch = "wasm32"))]
         std::thread::Builder::new()
@@ -422,14 +423,17 @@ impl TerminalSession {
         }
     }
 
-    pub fn write_bytes(&self, bytes: impl Into<Vec<u8>>) {
+    pub(crate) fn send_input(&self, cmd: WorkerCmd) -> bool {
         self.flush_pending_mouse_move();
-        self.inbox.send(WorkerCmd::WriteRaw(bytes.into()));
+        self.enqueue_input(cmd)
+    }
+
+    pub fn write_bytes(&self, bytes: impl Into<Vec<u8>>) {
+        self.send_input(WorkerCmd::WriteRaw(bytes.into()));
     }
 
     pub fn send_key(&self, key: KeyInput) {
-        self.flush_pending_mouse_move();
-        self.inbox.send(WorkerCmd::Key(key));
+        self.send_input(WorkerCmd::Key(key));
     }
 
     pub fn send_mouse(&self, mouse: MouseInput) {
@@ -457,8 +461,7 @@ impl TerminalSession {
     }
 
     pub fn paste(&self, text: impl Into<String>) {
-        self.flush_pending_mouse_move();
-        self.inbox.send(WorkerCmd::Paste(text.into()));
+        self.try_paste(text.into());
     }
 
     pub fn scroll(&self, op: ScrollOp) {
@@ -733,6 +736,7 @@ impl Screen {
     /// otherwise leave the screen held, and a program drawing back to back showed nothing until
     /// the hold timed out (1 s stalls redrawing a full screen at 60 Hz).
     pub(crate) fn feed(&mut self, mut bytes: &[u8], shared: &SharedState, waker: &Waker) {
+        shared.capture.feed(bytes, shared, waker);
         const END: &[u8] = b"\x1b[?2026l";
         while let Some(at) = memchr::memmem::find(bytes, END) {
             let (frame, rest) = bytes.split_at(at + END.len());

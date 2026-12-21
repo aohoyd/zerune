@@ -159,21 +159,31 @@ pub(crate) fn run_stream_worker(
     rx: Receiver<WorkerCmd>,
     shared: Arc<SharedState>,
     waker: Waker,
+    local: Option<crate::local::Local>,
 ) {
-    let Ok(core) = build_core(&config, restore.as_ref()) else { return };
+    let core = match build_core(&config, restore.as_ref()) {
+        Ok(core) => core,
+        Err(error) => {
+            shared.set_status(SessionStatus::Failed(error));
+            waker();
+            return;
+        }
+    };
     let mut screen = Screen::new(core, true);
     let mut more = false;
     let mut pending_next: Option<WorkerCmd> = None;
-    let mut sink = Vec::new();
+    let mut stream = crate::local::Stream::new(local);
 
     loop {
         // Asleep until a command, output, frame hold, or idle scrollback compression step.
-        let first = if let Some(cmd) = pending_next.take() {
+        let first = if stream.exited() {
+            Some(WorkerCmd::Exit(None))
+        } else if let Some(cmd) = pending_next.take() {
             Some(cmd)
         } else {
             let wait = more
                 .then_some(Duration::ZERO)
-                .or_else(|| screen.deadline().map(|at| at.saturating_duration_since(Instant::now())));
+                .or_else(|| stream.deadline(screen.deadline()).map(|at| at.saturating_duration_since(Instant::now())));
             match wait.map(|d| rx.recv_timeout(d)) {
                 Some(Ok(cmd)) => Some(cmd),
                 Some(Err(RecvTimeoutError::Timeout)) => None,
@@ -187,7 +197,6 @@ pub(crate) fn run_stream_worker(
 
         let (mut dirty, mut show, burst, mut fed, mut next) = (DirtyKind::None, None, Instant::now(), 0usize, first);
         more = false;
-        sink.clear();
         while let Some(cmd) = next.take() {
             match cmd {
                 WorkerCmd::Show(reply) => show = Some(reply),
@@ -201,6 +210,7 @@ pub(crate) fn run_stream_worker(
                         }
                     }
                     screen.core.resize(cols, rows, cell_w_px, cell_h_px);
+                    stream.resize(cols, rows, cell_w_px, cell_h_px);
                     dirty.mark_immediate();
                 }
                 WorkerCmd::Output(mut chunk) => {
@@ -219,11 +229,11 @@ pub(crate) fn run_stream_worker(
                     }
                     shared.cursor.fetch_add(chunk.len() as i64, Ordering::AcqRel);
                     screen.feed(&chunk, &shared, &waker);
-                    drop(screen.core.take_pty_writes());
+                    stream.output(screen.core.take_pty_writes(), &shared);
                     dirty.mark_output();
                 }
                 cmd => {
-                    if !apply_worker_cmd(cmd, &mut screen, &shared, &mut sink, &mut dirty) {
+                    if !stream.apply(cmd, &mut screen, &shared, &waker, &mut dirty) {
                         return;
                     }
                 }
@@ -241,6 +251,10 @@ pub(crate) fn run_stream_worker(
                     Err(TryRecvError::Disconnected) => return,
                 }
             };
+        }
+        if !stream.flush(&shared) {
+            screen.last(&shared, &waker);
+            return;
         }
         match dirty {
             DirtyKind::Immediate => screen.changed(&shared, &waker),

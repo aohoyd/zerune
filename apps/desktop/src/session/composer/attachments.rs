@@ -471,6 +471,10 @@ impl Feature<App> for ComposerInputFeature {
         );
         // The composer's modes (`composer/model.ts:579-599`).
         builder.add_command(
+            CommandEntry::<App>::from_key("composer.inlineTerminal", opencode_i18n::key!("rune.inlineTerminal.open"), crate::commands::order::INLINE_TERMINAL, super::inline_terminal::open)
+                .when(super::inline_terminal::can_open),
+        );
+        builder.add_command(
             CommandEntry::<App>::from_key(
                 "prompt.mode.toggle",
                 opencode_i18n::key!("command.prompt.mode.toggle"),
@@ -481,19 +485,19 @@ impl Feature<App> for ComposerInputFeature {
                 },
             )
             .bind_id(Bind::PromptModeToggle.id())
-            .when(App::has_composer),
+            .when(super::inline_terminal::actions::can_toggle),
         );
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "prompt.mode.shell",
-                opencode_i18n::key!("command.prompt.mode.shell"),
+                opencode_i18n::key!("rune.inlineTerminal.direct"),
                 crate::commands::order::PROMPT_MODE_SHELL,
                 |s, tx| {
                     tx.instant();
                     s.enter_shell(tx);
                 },
             )
-            .when(|s| s.has_composer() && !s.kernel.slots.get(&crate::add_menu::ADD_MENU).shell()),
+            .when(super::inline_terminal::actions::can_enter),
         );
         builder.add_command(
             CommandEntry::<App>::from_key(

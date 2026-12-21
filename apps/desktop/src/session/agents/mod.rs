@@ -31,7 +31,9 @@ pub(crate) mod references;
 pub(crate) mod subagents;
 mod subagent_scenes;
 mod usage_scenes;
+#[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod activity_story;
+#[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 rune_register::register!(crate::stories::STORY_LIST: crate::stories::Story = [
     crate::stories::Story::session("Timeline/Local agent activity", activity_story::KEYS)
         .variants(activity_story::VARIANTS),
@@ -212,6 +214,18 @@ pub fn stop(s: &mut App, id: &str) -> bool {
         crate::status_toast::fail(s, "Stop failed", e);
     }
     true
+}
+
+pub(crate) fn promoting_draft(s: &App) -> bool {
+    matches!(&*s.route, Route::Draft(id) if s.kernel.slots.get(&STATE).submitting.contains_key(id))
+}
+
+pub(crate) fn supports_direct_shell(s: &App) -> bool {
+    match &*s.route {
+        Route::Session { id, .. } => !owns_or_fixture(s, id),
+        Route::Draft(_) => picker_scope(s).is_none_or(|(h, _, _)| h == Harness::OpenCode),
+        _ => false,
+    }
 }
 
 pub fn submit(s: &mut App, _tx: &mut Tx) -> bool {

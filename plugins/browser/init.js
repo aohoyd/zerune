@@ -308,6 +308,7 @@ module.exports = plugin.defineWindow((ctx) => {
     function getAddressBar() {
         return _addressBar || (_addressBar = require("./address_bar.js").create({
             Browser,
+            Sessions,
             editor,
             visits,
             forgetVisit: (url) => getTabs().forgetVisit(url),

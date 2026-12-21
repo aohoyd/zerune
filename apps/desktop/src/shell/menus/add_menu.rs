@@ -1,6 +1,6 @@
 //! The composer's + menu and what it opens, as in Desktop (`composer/editor/editor.tsx`
 //! `ComposerEditorAddMenu`, `suggestions/machine.ts`, `composer/submit.ts`): ⌘U's file picker,
-//! the `/` command popover, `@` context and `!` shell mode.
+//! the `/` command popover, `@` context and direct shell mode. Zerune reserves `!` for an inline terminal.
 //!
 //! A `/name` the server knows sends its arguments to `POST …/command`; shell mode sends the
 //! composer's text to `POST …/shell` and can't wait in the queue.
@@ -34,6 +34,7 @@ use opencode_kit::model::Delivery;
 use crate::palette::{Elevate, Pal};
 use crate::view::UI;
 use crate::slash::Slash;
+use crate::session::composer::inline_terminal;
 use crate::{App, Route, Source};
 use opencode_i18n::t;
 
@@ -42,17 +43,19 @@ pub enum Item {
     Attach,
     Commands,
     Context,
+    Terminal,
     Shell,
 }
 
 impl Item {
-    pub const ALL: [Item; 4] = [Item::Attach, Item::Commands, Item::Context, Item::Shell];
+    pub const ALL: [Item; 4] = [Item::Attach, Item::Commands, Item::Context, Item::Terminal];
 
     fn key(self) -> &'static str {
         match self {
             Item::Attach => "attach",
             Item::Commands => "commands",
             Item::Context => "context",
+            Item::Terminal => "inline-terminal",
             Item::Shell => "shell",
         }
     }
@@ -62,7 +65,8 @@ impl Item {
             Item::Attach => t!("ui.promptInput.attachments"),
             Item::Commands => t!("ui.promptInput.commands"),
             Item::Context => t!("ui.promptInput.context"),
-            Item::Shell => t!("ui.promptInput.shell"),
+            Item::Terminal => t!("rune.inlineTerminal.open"),
+            Item::Shell => t!("rune.inlineTerminal.direct"),
         }
     }
 
@@ -71,7 +75,8 @@ impl Item {
             Item::Attach => crate::keymap::Bind::Attach.keycaps(),
             Item::Commands => vec!["/".into()],
             Item::Context => vec!["@".into()],
-            Item::Shell => vec!["!".into()],
+            Item::Terminal => vec!["!".into()],
+            Item::Shell => Vec::new(),
         }
     }
 }
@@ -110,10 +115,10 @@ pub enum MenuEffect {
     FocusTrigger { ring: bool },
 }
 
-pub fn step_menu(menu: &mut Menu, event: MenuEvent) -> Option<MenuEffect> {
+pub fn step_menu(menu: &mut Menu, items: &[Item], event: MenuEvent) -> Option<MenuEffect> {
     match (*menu, event) {
         (Menu::Closed, MenuEvent::Opened { keyboard }) => {
-            *menu = Menu::Open { active: keyboard.then(|| Item::ALL.first().copied()).flatten(), keyboard };
+            *menu = Menu::Open { active: keyboard.then(|| items.first().copied()).flatten(), keyboard };
             None
         }
         (Menu::Open { keyboard, .. }, MenuEvent::Lit(item)) => {
@@ -121,9 +126,9 @@ pub fn step_menu(menu: &mut Menu, event: MenuEvent) -> Option<MenuEffect> {
             None
         }
         (Menu::Open { active, keyboard }, MenuEvent::Step(d)) => {
-            let n = Item::ALL.len() as i64;
-            let at = active.and_then(|i| Item::ALL.iter().position(|x| *x == i)).map_or(if d > 0 { -1 } else { 0 }, |p| p as i64);
-            *menu = Menu::Open { active: Some(Item::ALL[(at + d).rem_euclid(n) as usize]), keyboard };
+            let n = items.len() as i64;
+            let at = active.and_then(|i| items.iter().position(|x| *x == i)).map_or(if d > 0 { -1 } else { 0 }, |p| p as i64);
+            *menu = Menu::Open { active: Some(items[(at + d).rem_euclid(n) as usize]), keyboard };
             None
         }
         (Menu::Open { keyboard, .. }, MenuEvent::Closed(why)) => {
@@ -242,9 +247,10 @@ impl App {
     }
 
     fn add_menu_impl(&mut self, event: MenuEvent, tx: &mut Tx) {
+        let items = inline_terminal::actions::menu_items(self);
         let slot: &mut AddMenu = &mut *self.kernel.slots.get_mut(&ADD_MENU);
         slot.active_plugin = None;
-        if let Some(MenuEffect::FocusTrigger { ring }) = step_menu(&mut slot.menu, event) {
+        if let Some(MenuEffect::FocusTrigger { ring }) = step_menu(&mut slot.menu, &items, event) {
             self.composer.focused = false;
             tx.focus("add", ring);
         }
@@ -282,6 +288,7 @@ impl App {
             Item::Attach => self.pick_attachment(tx),
             Item::Commands => self.open_commands(tx),
             Item::Context => self.open_context(tx),
+            Item::Terminal => inline_terminal::open(self, tx),
             Item::Shell => {
                 tx.animated();
                 self.enter_shell(tx);
@@ -316,6 +323,7 @@ impl App {
     }
 
     pub fn enter_shell(&mut self, tx: &Tx) {
+        if !inline_terminal::actions::can_run_direct(self) { return; }
         self.composer_mode(Event::Shell);
         if crate::auto_focus_composer(tx) {
             self.composer.focused = true;
@@ -324,12 +332,6 @@ impl App {
 
     pub fn exit_shell(&mut self) {
         self.composer_mode(Event::Normal);
-    }
-
-    /// The draft became exactly `!`: prompt mode switches to shell (`inputChanged`).
-    pub fn composer_typed(&mut self) -> bool {
-        let bang = self.composer.text == "!" && self.composer.preedit().is_none();
-        self.composer_mode(Event::Input { bang })
     }
 
     /// Keys for the + menu, ⌘U, shell mode and the command popover. The composer's handler
@@ -394,7 +396,7 @@ impl App {
     }
 
     fn move_add_active(&mut self, step: Option<i64>, end: bool) {
-        let items = Item::ALL;
+        let items = inline_terminal::actions::menu_items(self);
         let plugins: Vec<String> = crate::plugin_host::commands::composer_add_menu_items(self).into_iter().filter(|x| x.2).map(|x| x.0).collect();
         let total = items.len() + plugins.len();
         if total == 0 { return; }
@@ -491,6 +493,7 @@ impl App {
     }
 
     fn submit_shell_impl(&mut self, alternate: bool, tx: &mut Tx) {
+        if !inline_terminal::actions::allow_direct(self) { return; }
         let command = self.composer.text.trim().to_owned();
         if command.is_empty() {
             return;
@@ -645,7 +648,7 @@ fn menu_impl(s: &App, p: &Pal) -> Option<[El; 2]> {
     } else if let Some(active) = s.kernel.slots.get(&ADD_MENU).active() {
         menu = menu.active_descendant(format!("add-{}", active.key()));
     }
-    for item in Item::ALL {
+    for item in inline_terminal::actions::menu_items(s) {
         if item == Item::Commands {
             menu = menu.child(rune::hairline(p.border_muted).key("add-separator").my(4.0).mx(-2.0));
         }

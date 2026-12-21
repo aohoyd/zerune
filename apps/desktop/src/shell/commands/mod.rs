@@ -168,6 +168,7 @@ impl App {
         self.search.focused = false;
         self.kernel.slots.get_mut(&crate::find::FIND).input.focused = false;
         crate::panels::blur_side_focus(self);
+        if crate::session::composer::inline_terminal::focus(self, tx) { return true; }
         self.composer.focused = true;
         // ^L from the keys shows the prompt's ring; from the palette's pointer it doesn't.
         tx.focus("prompt", tx.by_keys());

@@ -471,6 +471,7 @@ fn queue_progress(host: &mut dyn QueueHost, session: &str, attempt: Attempt, pro
 
 fn fixture_rewrite(host: &mut dyn QueueHost, session: &str, operation: &Operation) {
     let mut steered_id = None;
+    let edits_comments = matches!(operation, Operation::Edit(e) if super::comments::replaces(host, e));
     {
         let inbox = host.inboxes_mut().entry(session.to_owned()).or_default();
         match operation {
@@ -504,7 +505,7 @@ fn fixture_rewrite(host: &mut dyn QueueHost, session: &str, operation: &Operatio
                 inbox.replace_queued_order(queued);
             }
             Operation::Edit(e) if e.delivery == Delivery::Queue => {
-                remap_fixture_queued_edit(inbox, e);
+                remap_fixture_queued_edit(inbox, e, edits_comments);
             }
             Operation::Edit(e) => {
                 steered_id = Some(e.as_ref().clone());
@@ -517,7 +518,7 @@ fn fixture_rewrite(host: &mut dyn QueueHost, session: &str, operation: &Operatio
     }
 }
 
-fn remap_fixture_queued_edit(inbox: &mut opencode_kit::model::Inbox, e: &EditOp) {
+fn remap_fixture_queued_edit(inbox: &mut opencode_kit::model::Inbox, e: &EditOp, edits_comments: bool) {
     for (old, next) in &e.moved {
         inbox.remap_item(old, next, |item| {
             if *old == e.original {
@@ -539,7 +540,7 @@ fn remap_fixture_queued_edit(inbox: &mut opencode_kit::model::Inbox, e: &EditOp)
                 "payload": e.admission,
             }));
             opencode_kit::mention::set_user_path_attachments(next, e.prompt.paths.clone());
-            if !had_payload && !comments.is_empty() {
+            if !had_payload && !edits_comments && !comments.is_empty() {
                 opencode_kit::model::set_user_comments(next, comments);
             }
         } else {
@@ -574,7 +575,7 @@ fn optimistic_steer_edit(host: &mut dyn QueueHost, session: &str, e: &EditOp, re
     let id = &e.moved_id;
     opencode_kit::model::set_user_files(id, e.prompt.files.clone());
     opencode_kit::mention::set_user_path_attachments(id, e.prompt.paths.clone());
-    let comments = opencode_kit::model::user_comments(&e.original).to_vec();
+    let comments = super::comments::steered(host, e);
     if !comments.is_empty() {
         opencode_kit::model::set_user_comments(id, comments);
     }

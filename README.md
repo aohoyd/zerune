@@ -50,6 +50,20 @@ The desktop app also supports [local Codex and Claude Code sessions](apps/agent-
 
 In **Settings → Appearance → Theme**, **Cendre**, **Cendre Medium**, and **Cendre Soft** each keep their dark palette in both appearance modes.
 
+### Run commands before sending a message
+
+On desktop, type `!` in an empty composer or choose **+ → Open inline terminal** in OpenCode, Codex or Claude Code. The shell starts in your project folder or existing worktree. Remote workspaces run commands on the server and require an existing session with a terminal service. The split WebAssembly build lacks inline terminals.
+
+Press `Enter` to run each command. Changes such as `cd` carry over until you return to the message. A running program receives `Esc`. At the shell prompt, press `Esc` to close the terminal and review the results in your draft. If Zerune can’t detect the prompt, choose **Return to message** and edit or discard the transcript.
+
+For commands longer than 3,000 bytes, Zerune captures an editable transcript and pauses capture at the next prompt it can identify. You can edit the transcript up to 20,000 characters. The terminal queues up to 64 KiB of input, including overhead. If it skips a paste, wait or paste a smaller block.
+
+Expand each result to check the command and output for secrets. Click **×** to remove both. Capture stops at 16 results. If several batches put you over 16, remove results before sending. For output over 16,000 characters, Zerune keeps the first and last 8,000 and marks the gap.
+
+Add a question if you like, then send or queue the message. The model receives the results you keep together in one message when it’s sent. Running commands in the inline terminal alone sends nothing to the model.
+
+**+ → Run shell command** requires an existing OpenCode session. Pressing `Enter` submits the command directly to that session without the draft review step.
+
 ### Organize sessions by project
 
 Choose **Projects** or group the Recent sidebar by project. Pins appear first, followed by unassigned drafts and custom sections. Each project lists its drafts above its chats. Use **Show more** to see older chats. Select **Row layout** in List options to customize the two-line default.

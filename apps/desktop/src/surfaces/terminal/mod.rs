@@ -508,6 +508,7 @@ impl Feature<App> for TerminalSurfaceFeature {
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&TERMINAL_SURFACE_SPLIT);
         selection::register(builder);
+        crate::session::composer::inline_terminal::register(builder);
         #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
         builder.register_slot(&TERMINAL);
         builder.add_setup("terminal.split_waker", |s, w| {

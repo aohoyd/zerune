@@ -71,7 +71,15 @@ pub(super) fn restore_review_notes(app: &mut App, session: &str, admission: &str
         .filter(|s| s.session == session)
         .and_then(|s| s.prompt.as_ref())
         .map_or(wire.as_ref(), |p| p.comments.as_slice());
-    let notes: Vec<_> = source.iter().filter(|c| c.note().is_some_and(|n| n.origin == "review")).cloned().collect();
+    let notes = if editable(source) {
+        source.to_vec()
+    } else {
+        source.iter().filter(|c| c.note().is_some_and(|n| n.origin == "review")).cloned().collect()
+    };
+    restore(app, session, notes);
+}
+
+pub(super) fn restore(app: &mut App, session: &str, notes: Vec<PromptComment>) {
     if notes.is_empty() { return; }
     if shown(app, session) {
         let quotes = app.kernel.slots.get_mut(&crate::quote::QUOTE);
@@ -89,9 +97,18 @@ pub(super) fn restore_review_notes(app: &mut App, session: &str, admission: &str
     }
 }
 
+// packages/app/src/session/composer/queue.ts edits the displayed text. Quotes
+// precede that text on the wire, so reload the ordered cards separately.
+pub(super) fn editable(comments: &[PromptComment]) -> bool {
+    comments.iter().any(|comment| comment.quote().is_some())
+}
+
 pub(super) fn edit_context(app: &mut App) -> Option<Vec<PromptComment>> {
-    let mut selected: Vec<_> = app.kernel.slots.get(&crate::quote::QUOTE).items.iter()
-        .filter(|item| item.comment.note().is_some_and(|n| n.review_draft.is_some()))
-        .map(|item| item.comment.clone()).collect();
+    let mut selected = app.kernel.slots.get(&crate::quote::QUOTE).quotes();
+    let loaded = app.active_session_id().and_then(|id| super::QueueHost::queue_ops(app).get(id))
+        .and_then(machine::Queue::edit).is_some_and(|edit| !edit.loaded.quotes.is_empty());
+    if !loaded && !editable(&selected) {
+        selected.retain(|c| c.note().is_some_and(|n| n.review_draft.is_some()));
+    }
     crate::session::composer::review_attachment::freeze(app, &mut selected).then_some(selected)
 }

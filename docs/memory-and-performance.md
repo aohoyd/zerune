@@ -133,6 +133,9 @@ The performance export reports native suspended bytes and eviction counts under 
   - Pair every `net_trust::agent_config*()` with `net_trust::build_agent()` / `connector_for()` so default native TLS clients share one `Arc<rustls::ClientConfig>` (enforced by `scripts/guardrails/net-trust.mjs`; explicit exceptions are browser requests using browser trust and the updater's compiled-in roots retry fallback in `features/updater/src/engine.rs`).
 - **`terminal-surface` (`features/terminal-surface`):**
   - Keep the active workspace plus 4 MRU background workspaces (`MAX_MOUNTED_BG_WORKSPACES`) mounted, idle-detach older hidden server-backed PTYs after `90 s` (`IDLE_DETACH_SECS`), and keep `persist::CACHE` hash-only (`BatchRow::Keep`).
+  - Each window can own up to 4 inline terminals, including those parked on other tabs. Each has 2,000 lines of scrollback. Only inline terminals allocate command capture buffers.
+  - `crates/terminal/src/capture.rs` caps each batch at 16 results and each captured command at 3,000 UTF-8 bytes. For long output or a fallback transcript, keep the first and last 8,000 Unicode scalars and mark the gap. Limit transcript edits to 20,000 characters.
+  - Drain capture once on return or shell exit, then release the terminal. Keep capture text out of per-frame snapshots. `app.composer.terminal` accounts for the terminals, pending captures and expanded previews.
 - **Office (`crates/office-preview` / `features/office`):**
   - `crates/office-preview`: lazy `16 MiB` decoded-RGBA media LRU (`DECODED_IMAGE_CACHE_BYTES`) and process-wide `WeakBlob` shared fonts.
   - `features/office`: `32 MiB` global host bitmap cap (`MAX_TOTAL_BITMAP_BYTES`) and `Doc::bytes` retained for sidecar crash recovery.

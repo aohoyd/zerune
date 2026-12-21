@@ -13,7 +13,12 @@ use super::{Pending, QuoteHost};
 /// The composer's comment cards, before its files (`editor.tsx`), each with a round remove
 /// button on hover.
 pub fn chips<H: QuoteHost + 'static>(s: &H, p: &Pal) -> Vec<El> {
-    s.quotes().items.iter().map(|item| chip::<H>(s, p, item)).collect()
+    chips_where(s, p, |_| true)
+}
+
+/// Hosts with a dedicated preview can render those attachments outside the chip strip.
+pub fn chips_where<H: QuoteHost + 'static>(s: &H, p: &Pal, include: fn(&Pending) -> bool) -> Vec<El> {
+    s.quotes().items.iter().filter(|item| include(item)).map(|item| chip::<H>(s, p, item)).collect()
 }
 
 fn chip<H: QuoteHost + 'static>(s: &H, p: &Pal, item: &Pending) -> El {
