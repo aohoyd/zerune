@@ -277,7 +277,6 @@ fn view(app: &App, cx: &mut Cx<App>) -> Option<El> {
             ui::Phase::Offer
         },
         delivery: app.selection_delivery(composer::Kind::Quote),
-        alt: app.selection_alt(),
         spellcheck: false,
         source: "",
     };

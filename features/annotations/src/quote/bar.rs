@@ -74,7 +74,6 @@ pub fn toolbar<H: QuoteHost + 'static>(s: &H, p: &Pal, cx: &mut Cx<H>) -> Option
     let cfg = ui::Row {
         phase: if offer.truncated { ui::Phase::TooLong } else { ui::Phase::Offer },
         delivery: s.selection_delivery(composer::Kind::Quote),
-        alt: s.selection_alt(),
         spellcheck: s.spellcheck(),
         source: &offer.text,
     };

@@ -191,7 +191,6 @@ pub fn view<H: QuoteHost + 'static>(host: &H, p: &Pal, cx: &mut Cx<H>) -> Option
     let cfg = row::Row {
         phase,
         delivery: host.selection_delivery(draft.capture.source.kind()),
-        alt: host.selection_alt(),
         spellcheck: host.spellcheck(),
         source: &draft.capture.text,
     };

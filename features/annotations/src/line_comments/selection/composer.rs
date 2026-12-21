@@ -112,7 +112,7 @@ pub(super) fn toolbar<H: LineCommentsHost + 'static>(s: &H, p: &Pal, cx: &Cx<H>,
         }
     };
     let cfg = ui::Row {
-        phase, delivery: s.selection_delivery(Kind::File), alt: s.selection_alt(),
+        phase, delivery: s.selection_delivery(Kind::File),
         spellcheck: s.spellcheck(), source: "",
     };
     let action = Rc::new(|host: &mut H, input, tx: &mut Tx| { activate(host, input, tx); });

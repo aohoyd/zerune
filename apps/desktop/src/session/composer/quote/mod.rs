@@ -14,7 +14,7 @@ mod card_stories;
 mod stories;
 
 pub use opencode_feature_annotations::quote::{
-    OUTLINE_QUOTE, QuoteHost, SelectionUpdate, comment, file_source, machine, quote_text,
+    MAX_LEN, Pending, OUTLINE_QUOTE, QuoteHost, SelectionUpdate, comment, file_source, machine, quote_text,
 };
 
 pub mod cards {
@@ -36,7 +36,7 @@ pub mod editor {
     pub fn modifiers(s: &mut App, mods: Mods, tx: &mut Tx) -> bool { super::split::editor_modifiers(s, mods, tx) }
 }
 
-use opencode_feature_annotations::quote::{FollowUp, Quotes, SendResult};
+use opencode_feature_annotations::quote::{Origin, FollowUp, Quotes, SendResult};
 use opencode_kit::client::Server;
 use rune::{SelectionChange, TextMark, Tx};
 use rune_knobs::Knobs;
@@ -159,11 +159,6 @@ impl QuoteHost for App {
 
     fn selection_server(&self) -> Option<&opencode_kit::servers::ServerKey> {
         selection::server(self)
-    }
-
-    fn selection_alt(&self) -> bool {
-        // home_modifiers tracks Option/Alt even when the pointer stays still.
-        self.kernel.slots.get(&crate::home_search::HOME_SEARCH).alt_held
     }
 
     fn selection_anchor_visible(&self, source: &opencode_feature_annotations::selection_composer::Source) -> bool {

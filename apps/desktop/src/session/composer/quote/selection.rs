@@ -109,7 +109,7 @@ pub(super) fn dispatch(app: &mut App, event: Event<'_>, tx: &mut Tx) -> bool {
     true
 }
 
-fn draft_key(app: &App) -> Option<String> {
+pub(crate) fn draft_key(app: &App) -> Option<String> {
     if app.opening.is_some() || crate::location_missing::replaces_composer(app) {
         return None;
     }

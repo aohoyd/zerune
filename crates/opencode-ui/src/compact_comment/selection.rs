@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use opencode_i18n::t;
 use rune::{
-    Chord, ChordKey, ChordMod, El, Mods, Spring, TextEdit, TextStyle, Transition, Tx, TxHandler, col, el, icon, text,
+    Chord, ChordKey, ChordMod, El, Spring, TextEdit, TextStyle, Transition, Tx, col, el, icon, text,
 };
 use rune_theme_opencode::icons as ic;
 
@@ -114,7 +114,6 @@ pub enum Phase<'a> {
 pub struct Row<'a> {
     pub phase: Phase<'a>,
     pub delivery: Delivery,
-    pub alt: bool,
     pub spellcheck: bool,
     /// Original selection, used only while pinned.
     pub source: &'a str,
@@ -131,41 +130,32 @@ pub enum Action {
 pub type Act<H> = Rc<dyn Fn(&mut H, Action, &mut Tx)>;
 
 fn submit(p: &Pal, cfg: &Row<'_>) -> El {
-    let sending = matches!(cfg.phase, Phase::Sending(_));
-    let retry = matches!(cfg.phase, Phase::Failed(_));
-    let add = match cfg.phase {
-        Phase::Offer => true,
-        Phase::Editing(edit) | Phase::Failed(edit) => cfg.alt || edit.text.trim().is_empty(),
-        Phase::Sending(_) | Phase::TooLong => false,
-    };
-    let label = if add {
-        t!("rune.selection.add")
-    } else if retry {
-        t!("session.websearch.retry")
-    } else {
-        match cfg.delivery {
-            Delivery::Send => t!("rune.selection.send"),
-            Delivery::Queue => t!("ui.promptInput.queue"),
-            Delivery::Steer => t!("ui.promptInput.steer"),
-        }
-    };
+    let label = t!("rune.selection.add");
     let live = !matches!(cfg.phase, Phase::TooLong);
     let enter = Chord::new(ChordKey::Enter);
-    let keys = keymap::caps(if add { enter } else { enter.with(ChordMod::Primary) });
-    let glyph = if sending {
+    let glyph = if matches!(cfg.phase, Phase::Sending(_)) {
         rune_kit::Loader::new().size(16.0).build(&kit(p))
     } else {
-        let symbol = if add { &ic::PLUS } else if retry { &ic::REFRESH } else { &ic::ARROW_UP };
-        icon(symbol, 16.0).color(submit_ink(p, composer_fill(p), live))
+        icon(&ic::PLUS, 16.0).color(submit_ink(p, composer_fill(p), live))
     };
-    submit_button(p, live)
+    let button = submit_button(p, live)
         .key("selection-submit")
         .label_static(label)
         .help(label)
-        .help_keys(keys)
+        .help_keys(keymap::caps(enter))
         .help_above()
         .motion(Spring::NONE)
-        .child(glyph)
+        .child(glyph);
+    let send = match cfg.phase {
+        Phase::Editing(edit) if !edit.text.trim().is_empty() => match cfg.delivery {
+            Delivery::Send => t!("rune.selection.send"),
+            Delivery::Queue => t!("ui.promptInput.queue"),
+            Delivery::Steer => t!("ui.promptInput.steer"),
+        },
+        Phase::Failed(edit) if !edit.text.trim().is_empty() => t!("session.websearch.retry"),
+        _ => return button,
+    };
+    button.help_row(send).help_keys(keymap::caps(enter.with(ChordMod::Primary)))
 }
 
 fn note(message: &str, p: &Pal) -> El {
@@ -176,17 +166,6 @@ fn note(message: &str, p: &Pal) -> El {
         .color(p.muted)
         .truncate()
         .dir(rune::Direction::Auto)
-}
-
-// Rune captures exact chords on pointer-down and discards cancelled presses.
-// Every chord containing Alt shows +, so none may fall through to Send.
-fn alt_click(mut button: El, add: TxHandler) -> El {
-    for extra in [Mods::NONE, Mods::CTRL, Mods::LOGO, Mods::CTRL | Mods::LOGO] {
-        button = button
-            .on_press_with(Mods::ALT | extra, add.clone())
-            .on_press_with(Mods::ALT | Mods::SHIFT | extra, add.clone());
-    }
-    button
 }
 
 /// Only a captured draft receives the host's edit, key and IME callbacks.
@@ -284,12 +263,9 @@ pub fn row<H: 'static>(
     let button = if matches!(cfg.phase, Phase::Sending(_) | Phase::TooLong) {
         button.focusable(false)
     } else {
-        let add = Rc::clone(&act);
-        let button = alt_click(button, TxHandler::new(move |s: &mut H, tx| add(s, Action::Add, tx)));
-        button.on_press(move |s: &mut H, tx: &mut Tx| {
-            let action = if tx.press_point().is_none() && tx.mods().alt { Action::Add } else { Action::Send };
-            act(s, action, tx);
-        })
+        // Like packages/desktop/features/annotations/src/quote/editor.rs, keep
+        // immediate delivery on the alternate shortcut. A click collects the draft.
+        button.on_press(move |s: &mut H, tx: &mut Tx| act(s, Action::Add, tx))
     };
     body.child(input.child(button)).children(mentions.map(|list| list.max_h(list_height - 8.0)))
 }

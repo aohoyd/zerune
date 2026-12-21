@@ -221,12 +221,11 @@ pub(crate) fn attach(app: &mut App, comment: &review::Comment) {
     }
 }
 
-/// Like packages/app/src/composer/submit.ts, add context to the draft independently
-/// of submission. An explicit click can also attach an agent's finding.
+/// Like packages/desktop/features/annotations/src/line_comments/cards.rs, attach
+/// only to the active session's composer. Discuss also accepts agent findings.
 pub(crate) fn attach_existing(app: &mut App, id: &str, tx: &mut rune::Tx) {
     let Some(sid) = app.quote_session() else { return };
-    let Some(key) = crate::restore::draft_key(&app.route) else { return };
-    if !app.composer_holds(&key) || app.opening.is_some() {
+    if crate::quote::selection::draft_key(app).is_none() {
         return;
     }
     let Some(comment) = app.kernel.slots.get(&LINE_COMMENTS).reviews.get(id) else { return };
