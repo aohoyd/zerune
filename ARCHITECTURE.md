@@ -117,6 +117,8 @@ Host shells, installer, and sidecar binary.
 
 The desktop subscribes to local session directories through the sidecar. The sidecar shares filesystem watches for the same checkout and sends a fresh snapshot when its identity changes. The desktop uses the snapshot’s review source for GitHub or GitLab lookups through `gh` or `glab`. The native worktree provider in `session/agents/worktrees.rs` plugs into `opencode-kit` for local sessions. Remote connections, web clients, and embedders using the default client reach the OpenCode worktree API.
 
+The agent engine creates local worktrees under `~/.zerune/worktrees/<repository>/<checkout>`. It identifies the repository by its common Git directory, even when starting from a linked checkout. A hidden marker records that identity. If the repository name is already taken, the engine appends a short path hash. Existing checkouts keep their recorded paths. The session database and operation locks stay in the app data directory.
+
 Inside `apps/desktop/src/`:
 
 ```text

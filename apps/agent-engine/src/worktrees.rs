@@ -275,6 +275,76 @@ fn legacy(store: &Store, data: &Path, dir: &Path) -> Result<bool> {
         && store.legacy_session_used_directory(dir)?)
 }
 
+// As in packages/core/src/worktree.ts, choose a destination only for a new
+// checkout. Retries keep the journaled path, including older app-data paths.
+fn worktree_root(common: &Path) -> Result<PathBuf> {
+    let mut root = std::env::home_dir().context("Home directory unavailable")?;
+    ensure!(root.is_absolute(), "Expected an absolute home directory");
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    for component in [".zerune", "worktrees"] {
+        root.push(component);
+        match builder.create(&root) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                ensure!(
+                    root.symlink_metadata()?.is_dir(),
+                    "Invalid directory: {}",
+                    root.display()
+                );
+            }
+            Err(e) => return Err(e).with_context(|| format!("Create {}", root.display())),
+        }
+    }
+    let root = root.canonicalize()?;
+    // The common Git directory is shared by the main checkout and all linked
+    // worktrees. A request from a linked checkout must stay in the same project.
+    let project = if common.ends_with(".git") {
+        common.parent().context("Missing repository root")?
+    } else {
+        common
+    };
+    let mut name = project
+        .file_name()
+        .unwrap_or_default()
+        .to_string_lossy()
+        .into_owned();
+    name.truncate(name.floor_char_boundary(120));
+    let name = name.trim_end_matches(['.', ' ']);
+    let name = if name.is_empty() { "project" } else { name };
+
+    // Never adopt an unrelated directory, including an older flat checkout.
+    // Keep ownership on disk so separate sidecar databases agree on the folder.
+    use sha2::{Digest, Sha256};
+    let id = format!("{:x}", Sha256::digest(common.as_os_str().as_encoded_bytes()));
+    let marker = format!(".zerune-repo-{id}");
+    let qualified = root.join(format!("{name}-{}", &id[..10]));
+    for path in [root.join(name), qualified] {
+        match builder.create(&path) {
+            Ok(()) => {
+                File::create_new(path.join(&marker))?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if path.symlink_metadata()?.is_dir()
+                    && path
+                        .join(&marker)
+                        .symlink_metadata()
+                        .is_ok_and(|m| m.is_file())
+                {
+                    return Ok(path);
+                }
+            }
+            Err(e) => return Err(e).with_context(|| format!("Create {}", path.display())),
+        }
+    }
+    bail!(
+        "No available worktree folder for {name} in {}",
+        root.display()
+    )
+}
+
 fn check_cancelled(cancel: Option<&CancellationToken>) -> Result<()> {
     ensure!(!cancel.is_some_and(CancellationToken::is_cancelled), "checkout cancelled");
     Ok(())
@@ -472,13 +542,7 @@ fn create_for(
             }
             check_cancelled(cancel)?;
             let key = uuid::Uuid::new_v4().simple().to_string();
-            let parent = data.join("worktrees");
-            std::fs::create_dir_all(&parent)?;
-            ensure!(
-                parent.symlink_metadata()?.is_dir(),
-                "invalid worktree parent"
-            );
-            let parent = parent.canonicalize()?;
+            let parent = worktree_root(&common)?;
             let (stem, commit) = match target {
                 Some(t) => (t.folder_stem(), t.commit(&repo)?),
                 None => (key.clone(), repo.resolve(base)?),
