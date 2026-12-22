@@ -2,14 +2,8 @@
 //! owns thread disclosure, permissions and all actions.
 use super::{Annotation, Data, El, Pal, Press, UI_SMALL, col, text};
 use crate::line_comments::card::{self, AUTHOR, META};
-use rune::{Icon, icon, row};
+use rune::{icon, row};
 use rune_theme_opencode::icons;
-
-static GITLAB: Icon = Icon {
-    name: "review-gitlab",
-    view: 24.,
-    body: r##"<path fill="#E24329" d="M1 13 4.5 2l3.3 7h8.4l3.3-7L23 13 12 22Z"/><path fill="#FC6D26" d="M1 13l6.8-4L12 22Zm22 0-6.8-4L12 22Z"/><path fill="#FCA326" d="M1 13l5 2 6 7Zm22 0-5 2-6 7Z"/>"##,
-};
 
 #[derive(serde::Deserialize, Hash)]
 pub(super) struct Card {
@@ -28,6 +22,8 @@ pub(super) struct Card {
 #[derive(serde::Deserialize, Hash)]
 struct Reply {
     author: String,
+    #[serde(default)]
+    mine: bool,
     time: Option<String>,
     body: String,
 }
@@ -68,28 +64,26 @@ pub(super) fn header(p: &Pal, title: &str, count: usize, collapsed: bool) -> El 
         .child(text(count.to_string()).font(META).color(p.muted))
 }
 
-fn author(p: &Pal, name: &str, time: Option<&String>) -> El {
+fn author(name: &str, mine: bool) -> El {
+    let label = if mine { card::you() } else { name };
+    text(label.to_owned()).help(format!("@{name}"))
+}
+
+fn reply_header(p: &Pal, reply: &Reply) -> El {
     row()
         .center_y()
         .gap(6.)
         .grow(1.)
         .min_w(0.)
         .child(
-            text(name.to_owned())
+            author(&reply.author, reply.mine)
                 .font(AUTHOR)
-                .color(p.text)
+                .color(if reply.mine { card::you_ink(p) } else { p.text })
                 .shrink()
                 .min_w(0.)
                 .truncate_fade(),
         )
-        .children(time.map(|t| {
-            text(t.clone())
-                .font(META)
-                .color(p.muted)
-                .shrink()
-                .min_w(0.)
-                .truncate_fade()
-        }))
+        .children(reply.time.as_ref().map(|t| card::meta(p, t)))
 }
 
 impl Card {
@@ -118,16 +112,8 @@ impl Card {
                 &opencode_ui::ask_ai::STARS,
             )))
             .child(tool("menu", &self.actions, &icons::OUTLINE_DOTS));
-        let ink = if self.outdated.is_some() || missing {
-            p.warning
-        } else {
-            p.accent
-        };
-        let logo = if self.forge == "gitlab" {
-            icon(&GITLAB, 16.)
-        } else {
-            icon(&icons::GITHUB, 16.).color(ink)
-        };
+        let ink = if a.mine { card::you_ink(p) } else { p.text };
+        let logo = card::forge::logo(p, &self.forge);
         let details = row()
             .min_w(0.)
             .shrink()
@@ -135,7 +121,7 @@ impl Card {
             .center_y()
             .children(self.time.as_ref().map(|t| card::meta(p, t)))
             .children(self.outdated.as_ref().map(|label| {
-                let badge = card::badge(p, ink, label, arrow(p, self.original.is_some()))
+                let badge = card::badge(p, p.warning, label, arrow(p, self.original.is_some()))
                     .key(key("original"))
                     .role("button")
                     .focusable(true)
@@ -144,7 +130,9 @@ impl Card {
                     .hover(p.hover);
                 bind("original", badge)
             }));
-        let mut card = card::frame(p, key("note"), ink, logo, &a.heading, details, actions);
+        let mut card = card::frame_with_author(
+            p, key("note"), ink, logo, author(&a.heading, a.mine), details, actions,
+        );
         if let Some(original) = &self.original {
             card = card.child(
                 text(original.clone())
@@ -189,7 +177,7 @@ impl Card {
                     .pt(7.)
                     .gap(4.)
                     .border_sides([1., 0., 0., 0.], p.border)
-                    .child(author(p, &reply.author, reply.time.as_ref()).w_full())
+                    .child(reply_header(p, reply).w_full())
                     .child(card::body(p, reply.body.clone())),
             );
         }

@@ -1,5 +1,8 @@
 const forge = require("./post");
 const provider = require("./provider");
+const { source, samePlacement, sameAccount, verifyRevision } = require("./branch_publication");
+const { account } = require("./drafts");
+const { single } = require("./branch_batch");
 
 // The board posts only to the exact location shown in its preview. Unlike
 // a projected chat finding it has no working-copy or general fallback.
@@ -27,26 +30,6 @@ async function prepareDraft(entry, target, item, comments, tr) {
     return {item, at};
 }
 
-function confirmDraft(target, owner, item, response) {
-    const p = item.placement;
-    const note = target.cli === "glab" && p.kind === "inline" ? response.notes?.[0] : response;
-    if (!note || !forge.matches(note, owner, item.body, item.id)) return null;
-    if (p.kind === "inline") {
-        if (target.cli === "gh") {
-            if (note.path !== p.newPath || (note.original_commit_id || note.commit_id) !== item.snapshot.head ||
-                note.side !== (p.side === "old" ? "LEFT" : "RIGHT") ||
-                (note.original_line || note.line) !== p.endLine ||
-                (note.original_start_line || note.start_line || p.endLine) !== p.startLine) return null;
-        } else {
-            const pos = note.original_position || note.position, side = p.side + "_line";
-            if (pos?.head_sha !== item.snapshot.head || pos.base_sha !== item.snapshot.base ||
-                pos.new_path !== p.newPath || pos.old_path !== p.oldPath ||
-                pos[side] !== p.endLine || (pos.line_range?.start?.[side] || p.endLine) !== p.startLine) return null;
-        }
-    }
-    return forge.receipt(target, p, response);
-}
-
 async function recoverDraft(entry, target, owner, item) {
     const p = item.placement, general = p.kind === "general";
     const found = await forge.find(entry, target, general ? target.general : target.inline, row => {
@@ -59,14 +42,7 @@ async function recoverDraft(entry, target, owner, item) {
     if (!found) return null;
     const result = target.cli === "glab" && p.kind === "reply" ?
         found.notes.find(note => forge.matches(note, owner, item.body, item.id)) : found;
-    return confirmDraft(target, owner, item, result);
-}
-
-function samePlacement(a, b) {
-    if (a.kind === "reply") return b.kind === "reply" && a.threadId === b.threadId;
-    return a.kind === b.kind && (a.kind === "general" ||
-        (a.oldPath === b.oldPath && a.newPath === b.newPath && a.side === b.side &&
-            a.startLine === b.startLine && a.endLine === b.endLine));
+    return forge.confirmDraft(target, owner, item, result);
 }
 
 function attach(ctx) {
@@ -110,47 +86,27 @@ function attach(ctx) {
         return r;
     }
 
-    async function source(sid, job) {
-        const id = job.origin.sourceId;
-        if (id.startsWith("forge-new-")) return null;
-        const c = comments.ReviewLocalList(sid, id, true)[0];
-        if (c?.resolution === "open") {
-            const p = c.placement;
-            if (p.kind !== "line" || !p.excerpt?.trim() || !p.sourceVersion) return c;
-            // The saved version proves the local line number, but a second copy
-            // in the working tree could be an unpushed insertion. Require a unique
-            // excerpt on both sides before treating it as the published line.
-            const input = { kind: "inline", path: p.path, side: p.side, startLine: p.startLine,
-                endLine: p.endLine, excerpt: p.excerpt };
-            for (let attempt = 0; attempt < 20 && job.active(); attempt++) {
-                const row = comments.ReviewForgeProject(sid, [input], true)[0];
-                if (row?.context?.status !== "loading") return { ...c, projected: row?.projected };
-                await task.wait(0.05);
-            }
-            return { ...c, projected: null };
-        }
-        const draft = !c && comments.ReviewLocalDrafts(sid, id)[0];
-        if (draft) return { body: draft.comment, placement: { kind: "file", path: draft.file } };
-        throw new Error(tr("changed"));
-    }
-
-    function confirm(record, url, job) {
-        if (!comments.ReviewPublication(record.id, "posted", url)) throw new Error(tr("failed"));
+    function confirm(url, job) {
         toast.Success(tr("published"), url);
         if (job) task.defer(job.posted);
     }
 
-    async function reconcile(record, cwd, job) {
+    async function reconcile(record, cwd, job, owner, saved) {
         const target = forge.target(record.snapshot.review.url), p = record.placement;
         if (job) {
             if (record.sourceId !== job.origin.sourceId || target.url !== job.request.url ||
                 p.threadId !== job.origin.threadId) throw new Error(tr("changed"));
-            return forge.reconcile(process, cwd, target, record.id, p.kind !== "general", p.threadId, record.body);
+            return forge.reconcile(process, cwd, target, record, owner);
         }
         if (record.sourceId || p.kind === "reply") throw new Error(tr("changed"));
         // Hosted snapshot comments can also have been sent as general discussion.
-        const url = await forge.reconcile(process, cwd, target, record.id, false);
-        return url || (p.kind === "inline" ? forge.reconcile(process, cwd, target, record.id, true) : null);
+        const body = saved?.body || record.publication.body || record.body;
+        if (saved || ["submitting", "uncertain"].includes(record.publication.kind)) {
+            const placement = (saved || record.publication).inline ? p : {kind: "general"};
+            return forge.reconcile(process, cwd, target, {...record, body, placement}, owner);
+        }
+        const url = await forge.reconcile(process, cwd, target, {...record, body, placement: {kind: "general"}}, owner);
+        return url || (p.kind === "inline" ? forge.reconcile(process, cwd, target, {...record, body}, owner) : null);
     }
 
     async function resume(saved, cwd, job) {
@@ -161,8 +117,9 @@ function attach(ctx) {
                 system.OpenExternal(record.publication.url);
                 return;
             }
-            const url = await reconcile(record, cwd, job);
-            if (url) return confirm(record, url, job);
+            const owner = await account(process, cwd, job.request);
+            const url = await single(ctx, record, owner, job, tr).prior(saved => reconcile(record, cwd, job, owner, saved));
+            if (url) return confirm(url, job);
             if (url === false) job.parent = null;
             return record;
         } finally {
@@ -186,7 +143,7 @@ function attach(ctx) {
         return { id, placement, body };
     }
 
-    async function prepare(sid, cwd, job) {
+    async function prepare(sid, cwd, job, initial) {
         const { origin, request } = job;
         if (!job.active()) return;
         const prior = job.fixture ? null : comments.ReviewList(sid, request.url).find(c => c.sourceId === origin.sourceId);
@@ -224,9 +181,9 @@ function attach(ctx) {
             }
         }
         if (origin.threadId || saved?.placement.kind === "reply") throw new Error(tr("changed"));
-        const loaded = job.fixture ? request : await load(cwd, job);
+        const loaded = job.fixture ? request : initial || await load(cwd, job);
         const snapshot = job.fixture || provider.snapshot(loaded);
-        const local = await source(sid, job);
+        const local = await source(comments, sid, job.origin.sourceId, job.active, tr);
         if (!job.active()) return;
         const at = await forge.locate(job.fixture ? null : process, cwd, loaded, snapshot, local);
         if (!job.active()) return;
@@ -250,21 +207,25 @@ function attach(ctx) {
             system.OpenExternal(state.url);
             return;
         }
-        const id = record.id, target = forge.target(record.snapshot.review.url), p = record.placement;
+        const target = forge.target(record.snapshot.review.url), p = record.placement;
         // Only the exact preview confirmed by this window may be submitted.
         if (job && (!job.active() || record.sourceId !== job.origin.sourceId ||
             record.body !== prepared.body || !samePlacement(p, prepared.placement) ||
             target.url !== job.request.url || record.snapshot.head !== job.request.head ||
             record.snapshot.base !== job.request.base)) throw new Error(tr("changed"));
         const reply = p.kind === "reply";
-        let url = await reconcile(record, cwd, job);
+        const owner = await account(process, cwd, target);
+        const publication = single(ctx, record, owner, job, tr);
+        let url = await publication.prior(saved => reconcile(record, cwd, job, owner, saved));
         if (url === false) throw new Error(tr("missing"));
         if (!url) {
+            const pinned = !job && await provider.revision(process, cwd, target);
             const body = job ? prepared.body : await preview(target.url, p, state.body || record.body);
             if (!body?.trim()) return;
             const loaded = job && await load(cwd, job);
             if (job && p.kind === "inline") {
-                const at = await forge.locate(process, cwd, loaded, provider.snapshot(loaded), await source(sid, job));
+                const local = await source(comments, sid, job.origin.sourceId, job.active, tr);
+                const at = await forge.locate(process, cwd, loaded, provider.snapshot(loaded), local);
                 if (!at || !samePlacement(at, p)) throw new Error(tr("changed"));
             }
             const at = p.kind === "inline" ? await forge.anchor(process, cwd, target, record, loaded) : null;
@@ -274,25 +235,34 @@ function attach(ctx) {
                     title: tr("stale"), body: target.url + "\n" + tr("staleBody"), confirmLabel: tr("asGeneral"),
                 })) return;
             }
-            if ((job && !job.active()) || !comments.ReviewPublication(id, "preview", body) ||
-                !comments.ReviewPublication(id, "submit", body, !!at || reply, job?.origin)) throw new Error(tr("changed"));
-            try {
-                url = await forge.send(process, cwd, target, record, body, at);
-            } catch (err) {
-                comments.ReviewPublication(id, "uncertain");
-                throw err;
-            }
+            const authorize = async () => {
+                await verifyRevision(process, cwd, loaded || pinned, job?.expected, tr("changed"));
+                if (!sameAccount(owner, await account(process, cwd, target)) || (job && !job.active()))
+                    throw new Error(tr("changed"));
+            };
+            url = await publication.send(body, !!at || reply, authorize, () =>
+                forge.send(process, cwd, target, record, body, at, owner));
         }
-        confirm(record, url, job);
+        confirm(url, job);
     }
 
     return (sid, input) => {
         const session = sessions.Routed();
         if ((!input.fixture && !server.IsLocal()) || session?.id !== sid) return;
-        const job = input.origin ? input : null;
         task.spawn(async () => {
             try {
-                const prepared = job ? await prepare(sid, session.directory, job) : input;
+                let job = input.origin ? input : null;
+                let initial;
+                // Hidden or unavailable discussions have no pinned overlay. Resolve
+                // the checkout's request before preview, then recheck it at submit.
+                if (job?.kind === "local") {
+                    if (!job.active()) return;
+                    initial = await provider.load(process, session.directory, job.expected.url, { optionalPatch: true });
+                    await provider.verify(process, session.directory, initial, job.expected);
+                    if (!initial.head || !initial.base || !job.active()) throw new Error(tr("changed"));
+                    job = { ...job, kind: "pinned", request: initial };
+                }
+                const prepared = job ? await prepare(sid, session.directory, job, initial) : input;
                 if (!prepared || (job && !job.active())) return;
                 const record = comments.ReviewPublication(prepared.id, "claim");
                 if (!record) throw new Error(tr("busy"));
@@ -308,4 +278,4 @@ function attach(ctx) {
         });
     };
 }
-module.exports = { attach, prepareDraft, confirmDraft, recoverDraft };
+module.exports = { attach, prepareDraft, confirmDraft: forge.confirmDraft, recoverDraft };

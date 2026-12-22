@@ -91,7 +91,11 @@ The retention budget is 16 MiB per window on native and 2 MiB on web. Each store
 | Suspended native PR previews | 4 MiB | 512 KiB | Oldest suspension first. The per-plugin limit of 64 custom documents and 16 MiB still applies. |
 | Immutable provider snapshots of hosted requests and discussions | 2,816 KiB | 352 KiB | Oldest saved first, up to eight comparisons. |
 | Hosted bookmarks | 256 KiB | 32 KiB | Oldest saved first, up to 32. Drop Viewed marks if a bookmark is too large. |
-| Local forge discussions and bookmarks | 1 MiB | 128 KiB | Oldest saved first. Keep discussions for up to eight sessions and reserve 32 KiB for eight filter and selection bookmarks. |
+| Local forge discussions and bookmarks | 1 MiB | 128 KiB | Reserve 32 KiB for eight filter and selection bookmarks. Keep up to eight sessions, evicting the least recently saved or restored first. |
+
+When you return to **Review → Git changes**, Zerune restores discussions and expanded replies only for the same server, session, checkout, branch, base, request and checkout revision. It rechecks the signed-in host and account ID even within the 60-second freshness window. A matching copy under 60 seconds old skips another discussion read. Older copies refresh in place. **Refresh comments** and posting bypass the freshness window.
+
+The discussion cache enforces its limit on each save, including while Review is active. If one discussion list exceeds the budget, Zerune keeps the request badge and selection when they fit and reloads the comments next time. Removing a session drops its entry. The performance export includes these copies in `app.plugins.vm_window`.
 
 Active and idle sweeps use the same local budget. Maintenance keeps at most one snapshot, limited to 512 KiB in `ClosedRelease`. Under pressure, release hunks and attached text off the UI thread. If the tree still exceeds the budget, keep the active path and saved scroll offset. Removing the entire session also drops its in-memory offset.
 

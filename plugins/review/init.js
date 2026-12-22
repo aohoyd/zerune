@@ -104,6 +104,7 @@ module.exports = plugin.defineWindow((ctx) => {
         // Closed, it lists as "Review" rather than its count.
         closed: { title: I18n.T("tab.title"), icon: "review" },
         mobile: { title: I18n.T("mobile.title", { count: 0 }), order: 10, kind: "tab" },
+        onFocus(props) { env.forge.focus(props.sessionId); },
         onClose(props) {
             env.turns.close(props.sessionId);
             if (props.sessionId !== "board" && props.sessionId === Sessions.Routed()?.id) env.bases.reset();

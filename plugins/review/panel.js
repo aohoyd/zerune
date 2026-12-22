@@ -469,7 +469,10 @@ function sidebar(env, view, sid, doc, cur, active, status, totals, side, compact
             return cards.sidebar(env, treeProps, threads);
         }
     );
-    const children = [header, filter, list];
+    const children = [header];
+    const review = base?.review?.(threads);
+    if (review) children.push(ui.row({px: 8, pb: 8}, [review]));
+    children.push(filter, list);
     if (env.footer) children.push(env.footer);
     return ui.col({ w: "full", h: "full" }, children);
 }
@@ -662,6 +665,8 @@ panel.wide = function (env, view, props) {
     const status = doc.Status();
     const cur = panel.cachedTree(env, sid, doc);
     const base = baseControl(env, sid, doc);
+    const checklist = !env.request && env.forge.batch.render(sid, doc);
+    if (checklist) return checklist;
     const { all, threads, allowed, order, active, single, count } = continuous.model(env, sid, doc, cur.order);
     const bar = env.Layout.PanelSidebar();
     const compact = props.width > 0 && props.width < 420;
@@ -670,6 +675,8 @@ panel.wide = function (env, view, props) {
     const stacked = !!env.request && diffWidth < (bar.opened ? 460 : 720);
     const comments = continuous.navigation(env, sid, doc, order, active, threads);
     const main = [toolbar(env, view, sid, doc, order, active, bar.opened, cur.treeVersion, bar.side, compact, count, comments, base, stacked)];
+    const review = !bar.opened && base?.review?.(threads);
+    if (review) main.push(ui.row({px: 12, py: 6}, [review]));
     const totals = doc.Totals();
     if (env.notice) main.push(ui.text(env.notice, { px: 16, wrap: true, color: "text-weak" }));
     if (env.request) {
@@ -725,6 +732,8 @@ panel.mobile = function (env, view, props) {
     const sid = props.sessionId;
     const doc = panel.doc(env, sid);
     const base = baseControl(env, sid, doc);
+    const checklist = env.forge.batch.render(sid, doc);
+    if (checklist) return checklist;
     const { all, threads, order, count, single, active } = continuous.model(env, sid, doc, panel.cachedTree(env, sid, doc).order);
     const controls = ui.row({ align: "center", minW: 0, shrink: true }, [
         panel.title(env, view, sid, "narrow-review-scope"),
@@ -732,7 +741,8 @@ panel.mobile = function (env, view, props) {
         ...[continuous.retry(env, doc, order)].filter(Boolean),
         continuous.control(env, sid, count),
     ]);
-    const title = base?.status ? ui.col({ minW: 0, shrink: true }, [controls, base.status]) : controls;
+    const review = base?.review?.(threads);
+    const title = base?.status || review ? ui.col({ minW: 0, shrink: true }, [controls, review, base.status].filter(Boolean)) : controls;
     if (all) return ui.col({ w: "full", h: "full" }, [
         title, continuousBody(env, view, sid, doc, threads, order), env.localFooter(sid, doc, threads, order),
     ]);

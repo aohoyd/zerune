@@ -1,32 +1,39 @@
 // packages/desktop/plugins/review/panel.js uses the same source control in both headers.
 // Keep the choice beside it and resolve refs only for the routed checkout.
 const ui = require("@opencode/ui");
-const { options, requestAction, sameCheckout, selection, short } = require("./branch_refs");
+const { options, requestAction, requestTarget, sameCheckout, selection, short } = require("./branch_refs");
 const idle = { kind: "idle" };
 
 function step(state, event) {
     switch (event.kind) {
         case "reset": return [idle];
         case "load":
-            if (state.key === event.key) return [state];
-            return [{ kind: "loading", key: event.key, owner: state.owner || {},
+            if (state.key === event.key && state.doc === event.doc) return [state];
+            return [{ kind: "loading", key: event.key, doc: event.doc, owner: state.owner || {},
+                attempt: 0,
                 previous: state.info ? state : state.previous }, "read"];
+        case "busy":
+            if (state !== event.pending || state.attempt >= 3) return [state];
+            return [{ ...state, kind: "waiting", attempt: state.attempt + 1 }, "wait"];
+        case "timeout":
+            if (state !== event.pending || state.kind !== "waiting") return [state];
+            return [{ ...state, kind: "loading" }, "read"];
         case "ready": {
             if (state !== event.pending) return [state];
             const previous = state.previous;
             const switching = previous?.kind === "switching" && previous.base === event.base &&
                 selection(previous.info, event.info, requestAction) === event.base;
-            return [{ kind: switching ? "switching" : "ready", key: state.key, owner: state.owner,
+            return [{ kind: switching ? "switching" : "ready", key: state.key, doc: state.doc, owner: state.owner,
                 info: event.info, base: event.base, missing: event.missing }, "apply"];
         }
         case "failed":
-            return state === event.pending ? [{ kind: "failed", key: state.key, message: event.message,
+            return state === event.pending ? [{ kind: "failed", key: state.key, doc: state.doc, message: event.message,
                 previous: state.previous }] : [state];
         case "opening":
             return [{ ...state, owner: {} }];
         case "choose": {
             return [{ kind: event.action === requestAction ? "switching" : "ready", owner: state.owner,
-                key: event.key, info: event.info, base: event.base, missing: null }, "apply"];
+                key: event.key, doc: state.doc, info: event.info, base: event.base, missing: null }, "apply"];
         }
         case "applied":
             if (state.kind !== "switching" || state.base !== event.base) return [state];
@@ -63,7 +70,7 @@ function attach(ctx, refresh, onRequest, onClose) {
     }
     function current(sid, doc, expected) {
         const session = owner(sid, doc);
-        return state === expected && session && key(session, doc) === expected.key;
+        return state === expected && doc === expected.doc && session && key(session, doc) === expected.key;
     }
     function stillChoosing(session, doc, from) {
         const now = owner(session.id, doc);
@@ -71,25 +78,40 @@ function attach(ctx, refresh, onRequest, onClose) {
             state.owner === from.owner;
     }
     async function read(pending, sid, doc) {
+        if (!current(sid, doc, pending)) return;
         try {
             const info = await doc.CheckoutAsync(true);
             if (!current(sid, doc, pending)) return;
             if (!info) throw new Error("Checkout discovery was interrupted.");
             const prior = store.Get().choices.find((r) => r.repo === info.repository && r.branch === preference(info))?.base;
             const missing = prior && !info.refs.includes(prior) ? prior : null;
-            // A watcher refresh can change the default while the reviewer is choosing a ref.
+            // Only picker choices are persisted. A provisional Git default must
+            // yield to a late request, keeping the local alias when it matches.
             const previous = pending.previous;
             const active = previous && sameCheckout(previous.info, info) && info.refs.includes(previous.base) && previous.base;
-            const base = (missing ? null : prior) || active || info.defaultRef || info.branch || null;
+            const target = requestTarget(info);
+            const preferred = target && info.request.refs.includes(info.defaultRef) ? info.defaultRef : target;
+            const base = (missing ? null : prior) || preferred || active || info.defaultRef || info.branch || null;
             if (dispatch({ kind: "ready", pending, info, base, missing }) && doc.BranchBase() !== base) doc.SetBranchBase(base);
         } catch (e) {
-            if (current(sid, doc, pending)) dispatch({ kind: "failed", pending, message: String(e.message || e) });
+            if (!current(sid, doc, pending)) return;
+            const message = String(e.message || e);
+            // Rapid switches can briefly occupy both native checkout workers.
+            if (message.includes("Checkout discovery is busy") && dispatch({ kind: "busy", pending })) {
+                const waiting = state;
+                task.delay(0.05 * (1 << waiting.attempt), () => {
+                    if (current(sid, doc, waiting) && dispatch({ kind: "timeout", pending: waiting }))
+                        read(state, sid, doc);
+                });
+                return;
+            }
+            dispatch({ kind: "failed", pending, message });
         }
         refresh();
     }
     function requestChoice(sid, doc) {
         if (!owner(sid, doc)) return null;
-        if (!current(sid, doc, state) || state.kind === "loading" || state.kind === "switching")
+        if (!current(sid, doc, state) || ["loading", "waiting", "switching"].includes(state.kind))
             return { status: tr("loading") };
         return { label: tr(state.kind === "failed" ? "retry" : "chooseRequest") };
     }
@@ -175,7 +197,7 @@ function attach(ctx, refresh, onRequest, onClose) {
             }) };
         }
         const id = key(session, doc);
-        if (dispatch({ kind: "load", key: id })) {
+        if (dispatch({ kind: "load", key: id, doc })) {
             const pending = state;
             task.defer(() => read(pending, sid, doc));
         }
@@ -186,7 +208,8 @@ function attach(ctx, refresh, onRequest, onClose) {
             });
         }
         // The native document still owns the last confirmed base during discovery and retry.
-        const shown = state.info ? state : { ...state, base: doc.BranchBase() };
+        const shown = state.info ? state : { ...state, kind: state.kind === "waiting" ? "loading" : state.kind,
+            base: doc.BranchBase() };
         const label = shown.base ? tr("selected", { ref: short(shown.base) }) :
             shown.kind === "loading" ? tr("loading") : shown.kind === "failed" ? tr("retry") :
             shown.missing ? tr("missing", { ref: short(shown.missing) }) : tr("choose");
@@ -196,7 +219,7 @@ function attach(ctx, refresh, onRequest, onClose) {
         const caption = compact && shown.base ? short(shown.base) : label;
         const spacing = compact ? { end: 8, gap: 4 } : null;
         return { version: `${version}:${compact}`, info: state.info, selectedRef: shown.base, spacing,
-            discovery: state.kind, button: () => ui.row({
+            discovery: shown.kind, button: () => ui.row({
             key: "review-base", role: "button", focusable: true, label, help: state.message ? tr("retry") + "\n" + state.message : (state.missing ? tr("missing", { ref: short(state.missing) }) : label),
             h: 24, px: 4, align: "center", radius: 4, minW: 0, shrink: true,
             hover: "surface-hover", press: "surface-press", onPress: () => choose(sid, doc),

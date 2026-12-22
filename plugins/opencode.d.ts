@@ -13805,8 +13805,12 @@ interface CommentsService {
      * @since 1.16
      */
     ReviewAddAsync(sessionId: string, reference: string | undefined, body: string, placement: ReviewPlacementInput, severity?: string): Promise<string>;
-    /** Only the `change-request` provider may call this method. Use `claim` on the active review session to acquire the comment and its publication lock. While holding the claim, advance the publication with `preview`, `submit`, `uncertain` or `posted`. Pass the original review owner on `submit` for prepared posts. Use `release` when the action finishes or is cancelled. */
+    /** Only the `change-request` provider may call this method. Use `claim` on the active review session to acquire the comment and its publication lock. While holding the claim, advance the publication with `preview`, `submit`, `rejected`, `uncertain` or `posted`. Pass the original review owner on `validate` and `submit` for prepared posts. Use `release` when the action finishes or is cancelled. */
     ReviewPublication(id: string, event: string, value?: string, inline?: boolean, origin?: ReviewForgeOrigin): Record<string, any> | null;
+    /** Only change-request may verify that a claimed publication matches the committed native review record. Keep the claim until the verification and journal update finish. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
+    ReviewPublicationSavedAsync(id: string): Promise<boolean>;
+    /** Only change-request may read the session request’s delivery records. Pass an active publication claim, the previous text and replacement JSON for a durable compare-and-save. Returns saved on commit or the current text on read or conflict. Empty text denotes an absent row. Async: returns a Promise (call with `await` from an async handler, task or signal callback). */
+    ReviewBatchAsync(sessionId: string, url: string, claimId?: string, expected?: string, value?: string): Promise<string>;
     /** Requests pin, unpin, edit, remove, attach, send or local resolution in the owning session. Use `attach` to add an existing comment or agent finding to the chat draft without sending it. */
     ReviewAction(id: string, action: string, body?: string): boolean;
     /** Lists draft comments on the active session, optionally filtered to `file`. */

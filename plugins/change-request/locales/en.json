@@ -129,6 +129,7 @@
   "publish.offline": "Offline preview · Posting disabled",
   "publish.close": "Close",
   "publish.changed": "The review changed. Refresh comments and preview the post again.",
+  "publish.reselect": "The destination, delivery method or selected comments changed. Review the current selection before sending.",
   "publish.busy": "Another window may be posting this comment. Refresh comments before retrying.",
   "publish.fallback": "This location can’t be verified on the request. Preview a general comment instead?",
   "publish.previewGeneral": "Preview general comment",

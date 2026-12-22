@@ -60,9 +60,29 @@ pub(super) struct Origin {
 }
 
 pub(super) fn can_submit(app: &App, sid: &str, origin: &Origin, comment: &review::Comment) -> bool {
-    current(app, sid, origin)
-        && comment.source_id.as_deref() == Some(&origin.source_id)
-        && comment.placement.thread_id() == origin.thread_id.as_deref()
+    if !current(app, sid, origin)
+        || comment.source_id.as_deref() != Some(&origin.source_id)
+        || comment.placement.thread_id() != origin.thread_id.as_deref()
+    {
+        return false;
+    }
+    let source = &origin.source_id;
+    if source.starts_with("forge-new-") || source.starts_with("forge-reply-") {
+        return true;
+    }
+    let store = app.kernel.slots.get(&LINE_COMMENTS);
+    if let Some(local) = store.reviews.get(source) {
+        return local.resolution == review::Resolution::Open
+            && matches!(&local.snapshot, review::Snapshot::Local { local }
+                if local::reference(local) == origin.reference)
+            && local.author == comment.author
+            && (local.author != review::Author::User || local.body == comment.body);
+    }
+    matches!(comment.placement, review::Placement::General)
+        && comment.author == review::Author::User
+        && store
+            .session(&app.comment_server_for_session(sid), sid)
+            .is_some_and(|s| s.list().iter().any(|c| &c.id == source && c.comment == comment.body))
 }
 
 pub(super) fn current(app: &App, sid: &str, origin: &Origin) -> bool {
@@ -113,6 +133,7 @@ fn prepare(
     let author = match original {
         Some(c)
             if c.resolution == review::Resolution::Open
+                && (c.author != review::Author::User || c.body == body)
                 && matches!(&c.snapshot, review::Snapshot::Local { local } if local::reference(local) == origin.reference) =>
         {
             c.author.clone()
@@ -122,7 +143,7 @@ fn prepare(
         }
         None if store
             .session(&app.comment_server_for_session(sid), sid)
-            .is_some_and(|s| s.list().iter().any(|c| &c.id == source)) =>
+            .is_some_and(|s| s.list().iter().any(|c| &c.id == source && c.comment == body)) =>
         {
             review::Author::User
         }
@@ -225,46 +246,7 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResul
             with_app("Comments.ReviewForgePrepareAsync", |app| {
                 let comment = prepare(app, &sid, &origin, context, placement, body)
                     .map_err(JsError::runtime)?;
-                let id = comment.id.clone();
-                let lease = super::publication::claim(&id)
-                    .map_err(|e| JsError::runtime(e.to_string()))?
-                    .ok_or_else(|| JsError::runtime("This post is already in progress"))?;
-                app.later(Box::new(move |app: &mut App, _: &mut rune::Tx| {
-                    if !current(app, &sid, &origin) {
-                        done.reject("The review changed");
-                        return;
-                    }
-                    // A failed save can leave the preview in memory. Confirm it again
-                    // without resetting publication or assigning its marker to another post.
-                    let reviews = &mut app.kernel.slots.get_mut(&LINE_COMMENTS).reviews;
-                    if let Some(saved) = reviews.get(&id) {
-                        if saved.snapshot != comment.snapshot
-                            || saved.source_id != comment.source_id
-                            || saved.author != comment.author
-                            || saved.body != comment.body
-                            || saved.placement != comment.placement
-                        {
-                            done.reject("This post already exists. Refresh and retry it.");
-                            return;
-                        }
-                    } else {
-                        reviews.insert_record(comment);
-                    }
-                    let key = id.clone();
-                    super::confirm_saved(
-                        app,
-                        &key,
-                        Box::new(move |result| {
-                            drop(lease);
-                            match result {
-                                Ok(()) => done.complete(id),
-                                Err(error) => {
-                                    done.reject(format!("Could not save this post: {error}"))
-                                }
-                            }
-                        }),
-                    );
-                }));
+                super::publication::prepare(app, comment, origin, done)?;
                 Ok(())
             })
         },

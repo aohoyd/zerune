@@ -31,6 +31,8 @@ function attach(ctx, env, refresh) {
             doc.Source(), doc.BranchBase()]) : null;
     }
     function leave(save) {
+        env.forge.post.cancel(false);
+        env.forge.batch.sync(null);
         if (save && displayed) {
             const {sid, key} = displayed;
             const value = JSON.stringify({key, selection: state, query: env.filter.Text()});
@@ -221,9 +223,11 @@ function attach(ctx, env, refresh) {
             byId.set(c.id, c);
         }
         const { groups, general, extras, counts } = cards.groupThreads(env, byId, changed);
-        let localCount = 0;
+        let localCount = 0, reviewable = false;
         for (const c of byId.values()) {
-            if (!c.forge) localCount++;
+            if (c.forge) continue;
+            localCount++;
+            if (!c.receipt && (c.file || c.author.kind === "user" && c.placement.kind !== "reply")) reviewable = true;
         }
         const virtual = cards.generalPath(env);
         const picked = byId.get(selectedId);
@@ -240,6 +244,7 @@ function attach(ctx, env, refresh) {
         const active = pick && groups.has(pick) ? pick : auto;
         function attachToChat(id) {
             if (!fresh()) return;
+            env.forge.post.cancel();
             const c = byId.get(id);
             if (c?.forge) return env.forge.action(sid, doc, c, "attach");
             if (sessions.Routed()?.id === sid && (byId.get(id)?.file || owns(sid, reference)))
@@ -250,11 +255,20 @@ function attach(ctx, env, refresh) {
             comments.ReviewAction(id, "resolve");
             update(active ? {kind : "file", sid, path : active} : {kind : "reset"});
         }
+        const destinationKey = env.forge.destination(sid, doc);
+        function publication(c) {
+            return env.forge.control(sid, doc, c);
+        }
+        function legacy(c) {
+            const post = publication(c);
+            if (post) return {id: c.id, path: c.file, side: c.side || "new", startLine: c.startLine,
+                endLine: c.stopLine, heading: "", body: "", legacy: true, post};
+        }
         function annotations(all) {
             const list = all ? [...byId.values()] : groups.get(active) || [];
-            return list.filter(c => c.projected).map(c => ({
-                id : c.id, ...c.projected, heading : heading(c), body : body(c), severity : c.author.severity,
-            }));
+            return list.map(c => c.file ? legacy(c) : c.projected && ({
+                id : c.id, ...c.projected, ...cards.annotation(env, c, c.projected, heading, c.body), post: publication(c),
+            })).filter(Boolean);
         }
         return {
             active,
@@ -264,16 +278,21 @@ function attach(ctx, env, refresh) {
             picked,
             byId,
             heading,
+            publication,
+            legacy,
             annotations,
             attachToChat,
             paths,
             localCount,
+            reviewable,
             counts,
             groups,
             onAnnotation : safelyEvent,
         };
         async function safelyEvent(event) {
             if (!fresh()) return;
+            if (event.action !== "confirm" && event.action !== "post") env.forge.post.cancel();
+            if (event.action === "cancel") return;
             const c = byId.get(event.value);
             if (c?.forge) {
                 const choice = event.action && event.action !== "menu" ? event.action : await dialog.SelectAsync({
@@ -289,21 +308,26 @@ function attach(ctx, env, refresh) {
             if (!c || (!c.file && !c.placement)) return;
             const current = () => fresh() && (c.file ? sessions.Routed()?.id === sid : owns(sid, reference));
             if (!current()) return;
+            if (event.action === "post" || event.action === "confirm") {
+                if (!destinationKey || destinationKey !== env.forge.destination(sid, doc)) return;
+                if (event.action === "confirm") return env.forge.post.confirm(c.id, event.ticket);
+                return env.forge.saved(sid, doc, c);
+            }
             if (event.action === "attach") return attachToChat(c.id);
             const open = safely(() => jump(sid, reference, c));
-            if (event.path) return open();
+            if (event.path || event.action === "source") return open();
             const post = env.forge.postLabel(sid, doc);
             const editable = !!c.file || c.author.kind === "user";
             const text = c.file ? c.comment : c.body;
-            const destination = post && env.forge.visible(sid, doc);
+            const destination = post && env.forge.destination(sid, doc);
             const request = post ? null : env.bases.requestChoice(sid, doc);
-            const answer = await dialog.SelectAsync({
+            const answer = event.action === "edit" ? "edit" : await dialog.SelectAsync({
                 title : tr("actions"),
                 body : request?.status ? text + "\n\n" + request.status : text,
                 options : [
                     ...(c.placement?.path ? [{value : "open", label : c.placement.path}] : []),
                     {value : "attach", label : env.I18n.T("rune.review.attachToChat")},
-                    ...(post ? [{value : "post", label : c.receipt ? tr("viewPost") : post}] :
+                    ...(c.delivery ? [] : post ? [{value : "post", label : c.receipt ? tr("viewPost") : post}] :
                         request?.label ? [{value : "choose", label : request.label}] : []),
                     ...(editable ? [{value : "edit", label : tr("edit")}, {value : "remove", label : tr("remove")}] : []),
                     ...(c.file ? [] : [{value : "resolve", label : tr("resolve")}])
@@ -327,8 +351,8 @@ function attach(ctx, env, refresh) {
             if (answer === "choose") return env.bases.chooseRequest(sid, doc);
             if (answer === "open") return open();
             if (answer === "attach") return attachToChat(c.id);
-            if (answer === "post" && destination && destination === env.forge.visible(sid, doc))
-                return env.forge.publish(sid, doc, c.id);
+            if (answer === "post" && destination && destination === env.forge.destination(sid, doc))
+                return env.forge.saved(sid, doc, c);
             if (answer === "resolve") resolve(c.id);
         }
     }

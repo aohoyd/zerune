@@ -70,7 +70,7 @@ impl Change {
             Edit::Insert(comment) => comment.estimated_bytes(),
             Edit::Body(text) | Edit::Sent(text)
             | Edit::Publish(Publish::Preview(text) | Publish::Confirm(text) | Publish::Submit { body: text, .. }) => text.capacity(),
-            Edit::Pin | Edit::Unpin | Edit::Remove | Edit::Resolve | Edit::Publish(Publish::Uncertain) => 0,
+            Edit::Pin | Edit::Unpin | Edit::Remove | Edit::Resolve | Edit::Publish(Publish::Uncertain | Publish::Rejected) => 0,
         }
     }
 

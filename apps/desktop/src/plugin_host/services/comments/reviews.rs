@@ -295,7 +295,7 @@ fn read_comment(ctx: &HostCtx<'_>, args: DirectArgs<'_>, reference: Option<Strin
 }
 
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
-    publication::build(ctx, vmx, obj);
+    publication::build(ctx, vmx, obj)?;
     local::install(ctx, obj);
     forge::install(ctx, vmx, obj)?;
     promotions::install(ctx, vmx, obj)?;

@@ -109,13 +109,16 @@ async function load(process, directory, request, snapshot, mode) {
         const body = marker ? note.body.slice(0, marker.index) : note.body;
         if (!body.trim()) return;
         const kind = summary ? "review-" : position ? "line-" : "general-";
+        const user = gitlab ? note.author : note.user;
+        const username = gitlab ? user?.username : user?.login;
         const record = {
             id: "forge-" + kind + note.id,
             url: request.url + (gitlab ? "#note_" : summary ? "#pullrequestreview-" :
                 position ? "#discussion_r" : "#issuecomment-") + note.id,
             localId: marker?.[1],
             body,
-            author: { kind: "forge", label: note.author?.username || note.user?.login || "Reviewer" },
+            author: { kind: "forge", label: username || "Reviewer", host: forge.host,
+                id: Number.isSafeInteger(user?.id) && user.id > 0 ? String(user.id) : undefined },
             // The PR base is useful for snapshot matching, but only GitLab supplies the old file revision.
             snapshot: { head: position?.head_sha || note.commit_id, base: position?.base_sha,
                 oldSource: gitlab ? position?.base_sha : null },

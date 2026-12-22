@@ -1,6 +1,7 @@
 //! Custom diffs follow packages/session-ui/src/v2/components/session-review-file-preview-v2.tsx:
 //! annotations belong to the displayed file and side. The plugin owns their actions.
 use std::collections::hash_map::DefaultHasher;
+use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 
@@ -33,9 +34,14 @@ struct Annotation {
     start_line: u32,
     end_line: u32,
     heading: String,
+    #[serde(default)]
+    mine: bool,
     body: String,
     severity: Option<String>,
     discussion: Option<Box<discussion::Card>>,
+    post: Option<Box<chrome::forge::Control>>,
+    #[serde(default)]
+    legacy: bool,
     #[serde(default)]
     focused: bool,
 }
@@ -49,6 +55,8 @@ struct Notes {
     document: Origin,
     notices: super::request::Notices,
     annotations: Vec<Annotation>,
+    controls: HashMap<String, Box<chrome::forge::Control>>,
+    interrupt: Option<chrome::forge::Interrupt>,
     focused_draft: Option<String>,
     stamp: u64,
     press: Press,
@@ -65,7 +73,7 @@ pub(in crate::plugin_host::native) fn from_props(
     let Some(press) = a.press_later("onAnnotation") else {
         return Ok(None);
     };
-    let annotations: Vec<Annotation> = a
+    let mut annotations: Vec<Annotation> = a
         .data("annotations")
         .filter(|data| !matches!(data, Data::Map(fields) if fields.is_empty()))
         .map(|v| v.decode())
@@ -74,6 +82,22 @@ pub(in crate::plugin_host::native) fn from_props(
         .unwrap_or_default();
     let mut hash = DefaultHasher::new();
     annotations.hash(&mut hash);
+    let is_bundled_review = crate::plugin_host::cx::rendering().as_deref() == Some("review");
+    let mut controls = HashMap::new();
+    if is_bundled_review && matches!(document, Origin::Session(..)) {
+        annotations.retain_mut(|a| {
+            if let Some(post) = a.post.take() {
+                controls.insert(a.id.clone(), post);
+            }
+            !a.legacy
+        });
+    }
+    let interrupt = controls.values().any(|c| c.pending()).then(|| {
+        let press = press.clone();
+        Rc::new(move |app: &mut App, tx: &mut Tx| {
+            press.run(app, tx, vec![("action", Data::String("cancel".into()))]);
+        }) as chrome::forge::Interrupt
+    });
     let notices = match &document {
         #[cfg(not(target_arch = "wasm32"))]
         Origin::Custom(id) => super::super::diff::turns::notices(*id),
@@ -87,9 +111,11 @@ pub(in crate::plugin_host::native) fn from_props(
         document,
         notices,
         annotations,
+        controls,
+        interrupt,
         focused_draft,
         stamp,
-        is_bundled_review: crate::plugin_host::cx::rendering().as_deref() == Some("review"),
+        is_bundled_review,
         hunk_label: a.string("attachHunkLabel").map(str::to_owned),
         press,
     }), stamp)))
@@ -137,17 +163,34 @@ fn press_range(press: &Press, id: u64, s: &mut App, path: &str, selected: LineRa
     ]);
 }
 
+impl chrome::forge::Controls for Notes {
+    fn control(&self, id: &str) -> Option<&chrome::forge::Control> {
+        self.controls.get(id).map(Box::as_ref)
+    }
+
+    fn bind(&self, button: El, id: &str, action: &str) -> El {
+        let mut args = vec![("value", Data::String(id.into()))];
+        if self.is_bundled_review {
+            args.push(("action", Data::String(action.into())));
+        }
+        if action == "confirm" && let Some(ticket) = self.control(id).and_then(|c| c.ticket()) {
+            args.push(("ticket", Data::String(ticket.into())));
+        }
+        self.press.attach(button, args)
+    }
+
+    fn interrupt(&self) -> Option<chrome::forge::Interrupt> {
+        self.interrupt.clone()
+    }
+}
+
 impl Notes {
     fn draft_rows(&self, app: &App, p: &Pal, path: &str, side: Side, line: u32) -> Vec<El> {
         let Origin::Session(sid, drafts) = &self.document else { return Vec::new() };
         // The Review plugin owns the session diff's action menu, including
         // older drafts that predate verified review locations.
         let mut rows = if self.is_bundled_review && drafts.surface == crate::line_comments::Surface::Review {
-            crate::line_comments::projection::review_drafts(app, p, drafts, path, side, line, &|button, id, action| {
-                self.press.attach(button, vec![
-                    ("value", Data::String(id.into())), ("action", Data::String(action.into())),
-                ])
-            })
+            crate::line_comments::projection::review_drafts(app, p, drafts, path, side, line, self)
         } else {
             drafts.annotations(app, p, path, side, line)
         };
@@ -364,13 +407,7 @@ impl LineNotes<App> for Notes {
                             (!missing && a.start_line > 0).then_some(LineRange {
                                 start: a.start_line, end: a.end_line, side: Some(side), end_side: None,
                             }),
-                            &|button, action| {
-                                let mut args = vec![("value", Data::String(a.id.clone()))];
-                                if matches!(action, chrome::Action::Source) {
-                                    args.push(("path", Data::String(a.path.clone())));
-                                }
-                                self.press.attach(button, args)
-                            },
+                            self,
                         )
                     {
                         return a.mark_focus(row, p);

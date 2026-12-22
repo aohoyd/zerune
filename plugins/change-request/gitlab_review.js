@@ -8,13 +8,17 @@ async function reviewer(entry, target, owner) {
 
 // docs.gitlab.com/api/merge_request_approvals/ and
 // docs.gitlab.com/user/project/merge_requests/reviews/
-async function permissions(entry, target, owner, tr) {
+async function canComment(entry, target, owner, tr) {
     const [repo, number] = address(target.url);
     const query = 'query { currentUser { username } project(fullPath:"' + repo.path +
         '") { mergeRequest(iid:"' + number + '") { userPermissions { createNote } } } }';
     const {data} = await post.read(entry, target, "graphql", ["-f", "query=" + query]);
     if (data?.currentUser?.username !== owner.login ||
         data?.project?.mergeRequest?.userPermissions?.createNote !== true) throw new Error(tr("denied"));
+}
+
+async function permissions(entry, target, owner, tr) {
+    await canComment(entry, target, owner, tr);
     const restricted = tr("gitlabRole");
     let approvals;
     try {
@@ -83,4 +87,4 @@ function receipt(target, owner, op, summary, response, entry) {
     return recover(entry, target, owner, op);
 }
 
-module.exports = {permissions, operations, review, receipt, recover};
+module.exports = {canComment, permissions, operations, review, receipt, recover};

@@ -4,7 +4,7 @@ const {address} = require("./provider");
 // docs.github.com/en/pull-requests/reference/pull-request-reviews
 // Anyone with read access may review. Branch protections separately control
 // which approvals count. Never submit the account's existing pending review.
-async function permissions(entry, target, owner, tr) {
+async function permissions(entry, target, owner, tr, review = true) {
     const [repo, number] = address(target.url);
     const [org, name] = repo.path.split("/");
     const query = 'query { viewer { login } repository(owner:"' + org + '",name:"' + name +
@@ -15,7 +15,7 @@ async function permissions(entry, target, owner, tr) {
     const role = repoInfo?.viewerPermission;
     if (!pr || data.viewer.login !== owner.login || !role || repoInfo.isArchived ||
         pr.locked && !["WRITE", "MAINTAIN", "ADMIN"].includes(role)) throw new Error(tr("denied"));
-    if (pr.reviews.totalCount) throw new Error(tr("pendingReview"));
+    if (review && pr.reviews.totalCount) throw new Error(tr("pendingReview"));
     const reason = pr.viewerDidAuthor ? tr("self") : "";
     return {approve: reason, changes: reason, role};
 }
@@ -52,7 +52,7 @@ function review(target, op, summary, records) {
 
 function receipt(target, owner, op, summary, response) {
     if (response?.commit_id !== op.head || response.state !== states[op.decision] ||
-        !response.submitted_at || !Number.isSafeInteger(response.id) ||
+        !response.submitted_at || !Number.isSafeInteger(response.id) || response.id < 1 ||
         !post.matches(response, owner, summary, op.id)) return null;
     return target.url + "#pullrequestreview-" + response.id;
 }

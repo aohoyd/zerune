@@ -1,6 +1,6 @@
 //! packages/desktop/features/annotations/src/line_comments/host.rs asks for annotations
 //! as rows mount. Locate durable notes once per source revision, before building rows.
-use super::card::{self as chrome, Action, label};
+use super::card::{self as chrome, forge::Controls, label};
 use super::{
     LINE_COMMENTS, LineCommentsHost, Range, Spot, Surface, host, local, machine, review, view,
 };
@@ -373,7 +373,7 @@ pub(crate) fn review_drafts(
     path: &str,
     side: Side,
     line: u32,
-    bind: &dyn Fn(El, &str, &str) -> El,
+    controls: &dyn Controls,
 ) -> Vec<El> {
     let spot = Spot {
         server: drafts.server.clone(),
@@ -384,11 +384,26 @@ pub(crate) fn review_drafts(
     view::annotations_custom(app, p, &spot, side, line, &|c| {
         let menu = chrome::button(p, format!("review-menu-{}", c.id),
             opencode_i18n::t!("common.moreOptions"), &icons::OUTLINE_DOTS);
-        let actions = chrome::tools()
-            .child(bind(attach_label(p, &c.id), &c.id, "attach"))
-            .child(bind(menu, &c.id, "menu"));
-        chrome::local(p, format!("line-comment-{}", c.id), actions)
-            .role("button").label(c.comment.clone()).child(chrome::body(p, c.comment.clone()))
+        let discuss = controls.bind(attach_label(p, &c.id), &c.id, "attach");
+        let menu = controls.bind(menu, &c.id, "menu");
+        let bubble = match controls.control(&c.id) {
+            Some(post) => post.card(p, &c.id, controls, None, discuss, menu),
+            None => chrome::local(p, format!("line-comment-{}", c.id), chrome::tools().child(discuss).child(menu)),
+        };
+        let bubble = bubble.role("button").label(format!("{} · {}", chrome::you(), c.comment))
+            .child(chrome::body(p, c.comment.clone()));
+        // annotations_with binds EditOpened on its shell. Intercept the same
+        // gesture while a confirmation is open so it cannot survive the editor.
+        if let Some(cancel) = controls.interrupt() {
+            let spot = spot.clone();
+            let edit = machine::Event::EditOpened { id: c.id.clone(), range: c.selection, text: c.comment.clone() };
+            rune::col().w_full().child(bubble.on_press(move |app: &mut App, tx: &mut Tx| {
+                cancel(app, tx);
+                app.line_comment(&spot, edit.clone(), tx);
+            }))
+        } else {
+            bubble
+        }
     })
 }
 
@@ -399,11 +414,11 @@ pub(crate) fn review_card(
     path: &str,
     id: &str,
     range: Option<Range>,
-    open: &dyn Fn(El, Action) -> El,
+    open: &dyn Controls,
 ) -> Option<El> {
     let c = app.line_comments().reviews.get(id)?;
     if c.author != review::Author::User
-        || (app.narrow() && !app.review().sessions.get(sid)?.git.continuous())
+        || (open.control(id).is_none() && app.narrow() && !app.review().sessions.get(sid)?.git.continuous())
     {
         return None;
     }
@@ -433,7 +448,7 @@ fn card(
     spot: Spot,
     id: &str,
     range: Option<Range>,
-    open: Option<&dyn Fn(El, Action) -> El>,
+    open: Option<&dyn Controls>,
 ) -> Option<El> {
     let c = local::owned(app, &spot.session, id)?;
     if c.resolution != review::Resolution::Open {
@@ -445,19 +460,24 @@ fn card(
     let sid = spot.session.clone();
     let resolve = label("comments.resolve", "Resolve");
     let resolve_id = id.to_owned();
+    let cancel = open.and_then(Controls::interrupt);
     let button = chrome::button(p, format!("resolve-review-thread-{id}"), resolve, &icons::XMARK_SMALL)
         .on_press(move |app: &mut App, tx: &mut Tx| {
+            if let Some(cancel) = &cancel { cancel(app, tx); }
             if local::owned(app, &sid, &resolve_id).is_some() {
                 review::close(app, &resolve_id, review::Close::Resolve);
                 tx.instant();
             }
         });
-    let menu = open.map(|bind| {
+    let menu = open.map(|controls| {
         let title = label("comments.actions", "Comment actions");
         let trigger = chrome::button(p, format!("review-menu-{id}"), title, &icons::OUTLINE_DOTS);
-        bind(trigger, Action::Menu)
+        controls.bind(trigger, id, "menu")
     });
-    let tools = chrome::tools().child(button).child(attach_button(p, id)).children(menu);
+    let discuss = match open {
+        Some(controls) if controls.interrupt().is_some() => controls.bind(attach_label(p, id), id, "attach"),
+        _ => attach_button(p, id),
+    };
     if let review::Author::Agent {
         label: author,
         severity,
@@ -471,26 +491,39 @@ fn card(
         let location = range.is_none().then(|| {
             text(original(&c.placement)).font(UI_SMALL).color(p.muted).wrap_anywhere()
         });
+        let tools = chrome::tools().child(button).child(discuss).children(menu);
         return Some(chrome::finding(p, id, author, Some(level), location, c.body.clone(), tools));
     }
-    let mut bubble = chrome::local(p, format!("line-comment-{id}"), tools);
+    let mut bubble = match (open, open.and_then(|o| o.control(id)), menu) {
+        (Some(controls), Some(post), Some(menu)) => post.card(p, id, controls, Some(button), discuss, menu),
+        (_, _, menu) => chrome::local(p, format!("line-comment-{id}"),
+            chrome::tools().child(button).child(discuss).children(menu)),
+    };
     if range.is_none() {
         let source = original(&c.placement);
         if !source.is_empty() {
             let location = text(source).font(view::V2_TEXT).color(p.muted).wrap_anywhere();
             bubble = bubble.child(match open {
-                Some(open) => open(
+                Some(open) => open.bind(
                     location.key(format!("review-source-{id}")).role("button").focusable(true).hover(p.hover),
-                    Action::Source,
+                    id, "source",
                 ),
                 None => location,
             });
         }
     }
-    bubble = bubble.child(chrome::body(p, c.body.clone()));
+    let body = chrome::body(p, c.body.clone());
+    bubble = bubble.child(match open {
+        Some(controls) if range.is_none() && controls.control(id).is_some() => controls.bind(
+            body.key(format!("review-edit-{id}")).role("button").focusable(true).label(label("comments.edit", "Edit")),
+            id, "edit"),
+        _ => body,
+    });
     if let Some(range) = range {
+        let cancel = open.and_then(Controls::interrupt);
         let id = id.to_owned();
-        bubble = bubble.role("button").label(c.body.clone()).on_press(move |app: &mut App, tx: &mut Tx| {
+        bubble = bubble.role("button").label(format!("{} · {}", chrome::you(), c.body)).on_press(move |app: &mut App, tx: &mut Tx| {
+            if let Some(cancel) = &cancel { cancel(app, tx); }
             let Some(c) = local::owned(app, &spot.session, &id) else {
                 return;
             };

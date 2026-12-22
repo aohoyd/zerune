@@ -323,7 +323,7 @@ impl ServiceName {
             Self::Embeds => &["Available", "CreateAsync", "Navigate", "Reload", "Back", "Forward", "Close", "State", "EvalAsync", "InsertCss", "RemoveCss", "PostMessage", "CaptureAsync", "Changed", "Message"],
             Self::Windows => &["Open", "Close", "IsOpen", "SetTitle", "SetAlwaysOnTop", "Focus", "List", "Displays", "ParentBounds", "Changed"],
             Self::Timeline => &["Turns", "ActiveMessage", "ScrollToMessage", "Changed", "ActiveMessageChanged"],
-            Self::Comments => &["ReviewBookmark", "ReviewPathHash", "ReviewDraftsAsync", "ReviewLocalContext", "ReviewLocalSelection", "ReviewLocalVersion", "ReviewLocalDrafts", "ReviewPromotions", "ReviewPromoteAsync", "ReviewLocalList", "ReviewForgePrepareAsync", "ReviewForgeProject", "ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewAction", "List", "Add", "Update", "Remove", "Focused", "SetFocused", "Changed"],
+            Self::Comments => &["ReviewBookmark", "ReviewPathHash", "ReviewDraftsAsync", "ReviewLocalContext", "ReviewLocalSelection", "ReviewLocalVersion", "ReviewLocalDrafts", "ReviewPromotions", "ReviewPromoteAsync", "ReviewLocalList", "ReviewForgePrepareAsync", "ReviewForgeProject", "ReviewContext", "ReviewSelect", "ReviewList", "ReviewAdd", "ReviewAddAsync", "ReviewPublication", "ReviewPublicationSavedAsync", "ReviewBatchAsync", "ReviewAction", "List", "Add", "Update", "Remove", "Focused", "SetFocused", "Changed"],
             Self::Shaders => &["Create", "Load", "Release", "Status", "Uniforms", "SetUniforms", "ReleaseUniforms", "SetWindowShader", "SetWindowFilter"],
             Self::Secrets => &["Available", "GetAsync", "SetAsync", "DeleteAsync"],
         }

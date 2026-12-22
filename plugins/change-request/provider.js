@@ -108,6 +108,8 @@ async function metadata(process, cwd, repo, selector, branchLookup, currentBranc
         target: target.path,
         head: revisions ? head : null,
         base: revisions ? base : null,
+        start: gh ? undefined : r.diff_refs?.start_sha,
+        mergeRequestId: gh ? undefined : r.id,
         headBranch: gh ? r.headRefName : r.source_branch,
         baseBranch: gh ? r.baseRefName : r.target_branch,
         changedFiles: gh ? r.changedFiles : parseInt(r.changes_count, 10) || undefined,
@@ -157,6 +159,7 @@ async function loadPatch(process, cwd, r) {
     );
     const after = await metadata(process, cwd, target, id, false);
     if (after.changedFiles !== r.changedFiles || after.head !== r.head || after.base !== r.base || after.open !== r.open ||
+        after.start !== r.start || after.mergeRequestId !== r.mergeRequestId ||
         !sameRepository(target.host, after.source, r.source) || !sameRepository(target.host, after.url, r.url) ||
         after.baseBranch !== r.baseBranch || after.headBranch !== r.headBranch)
         throw new Error("The request changed while loading. Open it again to review the latest revision.");

@@ -85,8 +85,12 @@ function time(env, note) {
     return env.I18n.Date(ms, "monthDayYear");
 }
 
-function annotation(env, c, inline) {
+function annotation(env, c, inline, heading, body) {
+    if (!c.forge) return {heading: heading(c), body, severity: c.author.severity};
     const tr = (key, vars) => env.I18n.T("forge." + key, vars);
+    // Only the rendered name changes. Discuss and reply quotes use the provider's label.
+    const mine = author => !!(c.account?.id && c.account.host &&
+        author.host === c.account.host && author.id === c.account.id);
     const discussion = {
         forge: c.forge, time: time(env, c), actions: env.I18n.T("comments.actions"),
         attach: c.attach,
@@ -97,7 +101,7 @@ function annotation(env, c, inline) {
         discussion.toggle = tr("replies", {count: c.replies.length});
         discussion.expanded = c.disclosure?.replies === "expanded";
         if (discussion.expanded) discussion.replies = c.replies.map(r => ({
-            author: r.author.label, time: time(env, r), body: r.body,
+            author: r.author.label, mine: mine(r.author), time: time(env, r), body: r.body,
         }));
     }
     if (!inline && c.placement.kind === "inline") {
@@ -108,7 +112,7 @@ function annotation(env, c, inline) {
         if (c.disclosure?.original === "expanded")
             discussion.original = [c.context?.reason, p.excerpt || p.original].filter(Boolean).join("\n") || tr("unplaced");
     }
-    return {heading: c.author.label, body: c.body, discussion};
+    return {heading: c.author.label, mine: mine(c.author), body: c.body, discussion};
 }
 
 module.exports = {generalPath, virtual, filePath, groupThreads, sidebar, annotation, step};

@@ -1,14 +1,11 @@
 //! Shared chrome for review notes. Keep the edit and menu gestures from
 //! packages/desktop/features/annotations/src/line_comments/view.rs. Its
 //! 400 pt bubble leaves saved notes misaligned with findings on the same diff.
-use opencode_ui::palette::{Pal, over};
+use opencode_ui::palette::{Pal, over, token};
 use rune::{Color, El, Icon, TextStyle, col, el, icon, row, text};
 use rune_theme_opencode::icons;
 
-pub(crate) enum Action {
-    Menu,
-    Source,
-}
+pub(crate) mod forge;
 
 pub(super) fn label(key: &str, fallback: &'static str) -> &'static str {
     crate::plugin_host::sources::builtin_message("review", opencode_i18n::locale().id(), key)
@@ -101,6 +98,18 @@ pub(crate) fn frame(
     details: El,
     actions: El,
 ) -> El {
+    frame_with_author(p, key, ink, logo, text(name.to_owned()), details, actions)
+}
+
+pub(crate) fn frame_with_author(
+    p: &Pal,
+    key: String,
+    ink: Color,
+    logo: El,
+    name: El,
+    details: El,
+    actions: El,
+) -> El {
     let identity = row()
         .grow(1.)
         .shrink()
@@ -109,8 +118,7 @@ pub(crate) fn frame(
         .gap(7.)
         .child(logo)
         .child(
-            text(name.to_owned())
-                .font(AUTHOR)
+            name.font(AUTHOR)
                 .color(ink)
                 .shrink()
                 .min_w(0.)
@@ -145,13 +153,35 @@ pub(crate) fn frame(
         )
 }
 
+pub(crate) fn you_ink(p: &Pal) -> Color {
+    if p.forced {
+        return p.text;
+    }
+    // The info token can be purple or amber in plugin themes. Check blue on
+    // the tinted card, including a reply on another reviewer's neutral card.
+    let blue = token(p.dark, if p.dark { "blue-400" } else { "blue-900" }).unwrap_or(p.info);
+    let background = over(p.layer1, p.text, 0.09).luminance() + 0.05;
+    for ink in [blue, over(blue, p.text, 0.35), over(blue, p.text, 0.7)] {
+        let foreground = ink.luminance() + 0.05;
+        if foreground.max(background) >= 4.5 * foreground.min(background) {
+            return ink;
+        }
+    }
+    p.text
+}
+
+pub(crate) fn you() -> &'static str {
+    label("comments.you", "You")
+}
+
 pub(crate) fn local(p: &Pal, key: String, actions: El) -> El {
+    let ink = you_ink(p);
     frame(
         p,
         key,
-        p.info,
-        icon(&USER, 16.).color(p.info),
-        label("comments.you", "You"),
+        ink,
+        icon(&USER, 16.).color(ink),
+        you(),
         meta(p, label("comments.local", "Local")),
         actions,
     )

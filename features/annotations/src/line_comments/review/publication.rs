@@ -37,21 +37,25 @@ pub enum Event {
     Preview(String),
     Submit { body: String, inline: bool },
     Uncertain,
+    Rejected,
     Confirm(String),
 }
 
 impl Publication {
     pub fn next(&self, event: Event) -> Option<Self> {
         match (self, event) {
-            (
-                Self::Local
-                | Self::Preview { .. }
-                | Self::Submitting { .. }
-                | Self::Uncertain { .. },
-                Event::Preview(body),
-            ) if !body.trim().is_empty() => Some(Self::Preview { body }),
-            (Self::Preview { .. }, Event::Submit { body, inline }) if !body.trim().is_empty() => {
+            (Self::Local | Self::Preview { .. }, Event::Preview(body))
+                if !body.trim().is_empty() =>
+            {
+                Some(Self::Preview { body })
+            }
+            (Self::Preview { body: expected }, Event::Submit { body, inline })
+                if expected == &body =>
+            {
                 Some(Self::Submitting { body, inline })
+            }
+            (Self::Submitting { body, .. }, Event::Rejected) => {
+                Some(Self::Preview { body: body.clone() })
             }
             (Self::Submitting { body, inline }, Event::Uncertain) => Some(Self::Uncertain {
                 body: body.clone(),

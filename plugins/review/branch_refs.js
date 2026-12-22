@@ -67,4 +67,4 @@ function selection(opened, current, action) {
     return target;
 }
 
-module.exports = { options, requestAction, sameCheckout, selection, short };
+module.exports = { options, requestAction, requestTarget, sameCheckout, selection, short };

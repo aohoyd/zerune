@@ -8,8 +8,9 @@ async function account(reader, directory, request) {
     const user = JSON.parse(await provider.run(reader, directory, target.cli,
         ["api", "--hostname", target.host, "user"]));
     const login = user.login || user.username;
-    if (!Number.isSafeInteger(user.id) || user.id < 1 || !login) throw new Error("Missing provider account");
-    return {id: String(user.id), login};
+    if (!Number.isSafeInteger(user.id) || user.id < 1 || typeof login !== "string" || !login)
+        throw new Error("Missing provider account");
+    return {host: target.host, id: String(user.id), login};
 }
 
 function collection(raw, account, request) {
@@ -379,4 +380,4 @@ function attach(ctx, entry, current, refresh, changed) {
     };
 }
 
-module.exports = {attach, range};
+module.exports = {attach, range, account};

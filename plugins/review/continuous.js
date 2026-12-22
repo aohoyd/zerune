@@ -25,6 +25,7 @@ function step(current, event) {
 }
 
 function update(env, sid, event) {
+    if (!env.request) env.forge?.post.cancel();
     const patch = step(state(env, sid), event);
     if (patch && patch.comments === false) {
         if (env.request) env.request.resetThread?.();
@@ -114,6 +115,8 @@ function document(env, sid, doc, threads, order, file) {
     for (const c of comments) {
         if (c.file) {
             addRange({path:c.file,side:c.side || "new",startLine:c.startLine,endLine:c.stopLine,draft:true});
+            const draft = threads.legacy?.(c);
+            if (draft) annotations.push(draft);
             continue;
         }
 
@@ -129,8 +132,9 @@ function document(env, sid, doc, threads, order, file) {
                 + " · " + env.I18n.T("comments." + p.side);
             body = [location, c.context?.reason, p.excerpt, body].filter(Boolean).join("\n");
         }
-        const annotation = {id:c.id,path,side:"new",startLine:0,endLine:0,...bounds,
-            ...(c.forge ? cards.annotation(env, c, inline) : {heading:threads.heading(c),body,severity:c.author.severity})};
+        const content = cards.annotation(env, c, inline, threads.heading, body);
+        const annotation = {id:c.id,path,side:"new",startLine:0,endLine:0,...bounds,...content};
+        if (!request) annotation.post = threads.publication(c);
         // Show the selected card first on a shared row without changing arrow order.
         if ((commentsOnly || request) && c === threads.picked) {
             annotation.focused = true;

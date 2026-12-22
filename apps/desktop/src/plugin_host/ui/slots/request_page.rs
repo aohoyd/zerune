@@ -30,7 +30,32 @@ fn needs_plugin(app: &App, id: &str) -> bool {
 
 pub(crate) fn panel_needs_plugin(app: &App, owner: &str, session: &str, id: &str) -> bool {
     owner == "review" && id == "change-request"
-        && crate::plugin_host::services::comments::reviews::handoff::has(app, session)
+        && (crate::plugin_host::services::comments::reviews::handoff::has(app, session)
+            || branch_request(app, session))
+}
+
+// packages/desktop/plugins/review/init.js opens Changes directly from a session.
+// That route has no request-page bookmark. The checkout watcher supplies its target.
+fn branch_request(app: &App, session: &str) -> bool {
+    let Some(review) = app.kernel.slots.try_untracked(&crate::review::REVIEW) else { return false };
+    if !review.sessions.get(session).is_some_and(|sr| sr.mode == crate::review::ChangeMode::Branch) {
+        return false;
+    }
+    match rune::Tracked::untracked(&app.source) {
+        crate::Source::Fixture => return app.fixture_run.fixture["vcs"]["branch"]["request"].is_object(),
+        crate::Source::Live { server, .. } if server.is_local() => {}
+        _ => return false,
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use crate::session::inbox::branches::requests::WATCHES;
+        let Some(info) = app.session_untracked(session) else { return false };
+        let Some(cell) = app.kernel.slots.try_untracked(&WATCHES) else { return false };
+        let watches = cell.borrow();
+        watches.request(&info.directory).is_some_and(|r| r.target.is_some())
+    }
+    #[cfg(target_arch = "wasm32")]
+    false
 }
 
 pub(crate) fn draft_stamp(app: &App) -> Option<(u64, u64)> {
@@ -39,16 +64,18 @@ pub(crate) fn draft_stamp(app: &App) -> Option<(u64, u64)> {
 }
 
 pub(crate) fn waiting_for_provider(app: &App, ctx: &PanelViewCtx) -> bool {
-    if ctx.plugin != "review" || !ctx.visible || app.active_session_id() != Some(ctx.session_id)
-        || !crate::plugin_host::services::comments::reviews::handoff::has(app, ctx.session_id) {
+    if ctx.plugin != "review" || !ctx.visible || app.active_session_id() != Some(ctx.session_id) {
         return false;
     }
+    let handoff = crate::plugin_host::services::comments::reviews::handoff::has(app, ctx.session_id);
+    if !handoff && !branch_request(app, ctx.session_id) { return false; }
     let plugins = rune::Tracked::untracked(&app.plugins);
     if !plugins.plugin_available("change-request") || plugins.running().any(|(_, pl)| pl.manifest.id == "change-request") {
         return false;
     }
     dormant::want_now(app, "change-request");
-    true
+    // The local Git comparison can stay on screen while the reader starts.
+    handoff
 }
 
 // Keep packages/desktop/plugins/review/init.js's regular Changes panel above

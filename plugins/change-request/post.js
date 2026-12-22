@@ -208,7 +208,7 @@ function comment(target, record, text, at) {
     }
     return {route, data: payload(record, text, target, at)};
 }
-async function write(process, cwd, target, {route, data, rejected}) {
+async function write(process, cwd, target, {route, data, rejected, empty}) {
     const out = await process.RunAsync({
         program: target.cli,
         cwd,
@@ -249,7 +249,7 @@ async function write(process, cwd, target, {route, data, rejected}) {
             error.rejected = "HTTP " + status[1];
         throw error;
     }
-    return JSON.parse(body);
+    return empty && !body.trim() ? null : JSON.parse(body);
 }
 function receipt(target, p, r) {
     const reply = p.kind === "reply", at = p.kind === "inline";
@@ -257,10 +257,36 @@ function receipt(target, p, r) {
         throw new Error("The provider did not confirm the reply target.");
     return link(target, target.cli === "glab" && at ? r.notes?.[0]?.id : r.id, !!at || reply);
 }
-async function send(process, cwd, target, record, text, at) {
+function confirmDraft(target, owner, item, response, discussionRoot = false) {
+    const p = item.placement;
+    const note = target.cli === "glab" && p.kind === "inline" ? response.notes?.[0] : response;
+    if (!note || owner.host !== target.host || !matches(note, owner, item.body, item.id)) return null;
+    if (p.kind === "general" && (note.position || note.original_position || !discussionRoot && note.type === "DiscussionNote" ||
+        note.type === "DiffNote" || note.in_reply_to_id || note.pull_request_review_id)) return null;
+    if (p.kind === "inline") {
+        if (target.cli === "gh") {
+            const side = p.side === "old" ? "LEFT" : "RIGHT";
+            if (note.in_reply_to_id || note.path !== p.newPath ||
+                (note.original_commit_id || note.commit_id) !== item.snapshot.head ||
+                note.side !== side || (note.start_side && note.start_side !== side) ||
+                (note.original_line || note.line) !== p.endLine ||
+                (note.original_start_line || note.start_line || p.endLine) !== p.startLine) return null;
+        } else {
+            const pos = note.original_position || note.position, side = p.side + "_line";
+            if (pos?.head_sha !== item.snapshot.head || pos.base_sha !== item.snapshot.base ||
+                pos.new_path !== p.newPath || pos.old_path !== p.oldPath ||
+                pos[side] !== p.endLine || (pos.line_range?.start?.[side] || p.endLine) !== p.startLine ||
+                (pos.line_range && pos.line_range.end?.[side] !== p.endLine)) return null;
+        }
+    }
+    return receipt(target, p, response);
+}
+async function send(process, cwd, target, record, text, at, owner) {
     const r = await write(process, cwd, target, comment(target, record, text, at));
-    const p = record.placement;
-    return receipt(target, p.kind === "inline" && !at ? {kind: "general"} : p, r);
+    const placement = record.placement.kind === "inline" && !at ? {kind: "general"} : record.placement;
+    const url = confirmDraft(target, owner, {...record, placement, body: text}, r);
+    if (!url) throw new Error("The provider did not confirm the author, text and destination of this post.");
+    return url;
 }
 async function read(entry, target, route, fields) {
     const args = ["api", "--hostname", target.host, route];
@@ -275,12 +301,47 @@ async function find(entry, target, route, match) {
         if (row || rows.length < 100) return row;
     }
 }
+// One paginated pass per endpoint. Keep only the selected markers and
+// distinguish an ambiguous match from absence, even across page boundaries.
+async function marked(entry, target, route, ids, draftIds) {
+    const found = new Map(), discussions = target.cli === "glab" && route === target.inline;
+    const seen = new Set();
+    const field = route.endsWith("/draft_notes") ? "note" : "body";
+    let remaining = 8 * 1024 * 1024;
+    for (let page = 1; ; page++) {
+        const rows = await read(entry, target, route + "?per_page=50&page=" + page);
+        if (!Array.isArray(rows)) throw new Error("Missing provider records");
+        for (const row of rows) {
+            if (draftIds?.has(row.id)) {
+                if (seen.has(row.id)) throw new Error("Duplicate draft note ID.");
+                seen.add(row.id);
+            }
+            const notes = discussions ? row.notes : [row];
+            for (const note of notes) {
+                const text = note[field];
+                if (typeof text !== "string") throw new Error("Missing provider comment");
+                const pattern = /<!-- rune-review-comment-([^\s]+) -->/g;
+                let match;
+                while ((match = pattern.exec(text))) {
+                    const id = match[1];
+                    if (!ids.has(id)) continue;
+                    remaining -= text.length;
+                    if (remaining < 0) throw new Error("Request data exceeds the review limit.");
+                    found.set(id, found.has(id) || note !== notes[0] ? null : note);
+                }
+            }
+        }
+        if (rows.length < 50) return found;
+    }
+}
 function matches(note, owner, body, id) {
     const expected = (body ? body.replace(/\r\n/g, "\n") + "\n\n" : "") + marker(id);
     return String((note.user || note.author)?.id) === owner.id &&
         note.body?.trimEnd().replace(/\r\n/g, "\n") === expected;
 }
-async function reconcile(process, cwd, target, id, inline, threadId, expectedBody) {
+async function reconcile(process, cwd, target, record, owner) {
+    const {id, placement} = record, {threadId} = placement;
+    const inline = placement.kind !== "general";
     // Scan the request's own discussions. A GitHub root can appear on a
     // different page from its replies, and a copied marker outside it is unrelated.
     let found = !threadId;
@@ -302,15 +363,17 @@ async function reconcile(process, cwd, target, id, inline, threadId, expectedBod
             }
             for (const note of target.cli === "glab" && inline ? item.notes : [item]) {
                 if (typeof note.body === "string" && note.body.includes(marker(id))) {
-                    if (expectedBody != null && note.body.trimEnd().replace(/\r\n/g, "\n") !==
-                        expectedBody.replace(/\r\n/g, "\n") + "\n\n" + marker(id))
-                        throw new Error("The published comment differs from this preview. Check the discussion before posting.");
-                    return link(target, note.id, inline);
+                    // A marker in a reply cannot prove delivery of the thread root.
+                    const root = target.cli === "glab" && placement.kind === "inline";
+                    const url = (!root || item.notes[0] === note) &&
+                        confirmDraft(target, owner, record, root ? item : note);
+                    if (url) return url;
+                    throw new Error("The published comment differs from this preview. Check the discussion before posting.");
                 }
             }
         }
         if (notes.length < 50) return found ? null : false;
     }
 }
-module.exports = { target, oldSource, published, locate, reanchor, anchor, send, reconcile,
-    comment, payload, receipt, read, write, find, marker, matches };
+module.exports = { target, oldSource, published, locate, reanchor, endpoints, anchor, send, reconcile, confirmDraft,
+    comment, payload, receipt, read, write, find, marker, marked, matches };
