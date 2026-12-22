@@ -133,11 +133,36 @@ fn selected(
     })
 }
 
-pub(super) fn save(app: &mut App, spot: &Spot, id: &str, range: Range, body: &str) -> bool {
+pub(super) fn selection_lines(app: &App, spot: &Spot, range: Range) -> Option<Box<str>> {
+    if spot.surface == Surface::Files {
+        return None;
+    }
+    let InputPlacement::Inline { excerpt, .. } = selection(app, spot, range)? else { return None };
+    excerpt.map(String::into_boxed_str)
+}
+
+pub(super) fn save(
+    app: &mut App, spot: &Spot, id: &str, range: Range, body: &str, selected: Option<(&str, &str)>,
+) -> bool {
     let Some(placement) = selection(app, spot, range) else {
         return false;
     };
-    let Ok(comment) = local::make(
+    // A selection editor can survive a refresh. Never publish replacement
+    // lines or use a partial quote as evidence for a complete line.
+    if let Some((selected, original)) = selected {
+        let InputPlacement::Inline { excerpt: Some(lines), .. } = &placement else {
+            return false;
+        };
+        if lines != original {
+            return false;
+        }
+        let selected = selected.replace("\r\n", "\n");
+        let selected = selected.strip_suffix('\n').unwrap_or(&selected);
+        if selected.is_empty() || selected.lines().count() != lines.split('\n').count() || !lines.contains(selected) {
+            return false;
+        }
+    }
+    let Ok(mut comment) = local::make(
         app,
         id.into(),
         &spot.session,
@@ -148,6 +173,11 @@ pub(super) fn save(app: &mut App, spot: &Spot, id: &str, range: Range, body: &st
     ) else {
         return false;
     };
+    if let Some((selected, _)) = selected
+        && let review::Placement::Line { quote, .. } = &mut comment.placement
+    {
+        *quote = Some(selected.into());
+    }
     local::capture::insert(app, comment, local::capture::Caller::Plugin, None);
     true
 }
@@ -173,10 +203,15 @@ fn card(comment: &review::Comment) -> Option<PromptComment> {
             end_line,
             side,
             excerpt,
+            quote,
             ..
         } => {
-            let preview = (!excerpt.is_empty())
-                .then(|| excerpt.split('\n').take(2).collect::<Vec<_>>().join("\n"));
+            // The complete lines verify a location. Only the original quote belongs in the prompt.
+            let preview = if super::selection_composer::is_file_selection(&comment.id) {
+                Some(quote.as_deref()?.to_owned())
+            } else {
+                (!excerpt.is_empty()).then(|| excerpt.split('\n').take(2).collect::<Vec<_>>().join("\n"))
+            };
             let side = match side { review::Side::Old => DiffSide::Deletions, review::Side::New => DiffSide::Additions };
             (path, Some((*start_line, *end_line)), Some(side), preview)
         }

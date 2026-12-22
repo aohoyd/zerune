@@ -24,11 +24,12 @@ pub(crate) mod card;
 pub(crate) mod external;
 pub(crate) mod local;
 pub(crate) mod projection;
-mod review_send;
+pub(crate) mod review_send;
 mod review_sync;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) use review_send::accept_review_comments;
 
-use opencode_feature_annotations::line_comments::review;
+pub(crate) use opencode_feature_annotations::line_comments::{review, saved, view, poll_saved, reattach_draft};
 
 use std::rc::Rc;
 
@@ -210,7 +211,17 @@ impl LineCommentsHost for App {
     }
 
     fn save_line_comment(&mut self, spot: &Spot, id: &str, range: Range, body: &str) -> bool {
-        local::save(self, spot, id, range, body)
+        local::save(self, spot, id, range, body, None)
+    }
+
+    fn selection_lines(&self, spot: &Spot, range: Range) -> Option<Box<str>> {
+        local::selection_lines(self, spot, range)
+    }
+
+    fn save_selected_comment(
+        &mut self, spot: &Spot, id: &str, range: Range, body: &str, selected: &str, lines: &str,
+    ) -> bool {
+        local::save(self, spot, id, range, body, Some((selected, lines)))
     }
 
     fn edit_line_comment(&mut self, sid: &str, id: &str, body: &str, send: bool) -> Option<u64> {
@@ -558,9 +569,11 @@ impl Feature<App> for AnnotationsFeature {
         );
         builder.register_overlay(
             opencode_kernel::OverlayRegistration::<App>::new("overlay.line_comment_toolbar")
+                .with_is_open(|s| split::is_line_comment_toolbar_open(s) || external::active(s))
                 .with_render(crate::overlays::layer::FLOATING_CHROME, |s, cx| {
                     let p = &crate::palette::pal(s.dark(cx));
-                    external::toolbar(s, p, cx).or_else(|| split::render_line_comment_toolbar_overlay(s, cx).into_iter().next()).into_iter().collect()
+                    if let Some(toolbar) = external::toolbar(s, p, cx) { return vec![toolbar]; }
+                    split::render_line_comment_toolbar_overlay(s, cx)
                 })
                 .above("overlay.quote_toolbar"),
         );
@@ -589,7 +602,7 @@ impl Feature<App> for AnnotationsFeature {
             EscapeLayer::<App>::new(
                 "escape.comment_selection",
                 crate::overlays::escape_band::CHROME,
-                |s| s.kernel.slots.get(&LINE_COMMENTS).selection.is_active() || external::active(s),
+                |s| split::is_comment_selection_escape_open(s) || external::active(s),
                 |s, _, tx| {
                     external::dismiss(s, tx);
                     split::selection_dispatch(s, selection::Event::Clear, tx);

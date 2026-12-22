@@ -42,7 +42,7 @@ struct Annotation {
 
 pub(in crate::plugin_host::native) enum Origin {
     Custom(u64),
-    Session(String, Rc<dyn LineNotes<App>>),
+    Session(String, Rc<crate::line_comments::host::Notes>),
 }
 
 struct Notes {
@@ -53,6 +53,7 @@ struct Notes {
     stamp: u64,
     press: Press,
     hunk_label: Option<String>,
+    is_bundled_review: bool,
 }
 
 type StampedNotes = (Rc<dyn LineNotes<App>>, u64);
@@ -88,6 +89,7 @@ pub(in crate::plugin_host::native) fn from_props(
         annotations,
         focused_draft,
         stamp,
+        is_bundled_review: crate::plugin_host::cx::rendering().as_deref() == Some("review"),
         hunk_label: a.string("attachHunkLabel").map(str::to_owned),
         press,
     }), stamp)))
@@ -115,7 +117,7 @@ impl Annotation {
 pub(in crate::plugin_host::native) fn session(app: &App, a: &NodeArgs, sid: &str) -> Result<StampedNotes, String> {
     use crate::line_comments::{Surface, host};
     let surface = if a.flag("list") { Surface::Narrow } else { Surface::Review };
-    let drafts = host::Notes::new(app.comment_server_for_session(sid), sid, surface) as Rc<dyn LineNotes<App>>;
+    let drafts = host::Notes::new(app.comment_server_for_session(sid), sid, surface);
     Ok(from_props(a, Origin::Session(sid.into(), drafts.clone()))?.unwrap_or((drafts, 0)))
 }
 
@@ -138,7 +140,17 @@ fn press_range(press: &Press, id: u64, s: &mut App, path: &str, selected: LineRa
 impl Notes {
     fn draft_rows(&self, app: &App, p: &Pal, path: &str, side: Side, line: u32) -> Vec<El> {
         let Origin::Session(sid, drafts) = &self.document else { return Vec::new() };
-        let mut rows = drafts.annotations(app, p, path, side, line);
+        // The Review plugin owns the session diff's action menu, including
+        // older drafts that predate verified review locations.
+        let mut rows = if self.is_bundled_review && drafts.surface == crate::line_comments::Surface::Review {
+            crate::line_comments::projection::review_drafts(app, p, drafts, path, side, line, &|button, id, action| {
+                self.press.attach(button, vec![
+                    ("value", Data::String(id.into())), ("action", Data::String(action.into())),
+                ])
+            })
+        } else {
+            drafts.annotations(app, p, path, side, line)
+        };
         // The native renderer emits saved drafts in session order before the editor.
         if !rows.is_empty()
             && let Some(id) = &self.focused_draft

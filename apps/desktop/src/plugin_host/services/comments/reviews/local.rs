@@ -173,6 +173,7 @@ pub(crate) fn make(
                 return Err("Excerpt must contain exactly the selected source lines");
             }
             review::Placement::Line {
+                quote: None,
                 source_version: source_version.filter(|v| v.strip_prefix("sha256:").is_some_and(|hex|
                     hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())))
                     .or_else(|| (!excerpt.is_empty()).then(||
@@ -212,7 +213,7 @@ pub(super) fn project(app: &App, sid: &str, placement: &review::Placement, value
         return;
     }
     let review::Placement::Line {
-        path, side: original, start_line, end_line, excerpt, source_version,
+        path, side: original, start_line, end_line, excerpt, source_version, ..
     } = placement else { return };
     let side = side(*original);
     let display = display_path(app, sid, path, *original);

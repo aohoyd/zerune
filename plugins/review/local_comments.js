@@ -210,8 +210,11 @@ function attach(ctx, env, refresh) {
         }
         const changed = new Set(paths);
         let selectedId = selected.id;
-        for (const c of env.forge.rows(sid, doc, changed)) {
+        for (const c of env.forge.rows(sid, doc, changed, byId)) {
             for (const id of c.sourceIds) {
+                // Older drafts are drawn independently by the native editor.
+                // Keep their menu usable after posting a separate general note.
+                if (byId.get(id)?.file) continue;
                 byId.delete(id);
                 if (id === selectedId) selectedId = c.id;
             }
@@ -283,22 +286,45 @@ function attach(ctx, env, refresh) {
                 });
                 return env.forge.action(sid, doc, c, choice);
             }
-            if (!c?.placement || !owns(sid, reference)) return;
+            if (!c || (!c.file && !c.placement)) return;
+            const current = () => fresh() && (c.file ? sessions.Routed()?.id === sid : owns(sid, reference));
+            if (!current()) return;
+            if (event.action === "attach") return attachToChat(c.id);
             const open = safely(() => jump(sid, reference, c));
             if (event.path) return open();
             const post = env.forge.postLabel(sid, doc);
+            const editable = !!c.file || c.author.kind === "user";
+            const text = c.file ? c.comment : c.body;
             const destination = post && env.forge.visible(sid, doc);
+            const request = post ? null : env.bases.requestChoice(sid, doc);
             const answer = await dialog.SelectAsync({
                 title : tr("actions"),
-                body : c.body,
+                body : request?.status ? text + "\n\n" + request.status : text,
                 options : [
-                    ...(c.placement.path ? [{value : "open", label : c.placement.path}] : []),
+                    ...(c.placement?.path ? [{value : "open", label : c.placement.path}] : []),
                     {value : "attach", label : env.I18n.T("rune.review.attachToChat")},
-                    ...(post ? [{value : "post", label : post}] : []),
-                    {value : "resolve", label : tr("resolve")}
+                    ...(post ? [{value : "post", label : c.receipt ? tr("viewPost") : post}] :
+                        request?.label ? [{value : "choose", label : request.label}] : []),
+                    ...(editable ? [{value : "edit", label : tr("edit")}, {value : "remove", label : tr("remove")}] : []),
+                    ...(c.file ? [] : [{value : "resolve", label : tr("resolve")}])
                 ]
             });
-            if (!fresh() || !owns(sid, reference)) return;
+            if (!current()) return;
+            if (editable && answer === "edit") {
+                const value = await dialog.PromptAsync({
+                    title: tr("edit"), multiline: true, initial: text, confirmLabel: tr("save"),
+                });
+                if (!value?.trim() || !current()) return;
+                if (c.file) comments.Update(c.id, value);
+                else comments.ReviewAction(c.id, "edit", value);
+                return refresh();
+            }
+            if (editable && answer === "remove") {
+                if (c.file) comments.Remove(c.id);
+                else comments.ReviewAction(c.id, "remove");
+                return refresh();
+            }
+            if (answer === "choose") return env.bases.chooseRequest(sid, doc);
             if (answer === "open") return open();
             if (answer === "attach") return attachToChat(c.id);
             if (answer === "post" && destination && destination === env.forge.visible(sid, doc))

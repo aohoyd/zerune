@@ -1,5 +1,19 @@
 [
   {
+    "name": "list_models",
+    "description": "List local harnesses and their models, optionally filtered by harness. Pass harness and a model's id to create_chat or create_chats. Static models are fallback suggestions and may be unavailable.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "harness": {
+          "type": "string",
+          "enum": ["codex", "claude-code", "opencode"]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
     "description": "Start a child chat. For an existing branch, pass branch alone to reuse its checkout or create one on that exact branch.",
     "inputSchema": {
       "properties": {

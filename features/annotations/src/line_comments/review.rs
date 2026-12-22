@@ -93,6 +93,8 @@ pub enum Placement {
         end_line: u32,
         excerpt: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
+        quote: Option<Box<str>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         source_version: Option<String>,
     },
     Inline {

@@ -23,9 +23,7 @@ pub(crate) struct Notice {
 pub(in crate::plugin_host::native) fn notices(id: u64) -> Option<custom_diff::request::Notices> {
     cx::with_app(|s| {
         let (_, doc) = pinned(s, id)?;
-        let Preview::Mounted(_, notes) = &doc.preview else {
-            return None;
-        };
+        let notes = &doc.preview.visible()?.notices;
         Some(custom_diff::request::Notices::historical(notes.iter().map(
             |note| {
                 let text = match note.reason {
@@ -91,10 +89,9 @@ pub(crate) fn viewed(s: &App, id: u64) -> Vec<bool> {
 }
 
 pub(crate) fn pinned(s: &App, id: u64) -> Option<(&Pin, &Document)> {
-    let State::Ready(pin, doc) = turns::selection(s, s.active_session_id()?)? else {
-        return None;
-    };
-    matches!(doc.preview, Preview::Mounted(key, _) if key == id).then_some((pin, doc))
+    let state = turns::selection(s, s.active_session_id()?)?;
+    let doc = state.document()?;
+    (doc.preview.visible()?.id == id).then_some((state.pin()?, doc))
 }
 
 // packages/desktop/crates/opencode-code-view/src/diff/view.rs reports completed
@@ -109,14 +106,14 @@ pub(in crate::plugin_host::native) fn attach(
     let Some((pin, doc)) = pinned(s, id) else {
         return false;
     };
-    let Preview::Mounted(_, notices) = &doc.preview else {
+    let Some(current) = doc.preview.visible() else {
         return true;
     };
     let Some(i) = doc.files.iter().position(|f| f.file.as_ref() == path) else {
         return true;
     };
-    if matches!(doc.view, View::Single(active) if active != i)
-        || notices.iter().any(|note| note.file == i)
+    if matches!(current.view, View::Single(active) if active != i)
+        || current.notices.iter().any(|note| note.file == i)
     {
         return true;
     }
@@ -145,7 +142,10 @@ fn token(s: &App, sid: &str) -> Option<String> {
     let handle = turns::selection(s, sid)
         .and_then(State::pin)
         .map_or(0, |p| p.handle);
-    Some(format!("{owner}/{}/{}/{handle}", catalog.project, catalog.generation))
+    Some(format!(
+        "{owner}/{}/{}/{handle}",
+        catalog.project, catalog.generation
+    ))
 }
 
 fn row(summary: &Summary) -> Value {
@@ -163,6 +163,14 @@ fn row(summary: &Summary) -> Value {
         "status":status, "files":files, "added":added, "removed":removed})
 }
 
+pub(crate) fn needs_prepare(s: &App, preview: &Preview) -> bool {
+    match preview {
+        Preview::Idle(_) => true,
+        Preview::Mounted(current) => !custom_diff::is_owned_impl(s, "review", current.id),
+        Preview::Preparing(..) | Preview::Failed => false,
+    }
+}
+
 fn info(s: &App, sid: &str, list: bool, vm: u64) -> Option<Value> {
     let catalog = journal::catalog(s, sid)?;
     let mut result = json!({"token":token(s, sid)?, "enabled":catalog.enabled,
@@ -177,30 +185,30 @@ fn info(s: &App, sid: &str, list: bool, vm: u64) -> Option<Value> {
     result["selected"] = pin.summary.seq.to_string().into();
     result["preview"] = pin.summary.preview.as_ref().into();
     result["overlap"] = pin.summary.overlap.into();
-    result["status"] = match state {
+    let status = match state {
         State::Git => return None,
         State::Opening(..) | State::Reading(..) => "loading",
         State::Empty(_) => "empty",
         State::Unavailable(_) => "unavailable",
         State::Expired(_) => "expired",
-        State::Ready(_, doc) => {
-            result["continuous"] = (doc.view == View::Continuous).into();
-            match doc.preview {
-                Preview::Mounted(id, _) if custom_diff::is_owned_impl(s, "review", id) => {
-                    result["document"] = id.into();
-                    "ready"
-                }
-                Preview::Failed => "unavailable",
-                Preview::Preparing(..) => "loading",
-                Preview::Idle | Preview::Mounted(..) => {
-                    let handle = pin.handle;
-                    s.later(Box::new(move |s, _| turns::prepare(s, handle, vm)));
-                    "loading"
-                }
-            }
+        State::Ready(_, doc) if needs_prepare(s, &doc.preview) => {
+            let handle = pin.handle;
+            s.later(Box::new(move |s, _| turns::prepare(s, handle, vm)));
+            "loading"
         }
+        State::Ready(_, doc) => match doc.preview {
+            Preview::Failed => "unavailable",
+            Preview::Mounted(_) => "ready",
+            _ => "loading",
+        },
+    };
+    result["status"] = status.into();
+    if let Some(current) = state.document().and_then(|doc| doc.preview.visible())
+        && custom_diff::is_owned_impl(s, "review", current.id)
+    {
+        result["continuous"] = (current.view == View::Continuous).into();
+        result["document"] = current.id.into();
     }
-    .into();
     Some(result)
 }
 
@@ -239,7 +247,7 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val, sid: &str, vmx: &Rc<Vmx>)
                 }
                 "continuous" => turns::show(s, &id, View::Continuous),
                 "single" => {
-                    if let Some(State::Ready(_, doc)) = turns::selection(s, &id)
+                    if let Some(doc) = turns::selection(s, &id).and_then(State::document)
                         && let Some(i) = doc
                             .files
                             .iter()
@@ -262,13 +270,10 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val, sid: &str, vmx: &Rc<Vmx>)
             if token(s, &sid).as_deref() != Some(&expected) {
                 return Ok(None);
             }
-            let Some(State::Ready(_, doc)) = turns::selection(s, &sid) else {
-                return Ok(None);
-            };
-            let Preview::Mounted(id, _) = doc.preview else {
-                return Ok(None);
-            };
-            Ok(Some(id))
+            Ok(turns::selection(s, &sid)
+                .and_then(State::document)
+                .and_then(|doc| doc.preview.visible())
+                .map(|current| current.id))
         })?
         else {
             return Ok(Val::NULL);
@@ -402,7 +407,7 @@ fn mount(s: &mut App, id: u64, vm: u64, parsed: Parsed) -> Option<Box<[Notice]>>
     let State::Ready(pin, doc) = turns::selection(s, s.active_session_id()?)? else {
         return None;
     };
-    if !matches!(doc.preview, Preview::Preparing(key, _) if key == id)
+    if !matches!(doc.preview, Preview::Preparing(key, ..) if key == id)
         || journal::catalog(s, &pin.scope.session)?.generation != pin.generation
         || !s.plugins.is_builtin_plugin("review")
     {
@@ -410,6 +415,7 @@ fn mount(s: &mut App, id: u64, vm: u64, parsed: Parsed) -> Option<Box<[Notice]>>
     }
     let view = doc.view;
     custom_diff::create_impl(s, "review".into(), vm, id, parsed.diffs, parsed.bytes).ok()?;
+    turns::swap(s, id);
     custom_diff::flush_pending_impl(s);
     let State::Ready(_, doc) = s.kernel.slots.untracked(&turns::SELECTION) else {
         return None;

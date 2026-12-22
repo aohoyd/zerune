@@ -275,6 +275,7 @@ pub(super) fn range(app: &App, spot: &Spot, id: &str) -> Option<Range> {
         end_line,
         excerpt,
         source_version,
+        ..
     } = &c.placement
     else {
         return None;
@@ -363,6 +364,32 @@ fn original(placement: &review::Placement) -> String {
         review::Placement::File { path } => path.clone(),
         _ => String::new(),
     }
+}
+
+pub(crate) fn review_drafts(
+    app: &App,
+    p: &Pal,
+    drafts: &host::Notes,
+    path: &str,
+    side: Side,
+    line: u32,
+    bind: &dyn Fn(El, &str, &str) -> El,
+) -> Vec<El> {
+    let spot = Spot {
+        server: drafts.server.clone(),
+        session: drafts.session.clone(),
+        surface: drafts.surface,
+        path: path.into(),
+    };
+    view::annotations_custom(app, p, &spot, side, line, &|c| {
+        let menu = chrome::button(p, format!("review-menu-{}", c.id),
+            opencode_i18n::t!("common.moreOptions"), &icons::OUTLINE_DOTS);
+        let actions = chrome::tools()
+            .child(bind(attach_label(p, &c.id), &c.id, "attach"))
+            .child(bind(menu, &c.id, "menu"));
+        chrome::local(p, format!("line-comment-{}", c.id), actions)
+            .role("button").label(c.comment.clone()).child(chrome::body(p, c.comment.clone()))
+    })
 }
 
 pub(crate) fn review_card(

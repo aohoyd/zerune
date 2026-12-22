@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use uuid::Uuid;
 use zerune_proto::AccessMode;
 
+mod models;
 mod stdio;
 pub use stdio::{serve, standalone, workspace};
 
@@ -205,10 +206,14 @@ async fn wait(store: &Store, session: &str, message: &str, secs: u64) -> Result<
 }
 
 pub async fn desktop(db: &Path, request: &Value) -> Result<Value> {
+    let name = field(request, "name")?;
+    if name == "list_models" {
+        return models::list(&request["arguments"]).await;
+    }
     crate::bridge::ensure_running(db).await?;
     let origin = field(request, "session")?;
     Store::open(db)?.register_external(origin, field(request, "cwd")?)?;
-    call(db, origin, field(request, "name")?, &request["arguments"], request["plan"] == true).await
+    call(db, origin, name, &request["arguments"], request["plan"] == true).await
 }
 
 async fn call(db: &Path, origin: &str, name: &str, args: &Value, plan: bool) -> Result<Value> {

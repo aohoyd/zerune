@@ -18,6 +18,10 @@ pub fn driver(id: &str) -> Result<Box<dyn Harness>> {
 
 pub async fn catalog(id: &str) -> Result<Value> {
     let driver = driver(id)?;
+    catalog_for(id, driver.as_ref()).await
+}
+
+pub async fn catalog_for(id: &str, driver: &dyn Harness) -> Result<Value> {
     use zerune_harness::{CatalogFailure, CatalogFailureCode};
     let identity = || driver.model_context().map(|ctx| ctx.map(|c| c.hash));
     let context = match identity() {

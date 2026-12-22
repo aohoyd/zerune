@@ -61,7 +61,7 @@ fn text_selection_impl(
         selection::Event::Press
     } else if let Some((path, range, backward)) = selected {
         selection::Event::Release(
-            selection::Offer::new(notes.spot(host, path), range, viewer, backward, raw),
+            selection::Offer::new(host, notes.spot(host, path), range, viewer, backward, raw),
             tx.clock(),
         )
     } else {
@@ -132,7 +132,7 @@ pub fn text_selection_dyn(
     selected: Option<(&str, Range, bool)>,
     tx: &mut Tx,
 ) {
-    text_selection_impl(notes, host, viewer, dragging, selected, tx);
+    text_selection_impl(notes, host, viewer, dragging, selected, None, tx);
 }
 
 /// Trait-object entry point for [`LineNotes::handoff`] on `wasm32` split boundaries.
@@ -144,15 +144,7 @@ pub fn handoff_dyn(notes: &Notes, host: &mut dyn LineCommentsHost, path: &str, h
 /// Trait-object entry point for [`LineNotes::plus`] on `wasm32` split boundaries.
 #[cfg(target_arch = "wasm32")]
 pub fn plus_dyn(notes: &Notes, host: &mut dyn LineCommentsHost, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
-    plus_impl(notes, host, path, side, line, tx);
-}
-
-fn pointer_moved_impl(host: &mut dyn LineCommentsHost, tx: &mut Tx) {
-    if host.line_comments().plus_quiet.is_none() {
-        tx.live_only();
-        return;
-    }
-    host.line_comments_mut().plus_quiet = None;
+    comment_line_impl(notes, host, path, side, line, tx);
 }
 
 impl<H: LineCommentsHost + 'static> LineNotes<H> for Notes {

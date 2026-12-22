@@ -32,6 +32,7 @@ fn project(app: &App, sid: &str, input: InputPlacement, context: bool) -> Value 
         return json!({"context":{"status":"unavailable","reason":"Invalid forge source range"}});
     }
     let placement = review::Placement::Line {
+        quote: None,
         path,
         side,
         start_line,

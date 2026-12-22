@@ -190,6 +190,12 @@ pub(in crate::plugin_host::native) fn reading(
     Ok(Some(event))
 }
 
+// packages/desktop/plugins/review/panel.js sends file clicks through Focus without
+// a line. Scroll the displayed document, which can include comment-only files.
+pub(super) fn focus(sr: &mut SessionReview, path: &str, tx: &mut rune::Tx) -> bool {
+    sr.git.continuous() && sr.navigate(path, None, tx)
+}
+
 pub(super) fn sync(app: &App, a: &NodeArgs, sid: &str, stamp: u64) -> Result<(), String> {
     let Some(sr) = app.kernel.slots.get(&REVIEW).sessions.get(sid) else { return Ok(()) };
     let event = reading(app, a, sr, Owner::Session(sid), stamp)?;

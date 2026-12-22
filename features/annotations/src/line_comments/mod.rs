@@ -143,6 +143,15 @@ pub trait LineCommentsHost: QuoteHost + opencode_kernel::AppEnv {
         false
     }
 
+    /// Full lines at pointer release, before the editor can outlive a diff refresh.
+    fn selection_lines(&self, _spot: &Spot, _range: Range) -> Option<Box<str>> { None }
+
+    fn save_selected_comment(
+        &mut self, _spot: &Spot, _id: &str, _range: Range, _body: &str, _selected: &str, _lines: &str,
+    ) -> bool {
+        false
+    }
+
     /// Update the shared row and its attached card. Only an explicit send may reattach it.
     fn edit_line_comment(&mut self, _sid: &str, _id: &str, _body: &str, _send: bool) -> Option<u64> {
         None

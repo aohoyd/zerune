@@ -87,9 +87,19 @@ function attach(ctx, refresh, onRequest, onClose) {
         }
         refresh();
     }
-    async function choose(sid, doc) {
+    function requestChoice(sid, doc) {
+        if (!owner(sid, doc)) return null;
+        if (!current(sid, doc, state) || state.kind === "loading" || state.kind === "switching")
+            return { status: tr("loading") };
+        return { label: tr(state.kind === "failed" ? "retry" : "chooseRequest") };
+    }
+    async function choose(sid, doc, scope = "base") {
         const session = owner(sid, doc);
         if (!session) return;
+        if (scope === "request") {
+            const choice = requestChoice(sid, doc);
+            if (choice?.status) return ctx.GetService("Toast").Info(tr("chooseRequest"), choice.status);
+        }
         if (state.kind === "failed") { dispatch({ kind: "reset" }); refresh(); return; }
         if (!state.info || !current(sid, doc, state)) return;
         dispatch({ kind: "opening" });
@@ -105,10 +115,19 @@ function attach(ctx, refresh, onRequest, onClose) {
             // Every selection is checked against a fresh checkout below.
             opened = from.info;
         }
-        if (!opened || !active() || !sameCheckout(opened, from.info)) return;
-        const action = await dialog.SelectAsync({
+        if (!active()) return;
+        if (!opened || !sameCheckout(opened, from.info)) return retry();
+        const choicesForBase = options(opened, tr);
+        const requests = choicesForBase.filter(row => row.value === requestAction);
+        if (scope === "request" && !requests.length) {
+            ctx.GetService("Toast").Error(tr("chooseRequest"), tr("noRequest"));
+            return;
+        }
+        const action = await dialog.SelectAsync(scope === "request" ? {
+            title: tr("chooseRequest"), body: tr("requestHelp"), options: requests,
+        } : {
             title: tr("choose"), placeholder: tr("search"), value: from.base || undefined,
-            options: options(opened, tr),
+            options: choicesForBase,
         });
         if (!action || !active()) return;
         // SelectAsync holds a static list. Only a request selection waits for the watcher.
@@ -184,6 +203,6 @@ function attach(ctx, refresh, onRequest, onClose) {
         }, [ui.text(caption, { size: 12, color: "text-base", fadeOut: true, minW: 0, shrink: true }),
             ui.icon(state.kind === "failed" ? "refresh" : "select-chevron", { size: 14, color: "icon-weak" })]) };
     }
-    return { control, reset() { dispatch({ kind: "reset" }); onClose?.(); } };
+    return { control, requestChoice, chooseRequest: (sid, doc) => choose(sid, doc, "request"), reset() { dispatch({ kind: "reset" }); onClose?.(); } };
 }
 module.exports = { attach };

@@ -114,7 +114,11 @@ If you select the target branch directly, click the PR or MR badge beside **Base
 
 Click the comment button in the **Review** header to see remote threads alongside local comments. Outdated threads stay in this list even when Zerune can’t verify their location in your checkout. Choose **Open discussion** to see the original on GitHub or GitLab.
 
+To leave your own comment beside a finding, click the gutter `+` on the same line or select text, type a comment and press Enter. Open **…** on your **You · Local** card and choose **Post to PR** or **Post to MR**. If the request isn’t selected, choose **Choose PR or MR…** first, then reopen **…**. The preview shows the destination, location and editable text.
+
 Drafts stay private to your session. **Discuss** adds a comment to the composer without sending or publishing it. Choose **Post to PR** or **Post to MR**, then select a draft, an agent finding or **New comment** for general discussion. Use **Reply** on a supported thread.
+
+When you start a new thread, look for **Posted** beside the timestamp on the opening comment. Replies don’t show this label. Expand the discussion to check that your reply appears. If the **You · Local** card is still visible, open **… → View posted comment** to see the published copy on GitHub or GitLab. Edits to the local draft stay private.
 
 Zerune can post a finding inline only when its saved lines match a unique location in both the local comparison and the published file, and that location is in the current request diff. For older drafts or lines it can’t verify, choose **Preview general comment** or cancel. Check the destination, location and text before choosing **Post comment** or **Post reply**. Anyone who can read the request can see the post.
 

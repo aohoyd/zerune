@@ -25,7 +25,13 @@ pub fn tools() -> Vec<McpTool> {
 pub fn dispatch(s: &mut App, call: McpCall) -> Option<McpCall> {
     if !matches!(
         call.name.as_str(),
-        "review_plan" | "create_chat" | "create_chats" | "read_chat" | "send_message" | "wait_for_turn"
+        "list_models"
+            | "review_plan"
+            | "create_chat"
+            | "create_chats"
+            | "read_chat"
+            | "send_message"
+            | "wait_for_turn"
     ) {
         return Some(call);
     }
@@ -39,12 +45,14 @@ pub fn dispatch(s: &mut App, call: McpCall) -> Option<McpCall> {
         call.respond(McpResult::error("The originating session is unavailable."));
         return None;
     };
-    if call.name != "review_plan" && parent.parent.is_some() {
+    if !matches!(call.name.as_str(), "review_plan" | "list_models") && parent.parent.is_some() {
         call.respond(McpResult::error("Delegation is limited to one level."));
         return None;
     }
     let request = json!({"session":parent.id,"cwd":parent.directory,"plan":parent.agent=="plan","name":call.name,"arguments":call.arguments});
-    if let Err(e) = super::ensure_connection(s) {
+    if call.name != "list_models"
+        && let Err(e) = super::ensure_connection(s)
+    {
         call.respond(McpResult::error(e));
         return None;
     }

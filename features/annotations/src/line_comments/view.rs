@@ -90,8 +90,15 @@ pub fn popup_menu_button<H: LineCommentsHost + PopupHost + 'static>(
 /// The boxes under line `line` on `side` of `spot`'s file: its saved comments in the order they
 /// were written (one being edited as its editor), then the new comment's editor.
 pub fn annotations<H: LineCommentsHost + 'static>(s: &H, p: &Pal, spot: &Spot, side: rune_kit::diff::Side, line: u32) -> Vec<El> {
+    annotations_custom(s, p, spot, side, line, &|c| card_v2_shell(s, p, spot, c))
+}
+
+pub fn annotations_custom<H: LineCommentsHost + 'static>(
+    s: &H, p: &Pal, spot: &Spot, side: rune_kit::diff::Side, line: u32,
+    shell: &dyn Fn(&LineComment) -> El,
+) -> Vec<El> {
     #[cfg(target_arch = "wasm32")]
-    { annotations_with(s, p, spot, side, line, HostCast::<H>::of()) }
+    { annotations_cast(s, p, spot, side, line, HostCast::<H>::of(), shell) }
     #[cfg(not(target_arch = "wasm32"))]
     {
         let Some(session) = s.line_comments().session_matching(&spot.server, &spot.session, |a, b| s.same_peer_key(a, b)) else {
@@ -106,7 +113,7 @@ pub fn annotations<H: LineCommentsHost + 'static>(s: &H, p: &Pal, spot: &Spot, s
                 Some(draft) if narrow => editor_v1::<H>(s, p, spot, draft, c.selection.label(), opencode_i18n::t!("common.save"), Some(&c.id)),
                 Some(draft) => editor_v2::<H>(s, p, spot, draft, opencode_i18n::t!("common.save"), Some(&c.id)),
                 None if narrow => card_v1::<H>(s, p, spot, c),
-                None => card_v2::<H>(s, p, spot, c),
+                None => card_v2::<H>(shell(c), spot, c),
             })
             .collect();
         out.extend(draft_box::<H>(s, p, spot, side, line));
@@ -118,6 +125,11 @@ pub fn annotations<H: LineCommentsHost + 'static>(s: &H, p: &Pal, spot: &Spot, s
 /// [`LineCommentsHost`] or emits a `<H as LineCommentsHost>` vtable reference.
 #[cfg(target_arch = "wasm32")]
 pub fn annotations_with<H: 'static>(s: &H, p: &Pal, spot: &Spot, side: rune_kit::diff::Side, line: u32, cast: HostCast<H>) -> Vec<El> {
+    annotations_cast(s, p, spot, side, line, cast, &|c| card_v2_shell((cast.as_ref)(s), p, spot, c))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn annotations_cast<H: 'static>(s: &H, p: &Pal, spot: &Spot, side: rune_kit::diff::Side, line: u32, cast: HostCast<H>, shell: &dyn Fn(&LineComment) -> El) -> Vec<El> {
     let host = (cast.as_ref)(s);
     let Some(session) = host.line_comments().session_matching(&spot.server, &spot.session, |a, b| host.same_peer_key(a, b)) else {
         return draft_box_with::<H>(s, cast, p, spot, side, line).into_iter().collect();
@@ -131,7 +143,7 @@ pub fn annotations_with<H: 'static>(s: &H, p: &Pal, spot: &Spot, side: rune_kit:
             Some(draft) if narrow => editor_v1_with::<H>(HostRef { host: s, cast }, p, spot, draft, c.selection.label(), opencode_i18n::t!("common.save"), Some(&c.id)),
             Some(draft) => editor_v2_with::<H>(HostRef { host: s, cast }, p, spot, draft, opencode_i18n::t!("common.save"), Some(&c.id)),
             None if narrow => card_v1_with::<H>(s, cast, p, spot, c),
-            None => card_v2_with::<H>(s, cast, p, spot, c),
+            None => card_v2_with::<H>(shell(c), cast, spot, c),
         })
         .collect();
     out.extend(draft_box_with::<H>(s, cast, p, spot, side, line));
@@ -234,27 +246,30 @@ pub fn comment_bubble(p: &Pal, key: String, comment: &str, menu: El) -> El {
 /// Reuse the Files and wide Review editor for a saved annotation owned by the host.
 pub fn saved_editor<H: LineCommentsHost + 'static>(s: &H, p: &Pal, spot: &Spot, id: &str) -> Option<El> {
     let draft = s.line_comments().mode(spot).editing(id)?;
-    Some(editor_v2::<H>(s, p, spot, draft, opencode_i18n::t!("common.save"), Some(id)))
+    #[cfg(target_arch = "wasm32")]
+    let editor = editor_v2_with::<H>(HostRef { host: s, cast: HostCast::<H>::of() }, p, spot, draft, opencode_i18n::t!("common.save"), Some(id));
+    #[cfg(not(target_arch = "wasm32"))]
+    let editor = editor_v2::<H>(s, p, spot, draft, opencode_i18n::t!("common.save"), Some(id));
+    Some(editor)
 }
 
 /// `LineComment`, display: the comment, and its `...` menu; a click anywhere on it opens its
 /// edit, and the pointer over it lights its lines (`comment.hovered`).
 #[cfg(not(target_arch = "wasm32"))]
-fn card_v2<H: LineCommentsHost + 'static>(s: &H, p: &Pal, spot: &Spot, c: &LineComment) -> El {
+fn card_v2<H: LineCommentsHost + 'static>(shell: El, spot: &Spot, c: &LineComment) -> El {
     let (open, hover) = (spot.clone(), spot.clone());
     let range = c.selection;
     let edit_click = Event::EditOpened { id: c.id.clone(), range, text: c.comment.clone() };
-    card_v2_shell(s, p, spot, c)
-        .on_hover_change(move |s: &mut H, inside, tx: &mut Tx| on_card_hover(s, &hover, range, inside, tx))
+    shell.on_hover_change(move |s: &mut H, inside, tx: &mut Tx| on_card_hover(s, &hover, range, inside, tx))
         .on_press(move |s: &mut H, tx: &mut Tx| on_card_press(s, &open, edit_click.clone(), tx))
 }
 
 #[cfg(target_arch = "wasm32")]
-fn card_v2_with<H: 'static>(s: &H, cast: HostCast<H>, p: &Pal, spot: &Spot, c: &LineComment) -> El {
+fn card_v2_with<H: 'static>(shell: El, cast: HostCast<H>, spot: &Spot, c: &LineComment) -> El {
     let (open, hover) = (spot.clone(), spot.clone());
     let range = c.selection;
     let edit_click = Event::EditOpened { id: c.id.clone(), range, text: c.comment.clone() };
-    card_v2_shell((cast.as_ref)(s), p, spot, c)
+    shell
         .on_hover_change(move |s: &mut H, inside, tx: &mut Tx| on_card_hover((cast.as_mut)(s), &hover, range, inside, tx))
         .on_press(move |s: &mut H, tx: &mut Tx| on_card_press((cast.as_mut)(s), &open, edit_click.clone(), tx))
 }

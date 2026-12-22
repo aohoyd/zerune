@@ -160,7 +160,8 @@ async fn run(db: &Path, origin: &str, plan: bool, host: Host<'_>, launch: Launch
                 matches!(
                     tool["name"].as_str(),
                     Some(
-                        "create_chat"
+                        "list_models"
+                            | "create_chat"
                             | "create_chats"
                             | "send_message"
                             | "read_chat"
@@ -266,6 +267,9 @@ async fn run(db: &Path, origin: &str, plan: bool, host: Host<'_>, launch: Launch
                     continue;
                 }
                 let future = Box::pin(async move {
+                    if name == "list_models" {
+                        return super::models::list(&args).await;
+                    }
                     if let Host::Workspace(cwd) = host {
                         Store::open(db)?.register_external(origin, cwd)?;
                         bridge::ensure_running(db).await?;

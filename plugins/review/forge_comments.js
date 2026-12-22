@@ -217,22 +217,27 @@ function attach(ctx, env, redraw) {
     function canPublish(data) {
         return !!(data?.fixture || (data?.request.head && data.request.base));
     }
-    function rows(sid, doc, changed) {
+    function rows(sid, doc, changed, local) {
         const data = current(sid, doc) && state.data;
-        if (!data?.records.length) return [];
+        if (!data?.records) return [];
         const request = state.owner.request;
         // A marker in the remote text is untrusted. Only a receipt for this
         // session and destination can identify a local copy of a root or reply.
         const receipts = new Map();
         for (const c of env.comments.ReviewList(sid, request.url)) {
-            if (c.sourceId && c.publication.kind === "posted") receipts.set(c.publication.url, c.sourceId);
+            if (!c.sourceId || c.publication.kind !== "posted") continue;
+            receipts.set(c.publication.url, c.sourceId);
+            // Keep the receipt on this render only. A different request can
+            // share the same checkout and cached local projections.
+            const source = local?.get(c.sourceId);
+            if (source) local.set(c.sourceId, { ...source, receipt: c.publication });
         }
         const anchors = new Map();
         const records = data.records.map((record, index) => {
             const id = "forge:" + request.url + ":" + (record.threadId || record.id);
             const replies = record.replies || [];
             const sourceIds = [record, ...replies].map(note => receipts.get(note.url)).filter(Boolean);
-            const row = { ...record, index, id, version, forge: request.forge, replies, sourceIds };
+            const row = { ...record, index, id, version, forge: request.forge, replies, sourceIds, posted: receipts.has(record.url) };
             row.canReply = state.kind === "visible" && !!record.threadId && canPublish(data) &&
                 (request.forge === "github" ?
                 /^[1-9]\d*$/.test(record.threadId) && Number.isSafeInteger(Number(record.threadId)) :

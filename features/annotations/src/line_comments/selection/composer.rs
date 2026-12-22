@@ -20,17 +20,21 @@ pub(super) enum Payload {
 
 pub(super) struct Snapshot {
     text: String,
+    lines: Option<Box<str>>,
     marks: Vec<TextMark>,
     anchor: RefCell<Option<Anchor>>,
 }
 
 impl Offer {
-    pub(crate) fn new(spot: Spot, range: Range, viewer: &str, backward: bool, raw: Option<&TextSelection>) -> Self {
+    pub(crate) fn new(
+        host: &dyn LineCommentsHost, spot: Spot, range: Range, viewer: &str, backward: bool, raw: Option<&TextSelection>,
+    ) -> Self {
         let payload = match raw {
             None => Payload::RangeOnly,
             Some(sel) if sel.truncated() || quote::exceeds_max_len(sel.text()) => Payload::TooLong,
             Some(sel) => Payload::Text(Box::new(Snapshot {
                 text: sel.text().to_owned(),
+                lines: host.selection_lines(&spot, range),
                 marks: sel.texts().iter().filter(|t| t.is_selected()).map(|t| t.mark()).collect(),
                 anchor: RefCell::default(),
             })),
@@ -41,6 +45,7 @@ impl Offer {
     pub(crate) fn selection_bytes(&self) -> usize {
         let Payload::Text(snapshot) = &self.payload else { return 0 };
         size_of::<Snapshot>() + snapshot.text.capacity()
+            + snapshot.lines.as_deref().map_or(0, str::len)
             + snapshot.marks.capacity() * size_of::<TextMark>()
             + snapshot.marks.iter().map(|m| m.path().len() + m.text().len()).sum::<usize>()
             + snapshot.anchor.borrow().as_ref().map_or(0, |a| {
@@ -69,7 +74,9 @@ fn activate(host: &mut dyn LineCommentsHost, input: ui::Action, tx: &mut Tx) -> 
     let Some(server) = host.selection_server() else { return false };
     let capture = Capture {
         owner: Owner { server: server.clone(), session: spot.session.clone() },
-        source: Source::File { path: spot.path.clone(), range: offer.range, surface: spot.surface },
+        source: Source::File {
+            path: spot.path.clone(), range: offer.range, surface: spot.surface, lines: snapshot.lines.clone(),
+        },
         text: snapshot.text.clone(),
         marks: snapshot.marks.clone(),
         anchor: snapshot.anchor.borrow().clone(),

@@ -240,6 +240,7 @@ pub(crate) fn filtered_paths_impl(app: &App, sid: &str, query: &str) -> Vec<Stri
 pub(crate) fn focus_impl(s: &mut App, id: &str, path: &str, tx: &mut Tx) {
     tx.instant();
     with_review_mut(s, id, |sr| {
+        if continuous::focus(sr, path, tx) { return; }
         sr.show(path);
         if sr.tree.reveal(path, tx) { sr.bump_tree_rev(); }
     });

@@ -92,6 +92,7 @@ function annotation(env, c, inline) {
         attach: c.attach,
         reply: c.canReply ? tr("reply") : undefined,
     };
+    if (c.posted) discussion.time = [tr("published"), discussion.time].filter(Boolean).join(" · ");
     if (c.replies.length) {
         discussion.toggle = tr("replies", {count: c.replies.length});
         discussion.expanded = c.disclosure?.replies === "expanded";

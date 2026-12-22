@@ -52,11 +52,35 @@ pub(crate) struct Document {
     bytes: usize,
 }
 
+pub(crate) struct Mounted {
+    pub id: u64,
+    pub view: View,
+    pub notices: Box<[viewer::Notice]>,
+}
+
 pub(crate) enum Preview {
-    Idle,
-    Preparing(u64, Arc<()>),
-    Mounted(u64, Box<[viewer::Notice]>),
+    Idle(Option<Mounted>),
+    Preparing(u64, Arc<()>, Option<Mounted>),
+    Mounted(Mounted),
     Failed,
+}
+
+impl Preview {
+    pub fn visible(&self) -> Option<&Mounted> {
+        match self {
+            Self::Idle(old) | Self::Preparing(_, _, old) => old.as_ref(),
+            Self::Mounted(current) => Some(current),
+            Self::Failed => None,
+        }
+    }
+
+    fn take_visible(&mut self) -> Option<Mounted> {
+        match std::mem::replace(self, Self::Idle(None)) {
+            Self::Idle(old) | Self::Preparing(_, _, old) => old,
+            Self::Mounted(current) => Some(current),
+            Self::Failed => None,
+        }
+    }
 }
 
 pub(crate) struct Pending {
@@ -90,6 +114,13 @@ impl State {
         }
     }
 
+    pub fn document(&self) -> Option<&Document> {
+        match self {
+            Self::Reading(_, doc, _) | Self::Ready(_, doc) => Some(doc),
+            _ => None,
+        }
+    }
+
     fn request(&self) -> Option<u64> {
         match self {
             Self::Opening(pin, _) => Some(pin.handle),
@@ -104,6 +135,7 @@ enum Event {
     Show(View),
     Reply(Value),
     Prepare(u64),
+    Swap(u64, Vec<bool>),
     Mounted(u64, Option<Box<[viewer::Notice]>>),
     Close,
 }
@@ -124,7 +156,7 @@ impl Document {
         Some(Self {
             files,
             view,
-            preview: Preview::Idle,
+            preview: Preview::Idle(None),
             bytes: 0,
         })
     }
@@ -202,7 +234,16 @@ fn read(pin: Box<Pin>, doc: Box<Document>, mut pending: Pending, fx: &mut Effect
 
 fn begin(pin: Box<Pin>, mut doc: Box<Document>, view: View, fx: &mut Effects) -> State {
     doc.view = view;
-    doc.preview = Preview::Idle;
+    // Keep the entire panel mounted across file reads and parsing, as in
+    // packages/desktop/plugins/review/panel.js. Clicking back cancels the swap.
+    let old = doc.preview.take_visible();
+    if let Some(current) = old {
+        if current.view == view {
+            doc.preview = Preview::Mounted(current);
+            return State::Ready(pin, doc);
+        }
+        doc.preview = Preview::Idle(Some(current));
+    }
     let file = match view {
         View::Single(i) => i,
         View::Continuous => 0,
@@ -220,12 +261,7 @@ fn begin(pin: Box<Pin>, mut doc: Box<Document>, view: View, fx: &mut Effects) ->
 }
 
 fn mounted(state: &State) -> Option<u64> {
-    if let State::Ready(_, doc) = state
-        && let Preview::Mounted(id, _) = doc.preview
-    {
-        return Some(id);
-    }
-    None
+    Some(state.document()?.preview.visible()?.id)
 }
 
 fn step(state: &mut State, event: Event) -> Effects {
@@ -267,12 +303,30 @@ fn step(state: &mut State, event: Event) -> Effects {
         }
         (State::Ready(pin, doc), Event::Show(view)) => begin(pin, doc, view, &mut fx),
         (State::Ready(pin, mut doc), Event::Prepare(id)) => {
-            doc.preview = Preview::Preparing(id, Arc::new(()));
+            let old = doc.preview.take_visible();
+            doc.preview = Preview::Preparing(id, Arc::new(()), old);
             State::Ready(pin, doc)
         }
-        (State::Ready(pin, mut doc), Event::Mounted(id, notices)) if matches!(doc.preview, Preview::Preparing(expected, _) if expected == id) =>
+        (State::Ready(pin, mut doc), Event::Swap(id, viewed)) => {
+            if let Preview::Preparing(expected, _, old) = &mut doc.preview
+                && *expected == id
+            {
+                for (file, mark) in doc.files.iter_mut().zip(viewed) {
+                    file.viewed = mark;
+                }
+                *old = None;
+            }
+            State::Ready(pin, doc)
+        }
+        (State::Ready(pin, mut doc), Event::Mounted(id, notices)) if matches!(doc.preview, Preview::Preparing(expected, ..) if expected == id) =>
         {
-            doc.preview = notices.map_or(Preview::Failed, |items| Preview::Mounted(id, items));
+            doc.preview = notices.map_or(Preview::Failed, |notices| {
+                Preview::Mounted(Mounted {
+                    id,
+                    view: doc.view,
+                    notices,
+                })
+            });
             State::Ready(pin, doc)
         }
         (State::Reading(pin, mut doc, pending), Event::Show(view)) => {
@@ -316,7 +370,7 @@ pub(crate) fn prepare(s: &mut App, handle: u64, vm: u64) {
     let State::Ready(pin, doc) = s.kernel.slots.untracked(&SELECTION) else {
         return;
     };
-    if pin.handle != handle || !matches!(doc.preview, Preview::Idle | Preview::Mounted(..)) {
+    if pin.handle != handle || !viewer::needs_prepare(s, &doc.preview) {
         return;
     }
     let id = viewer::next_id();
@@ -324,7 +378,7 @@ pub(crate) fn prepare(s: &mut App, handle: u64, vm: u64) {
     let State::Ready(_, doc) = s.kernel.slots.untracked(&SELECTION) else {
         return;
     };
-    if let Preview::Preparing(_, alive) = &doc.preview {
+    if let Preview::Preparing(_, alive, _) = &doc.preview {
         viewer::build(
             s,
             id,
@@ -333,6 +387,14 @@ pub(crate) fn prepare(s: &mut App, handle: u64, vm: u64) {
             doc.view,
             Arc::downgrade(alive),
         );
+    }
+}
+
+// Release the outgoing preview immediately before admission so the two
+// documents never compete for the plugin's retained byte budget.
+pub(crate) fn swap(s: &mut App, id: u64) {
+    if let Some(old) = mounted(s.kernel.slots.untracked(&SELECTION)) {
+        apply(s, Event::Swap(id, viewer::viewed(s, old)));
     }
 }
 
@@ -384,14 +446,6 @@ pub(crate) fn show(s: &mut App, sid: &str, view: View) {
         _ => false,
     };
     if changed {
-        if let Some(id) = mounted(state) {
-            let viewed = viewer::viewed(s, id);
-            if let State::Ready(_, doc) = s.kernel.slots.get_mut(&SELECTION) {
-                for (file, mark) in doc.files.iter_mut().zip(viewed) {
-                    file.viewed = mark;
-                }
-            }
-        }
         apply(s, Event::Show(view));
     }
 }
@@ -453,8 +507,8 @@ pub(crate) fn retained_bytes(s: &App) -> usize {
     let mut bytes = size_of::<Pin>() + pin.scope.session.len() + pin.summary.retained_bytes();
     if let State::Reading(_, doc, _) | State::Ready(_, doc) = state {
         bytes += size_of::<Document>() + size_of_val(doc.files.as_ref()) + doc.bytes;
-        if let Preview::Mounted(_, notices) = &doc.preview {
-            bytes += size_of_val(notices.as_ref());
+        if let Some(current) = doc.preview.visible() {
+            bytes += size_of_val(current.notices.as_ref());
         }
         for file in &doc.files {
             bytes += file.file.len()

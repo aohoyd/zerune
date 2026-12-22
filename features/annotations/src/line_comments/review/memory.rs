@@ -20,8 +20,9 @@ impl Comment {
             Placement::General => 0,
             Placement::Reply { thread_id } => thread_id.len(),
             Placement::File { path } => path.capacity(),
-            Placement::Line { path, excerpt, source_version, .. } => {
+            Placement::Line { path, excerpt, source_version, quote, .. } => {
                 path.capacity() + excerpt.capacity() + source_version.as_ref().map_or(0, String::capacity)
+                    + quote.as_deref().map_or(0, str::len)
             }
             Placement::Inline { old_path, new_path, .. } => old_path.capacity() + new_path.capacity(),
         };

@@ -74,17 +74,22 @@ pub(crate) fn store_and_attach_comment(
     }))
 }
 
-fn attach_comment(
+pub(crate) enum Attachment {
+    NewDraft,
+    Existing,
+    Selection(String),
+}
+
+pub(crate) fn attach_comment(
     host: &mut dyn LineCommentsHost, spot: &Spot, id: String, selection: Range,
-    comment: String, draft: bool, tx: &mut Tx,
+    comment: String, attachment: Attachment, tx: &mut Tx,
 ) -> u64 {
     let (sid, file) = (spot.session.as_str(), &spot.path);
-    let preview = host.line_preview(spot, selection);
     let bucket = resolve_bucket(host, &spot.server);
     let (time, now) = (host.now_ms(), tx.clock());
     {
         let lc = host.line_comments_mut();
-        if draft {
+        if matches!(attachment, Attachment::NewDraft) {
             lc.by_server.entry(bucket.clone()).or_default().entry(sid.to_owned()).or_default().push(LineComment {
                 id: id.clone(), file: file.clone(), selection, comment: comment.clone(), time,
             });
@@ -96,7 +101,10 @@ fn attach_comment(
     // The single file range in packages/desktop/features/annotations/src/line_comments/cards.rs
     // cannot represent a deletion and an addition. Keep both ends in the preview.
     let lines = (!selection.crosses_sides()).then(|| selection.ordered());
-    let preview = preview.or_else(|| lines.is_none().then(|| selection.label()));
+    let preview = match attachment {
+        Attachment::Selection(text) => Some(text),
+        _ => host.line_preview(spot, selection).or_else(|| lines.is_none().then(|| selection.label())),
+    };
     host.quotes_mut().push(FileComment {
         path: file.clone(), lines, side, end_side, comment, preview, origin: Some(spot.surface.origin()), id: Some(id),
     })
@@ -114,7 +122,7 @@ pub fn reattach_draft(host: &mut dyn LineCommentsHost, sid: &str, id: &str, tx: 
         let surface = if c.selection.side.is_some() { Surface::Review } else { Surface::Files };
         let spot = Spot { server, session: sid.into(), surface, path: c.file.clone() };
         let (selection, comment) = (c.selection, c.comment.clone());
-        let key = attach_comment(host, &spot, id.into(), selection, comment, false, tx);
+        let key = attach_comment(host, &spot, id.into(), selection, comment, Attachment::Existing, tx);
         host.stash_review_card(sid, key);
     }
     host.set_composer_focused(true);
@@ -129,7 +137,7 @@ fn trim_comment_buf(buf: &mut String) {
 }
 
 fn update_card_comment(host: &mut dyn LineCommentsHost, id: &str, selection: Range, comment: &str, preview: Option<&str>) -> Option<u64> {
-    let (lines, side, end_side) = ordered_selection(selection);
+    let (_, side, end_side) = ordered_selection(selection);
     let mut key = None;
     for item in &mut host.quotes_mut().items {
         if let PromptComment::File(f) = &mut item.comment
@@ -167,7 +175,8 @@ pub(super) fn add_line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, sel
     // The durable store is shared across windows and plugin callers.
     let id = format!("lc-{}", opencode_kit::client::message_id());
     let shared = host.save_line_comment(spot, &id, selection, &comment);
-    let key = attach_comment(host, spot, id.clone(), selection, comment, !shared, tx);
+    let attachment = if shared { Attachment::Existing } else { Attachment::NewDraft };
+    let key = attach_comment(host, spot, id.clone(), selection, comment, attachment, tx);
     if send {
         send_card(host, spot, &id, key, tx);
     }

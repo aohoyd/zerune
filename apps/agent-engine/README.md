@@ -32,6 +32,8 @@ When Codex or Claude Code spawns a native subagent, select it in the **Running**
 
 On the local backend, a top-level chat can delegate through Rune’s MCP tools to a child using another agent. Children share the selected checkout by default. Request an isolated worktree when the child should edit independently. The parent can read, message, or wait on its direct children. Select a delegated child in the parent’s **Running** popover to inspect its work or reply. Use the parent session’s **… → Finished work** menu to reopen a completed child or native subagent.
 
+Call `list_models` with `{}` to see all supported local harnesses or with `{"harness":"codex"}` to check one. Each entry in `harnesses` reports whether the CLI is installed and lists its models. A `static` source means the models are fallback suggestions. Pass the entry’s `harness` and a model’s `id` as `model` to either creation tool, or omit `model` to use the CLI default.
+
 Each `create_chat` request and each item in `create_chats.chats` requires `harness` and `prompt`. For one workspace per existing branch, pass the exact `branch` in each item. Both `branch` and `newBranch` imply `worktree: true` and conflict with `worktree: false`.
 
 **Migrating from `workspaceName`** — Both tools reject `workspaceName`. Remove it from each request or batch item. Pass `branch` alone to reuse an exact local branch, `newBranch` to create a named branch, or `worktree: true` without either name to generate a branch from the parent’s Git `HEAD`.

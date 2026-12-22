@@ -29,7 +29,7 @@ pub struct Owner {
 pub enum Source {
     Watched(quote::Origin),
     Terminal { workspace: String, tab: String },
-    File { path: String, surface: Surface, range: Range },
+    File { path: String, surface: Surface, range: Range, lines: Option<Box<str>> },
 }
 
 /// File selections retain default delivery even when a blank comment becomes a quote.
@@ -68,8 +68,12 @@ pub struct Draft {
 // a partial selection must never read the whole lines back from a newer file.
 const FILE_ID: &str = "lc-selection-";
 
+pub fn is_file_selection(id: &str) -> bool {
+    id.starts_with(FILE_ID)
+}
+
 pub fn file_excerpt(file: &FileComment) -> Option<&str> {
-    file.id.as_deref()?.strip_prefix(FILE_ID)?;
+    file.id.as_deref().filter(|id| is_file_selection(id))?;
     file.preview.as_deref()
 }
 
@@ -105,7 +109,7 @@ impl Draft {
             Source::Terminal { .. } => Some(opencode_kit::quote::source(
                 opencode_i18n::t!("plugin.terminal.quote.label"), "terminal", "the terminal",
             )),
-            Source::File { path, range, surface } if !body.is_empty() => {
+            Source::File { path, range, surface, .. } if !body.is_empty() => {
                 let (lines, side, end_side) = cards::ordered_selection(*range);
                 return FileComment {
                     path: path.clone(), lines: Some(lines), side, end_side,
@@ -125,10 +129,28 @@ impl Draft {
     /// Only Add creates an editable draft row. A direct send never creates or publishes a review.
     pub fn attach(self, host: &mut dyn LineCommentsHost, tx: &mut Tx) {
         let body = self.edit.text.trim();
-        if !body.is_empty() && let Source::File { path, range, surface } = self.capture.source {
+        if !body.is_empty() && let Source::File { path, range, surface, lines } = self.capture.source {
             let owner = self.capture.owner;
+            let id = file_id();
+            // Like packages/desktop/features/annotations/src/line_comments/cards.rs,
+            // keep one ID for the saved comment and its composer attachment. The
+            // attachment must still quote only the text the user selected.
+            if surface != Surface::Files && let Some(lines) = lines {
+                let spot = crate::line_comments::Spot {
+                    server: owner.server.clone(), session: owner.session.clone(), surface, path: path.clone(),
+                };
+                if host.spot_on_active_server(&spot) && host.active_session_id() == Some(&owner.session)
+                    && host.save_selected_comment(&spot, &id, range, body, &self.capture.text, &lines)
+                {
+                    let key = cards::attach_comment(
+                        host, &spot, id, range, body.into(), cards::Attachment::Selection(self.capture.text), tx,
+                    );
+                    host.stash_review_card(&owner.session, key);
+                    return;
+                }
+            }
             cards::store_and_attach_comment(
-                host, &owner.server, &owner.session, file_id(), path, range, body.to_owned(),
+                host, &owner.server, &owner.session, id, path, range, body.to_owned(),
                 Some(self.capture.text), Some(surface.origin()), tx,
             );
         } else {
@@ -369,7 +391,7 @@ impl State {
             Source::Watched(quote::Origin::Timeline) => 0,
             Source::Watched(quote::Origin::MarkdownFile { path, scroll_key }) => path.capacity() + scroll_key.capacity(),
             Source::Terminal { workspace, tab } => workspace.capacity() + tab.capacity(),
-            Source::File { path, .. } => path.capacity(),
+            Source::File { path, lines, .. } => path.capacity() + lines.as_deref().map_or(0, str::len),
         };
         let prompt = match self {
             Self::Sending { receipt: Receipt::Waiting(Wait::Local(id)), .. } => id.capacity(),
