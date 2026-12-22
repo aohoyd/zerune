@@ -525,6 +525,8 @@ fn filter_field(a: &NodeArgs, edit: &TextEdit, plugin: String, index: usize, see
         }
         return ti.build(&kit(&pal)).key(key);
     }
+    let review = native::tree::ReviewFilter::from_field(a, &plugin);
+    let (review_sub, review_clear) = (review.clone(), review.clone());
     let (key_sub, key_clear, key_k) = (key.clone(), key.clone(), key.clone());
     let (on_edit, on_submit, on_key, on_clear) = (plugin.clone(), plugin.clone(), plugin.clone(), plugin);
     let on_submit_cb = a.press_later("onSubmit");
@@ -537,6 +539,17 @@ fn filter_field(a: &NodeArgs, edit: &TextEdit, plugin: String, index: usize, see
         move |app: &mut App| crate::plugin_host::editors::get_mut(app, &on_edit, index),
         move |app: &mut App, tx: &mut Tx| {
             let query = crate::plugin_host::editors::get_mut(app, &on_submit, index).text.trim().to_owned();
+            if let Some(review) = &review_sub {
+                let path = review.target(app, &query, Key::Enter);
+                let text = crate::plugin_host::editors::text_in(app, &on_submit, index);
+                submitted(app, &on_submit, index, tx);
+                if let Some(cb) = &on_submit_cb {
+                    let mut fields = vec![("text", Data::String(text))];
+                    if let Some(path) = path { fields.push(("path", Data::String(path))); }
+                    cb.run(app, tx, fields);
+                }
+                return;
+            }
             if !query.is_empty()
                 && let Some(target) = FilterTarget::parse(&key_sub)
                 && let Some(sid) = app.active_session_id().map(str::to_owned)
@@ -557,7 +570,8 @@ fn filter_field(a: &NodeArgs, edit: &TextEdit, plugin: String, index: usize, see
             let focused = edit.focused;
             edit.replace_text("");
             edit.focused = focused;
-            clear_filter_highlight(app, &key_clear);
+            if let Some(review) = &review_clear { review.highlight(app, None, tx); }
+            else { clear_filter_highlight(app, &key_clear); }
             bump_scope(SurfaceScope::Panels);
         },
         false,
@@ -581,6 +595,13 @@ fn filter_field(a: &NodeArgs, edit: &TextEdit, plugin: String, index: usize, see
                 if query.is_empty() {
                     return false;
                 }
+                if let Some(review) = &review {
+                    let Some(next) = review.target(app, &query, ev.key.clone()) else { return false };
+                    tx.instant();
+                    review.highlight(app, Some(next), tx);
+                    bump_scope(SurfaceScope::Panels);
+                    return true;
+                }
                 let (Some(target), Some(sid)) = (FilterTarget::parse(&key_k), app.active_session_id().map(str::to_owned)) else {
                     return false;
                 };
@@ -601,7 +622,8 @@ fn filter_field(a: &NodeArgs, edit: &TextEdit, plugin: String, index: usize, see
             if !edit.text.is_empty() {
                 edit.replace_text("");
             }
-            clear_filter_highlight(app, &key_k);
+            if let Some(review) = &review { review.highlight(app, None, tx); }
+            else { clear_filter_highlight(app, &key_k); }
             bump_scope(SurfaceScope::Panels);
             true
         },

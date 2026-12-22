@@ -6,7 +6,7 @@ use std::sync::{Arc, Weak};
 
 use rune::Tx;
 
-use crate::data::{ChangeList, FULL_DIFF_CONTEXT, insert_folder_nodes};
+use crate::data::{ChangeList, FULL_DIFF_CONTEXT, build_change_tree_with_folders, collapsed_folders};
 use crate::{ChangeMode, ReviewHost, ReviewJob, SessionReview};
 
 /// Cached tree hashes for `SessionReview`, stored in one `Cell` so `bump_tree_rev` clears both.
@@ -123,8 +123,8 @@ impl SessionReview {
         snap
     }
 
-    pub(crate) fn add_folder_nodes(&mut self) {
-        insert_folder_nodes(&mut self.tree, self.folders.keys().map(String::as_str));
+    pub(crate) fn change_tree(&self) -> rune_kit::TreeModel<rune_kit::FileNode<Arc<crate::ReviewFileMeta>>> {
+        build_change_tree_with_folders(&self.meta, &collapsed_folders(&self.tree), self.folders.keys().map(String::as_str))
     }
 }
 

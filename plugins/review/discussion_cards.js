@@ -3,6 +3,7 @@
 // named "General comments". Never persist it or hand it to Open in.
 const ui = require("@opencode/ui");
 const generalPath = env => "./" + env.I18n.T("comments.group");
+const matchesGeneral = (env, text) => env.I18n.T("comments.group").toLowerCase().includes(text.trim().toLowerCase());
 const virtual = path => path?.startsWith("./");
 
 // Only a Git-relative path can supply an extra file in the review tree.
@@ -45,26 +46,24 @@ function sidebar(env, props, threads) {
         const path = generalPath(env);
         const label = env.I18n.T("comments.group");
         const selected = props.selectedPath === path;
-        if (label.toLowerCase().includes(props.filter.trim().toLowerCase())) {
+        if (matchesGeneral(env, props.filter)) {
             rows.push(ui.row({
                 key: "review-general", role: "button", focusable: true, label, selected,
-                h: 28, px: 10, gap: 6, align: "center", radius: 5,
+                h: 28, ml: 8, mr: 14, pl: 8, pr: 30, gap: 6, align: "center", radius: 6,
                 fill: selected ? "surface-press" : undefined, hover: "surface-hover",
                 onPress: () => props.onSelect({path}),
             }, [
-                ui.icon("comment", {size: 14, color: "icon-weak"}),
+                ui.icon("comment", {size: 16, color: "icon-weak"}),
                 ui.text(label, {size: 13, grow: 1, shrink: true, minW: 0, fadeOut: true}),
                 ui.text(String(count), {size: 12, color: "text-muted", tabular: true}),
             ]));
         }
     }
     if (!count || (props.allowed || threads.paths).length) {
-        // The native filter searches mounted paths, including the virtual section.
-        if (count && props.filter.trim() && !props.allowed) props.allowed = threads.paths;
         if (threads?.counts) props.commentCounts = threads.counts;
-        rows.push(ui.fileTree(props));
+        rows.push(ui.fileTree({...props, grow: 1}));
     }
-    return ui.col({w: "full", grow: 1, minH: 0}, rows);
+    return ui.col({w: "full", grow: 1, minH: 0, pt: 4}, rows);
 }
 
 function step(state, event) {
@@ -115,4 +114,4 @@ function annotation(env, c, inline, heading, body) {
     return {heading: c.author.label, mine: mine(c.author), body: c.body, discussion};
 }
 
-module.exports = {generalPath, virtual, filePath, groupThreads, sidebar, annotation, step};
+module.exports = {generalPath, matchesGeneral, virtual, filePath, groupThreads, sidebar, annotation, step};

@@ -246,7 +246,6 @@ pub(crate) fn create_impl(
         review,
         navigation: Default::default(),
         approx_bytes,
-        collapsed: Default::default(),
         applied_props: None,
     };
     app.kernel.slots.untracked(&CUSTOM_DIFFS).pending.borrow_mut().push(entry);

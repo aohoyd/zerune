@@ -13,6 +13,36 @@ use rune_psychoscript::{Data, JsError, JsResult};
 use crate::bindings::{EncodeData, EncodeVal};
 use crate::js::record;
 
+/// Static property keys for `DraftComment` (zero dynamic key interning).
+pub mod draft_comment {
+    use rune_psychoscript::bridge::Key;
+    pub const KEY_ID: Key = Key::new("id");
+    pub const KEY_FILE: Key = Key::new("file");
+    pub const KEY_START_LINE: Key = Key::new("startLine");
+    pub const KEY_STOP_LINE: Key = Key::new("stopLine");
+    pub const KEY_COMMENT: Key = Key::new("comment");
+    pub const KEY_SIDE: Key = Key::new("side");
+}
+
+impl EncodeVal for spec::DraftComment {
+    fn encode_val(self, ctx: &mut HostCtx<'_>) -> Val {
+        let v_id = self.id.encode_val(ctx);
+        let v_file = self.file.encode_val(ctx);
+        let v_start_line = self.start_line.encode_val(ctx);
+        let v_stop_line = self.stop_line.encode_val(ctx);
+        let v_comment = self.comment.encode_val(ctx);
+        let v_side = self.side.map(|v| v.encode_val(ctx));
+        record(ctx, 6, |out| {
+            out.key_val(draft_comment::KEY_ID, v_id);
+            out.key_val(draft_comment::KEY_FILE, v_file);
+            out.key_val(draft_comment::KEY_START_LINE, v_start_line);
+            out.key_val(draft_comment::KEY_STOP_LINE, v_stop_line);
+            out.key_val(draft_comment::KEY_COMMENT, v_comment);
+            if let Some(v) = v_side { out.key_val(draft_comment::KEY_SIDE, v); }
+        })
+    }
+}
+
 /// Static property keys for `EditorSelection` (zero dynamic key interning).
 pub mod editor_selection {
     use rune_psychoscript::bridge::Key;
@@ -393,55 +423,6 @@ impl EncodeVal for spec::PluginMetrics {
             out.key_val(plugin_metrics::KEY_MEMORY_KB, v_memory_kb);
             out.key_val(plugin_metrics::KEY_RENDER_US, v_render_us);
             out.key_val(plugin_metrics::KEY_MEMO_HIT_RATE, v_memo_hit_rate);
-        })
-    }
-}
-
-/// Static property keys for `ProcessOutput` (zero dynamic key interning).
-#[cfg(not(target_arch = "wasm32"))]
-pub mod process_output {
-    use rune_psychoscript::bridge::Key;
-    pub const KEY_OK: Key = Key::new("ok");
-    pub const KEY_CODE: Key = Key::new("code");
-    pub const KEY_STDOUT: Key = Key::new("stdout");
-    pub const KEY_STDERR: Key = Key::new("stderr");
-    pub const KEY_ERROR: Key = Key::new("error");
-    pub const KEY_TIMED_OUT: Key = Key::new("timedOut");
-    pub const KEY_STDOUT_BYTES: Key = Key::new("stdoutBytes");
-    pub const KEY_STDERR_BYTES: Key = Key::new("stderrBytes");
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl EncodeData for spec::ProcessOutput {
-    fn encode_data(self) -> Data {
-        let mut out = BTreeMap::new();
-        out.insert(process_output::KEY_OK.as_str().to_owned(), self.ok.encode_data());
-        if let Some(v) = self.code { out.insert(process_output::KEY_CODE.as_str().to_owned(), v.encode_data()); }
-        out.insert(process_output::KEY_STDOUT.as_str().to_owned(), self.stdout.encode_data());
-        out.insert(process_output::KEY_STDERR.as_str().to_owned(), self.stderr.encode_data());
-        if let Some(v) = self.error { out.insert(process_output::KEY_ERROR.as_str().to_owned(), v.encode_data()); }
-        out.insert(process_output::KEY_TIMED_OUT.as_str().to_owned(), self.timed_out.encode_data());
-        Data::Map(out)
-    }
-}
-
-/// Static property keys for `QrCode` (zero dynamic key interning).
-pub mod qr_code {
-    use rune_psychoscript::bridge::Key;
-    pub const KEY_SIZE: Key = Key::new("size");
-    pub const KEY_MODULES: Key = Key::new("modules");
-    pub const KEY_ICON: Key = Key::new("icon");
-}
-
-impl EncodeVal for spec::QrCode {
-    fn encode_val(self, ctx: &mut HostCtx<'_>) -> Val {
-        let v_size = self.size.encode_val(ctx);
-        let v_modules = self.modules.encode_val(ctx);
-        let v_icon = self.icon.encode_val(ctx);
-        record(ctx, 3, |out| {
-            out.key_val(qr_code::KEY_SIZE, v_size);
-            out.key_val(qr_code::KEY_MODULES, v_modules);
-            out.key_val(qr_code::KEY_ICON, v_icon);
         })
     }
 }

@@ -414,7 +414,18 @@ fn mount(s: &mut App, id: u64, vm: u64, parsed: Parsed) -> Option<Box<[Notice]>>
         return None;
     }
     let view = doc.view;
+    let previous = doc.preview.visible().map(|preview| preview.id);
     custom_diff::create_impl(s, "review".into(), vm, id, parsed.diffs, parsed.bytes).ok()?;
+    // Only the same pinned document retains a preview during preparation.
+    if let Some(previous) = previous {
+        let store = s.kernel.slots.get_mut(&CUSTOM_DIFFS);
+        if let Some(old) = store.entries.get_mut(&previous)
+            && let Some(next) = store.pending.get_mut().iter_mut().find(|e| e.id == id)
+        {
+            next.review.git.take_sidebar_from(&mut old.review.git);
+            next.review.highlighted_filter_path = old.review.highlighted_filter_path.take();
+        }
+    }
     turns::swap(s, id);
     custom_diff::flush_pending_impl(s);
     let State::Ready(_, doc) = s.kernel.slots.untracked(&turns::SELECTION) else {

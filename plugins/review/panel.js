@@ -94,7 +94,7 @@ function snapshot(env, sid, doc, full) {
     if (cur.treeVersion !== treeVersion) {
         const k = kinds.of(files);
         cur.kinds = k;
-        cur.marks = kinds.marks(k);
+        cur.marks = kinds.marks(files);
         cur.order = kinds.sorted(kinds.paths(files));
         cur.treeVersion = treeVersion;
     }
@@ -405,20 +405,35 @@ function sidebar(env, view, sid, doc, cur, active, status, totals, side, compact
         },
         headerItems
     );
-    const filter = view.Memo("review-filter-slot", `${sid}:${env.filter.Version()}:${look}`, () =>
+    const paths = allowed || env.request?.paths || (env.turn ? cur.order :
+        threads?.general.length && query.trim() ? threads.paths : undefined);
+    const onSelect = event => {
+        if (!event.path) return;
+        panel.focus(env, sid, event.path);
+        if (compact && env.Layout.PanelSidebar().opened) env.Layout.TogglePanelSidebar();
+    };
+    const inventory = JSON.stringify([paths, threads?.general.length, cur.tree.customDiffId, compact]);
+    const filter = view.Memo("review-filter-slot", `${sid}:${inventory}:${env.filter.Version()}:${look}`, () =>
         ui.col({ w: "full" }, [
             ui.field({
                 key: env.request ? "request-review-filter" : "review-filter",
                 editor: env.filter,
                 variant: "filter",
+                reviewTree: cur.tree,
+                allowed: paths,
+                onSubmit: event => {
+                    if (event.path) onSelect(event);
+                    else if (threads?.general.length && event.text.trim() && cards.matchesGeneral(env, event.text))
+                        onSelect({path: cards.generalPath(env)});
+                },
                 placeholder: env.I18n.T("ui.sessionReviewV2.filterFiles"),
             }),
         ])
     );
-    const listVer = query === "" ? cur.treeVersion : doc.Version();
+    const listVer = env.request || (!query && !allowed) ? cur.treeVersion : doc.Version();
     const list = view.Memo(
         "review-tree-slot",
-        `${sid}:${status}:${totals.files}:${JSON.stringify([allowed, threads?.counts, threads?.general.length, threads?.statusLabel])}:${query}:${active || ""}:${listVer}:${String(compact)}:${look}`,
+        `${sid}:${status}:${totals.files}:${inventory}:${JSON.stringify([threads?.counts, threads?.statusLabel])}:${query}:${active || ""}:${listVer}:${look}`,
         () => {
             // `session-review-v2-sidebar-viewport` (`padding: 4px 8px 12px`) + `px-2 py-2 text-12-regular text-text-weak`
             // (`panel.tsx:448-462`; `.text-12-regular` resolves via `utilities.css:21-28` + `theme.css:8,16` to `--font-size-small: 13px`, `--line-height-large: 150%` = `19.5px`).
@@ -449,19 +464,10 @@ function sidebar(env, view, sid, doc, cur, active, status, totals, side, compact
                 return sidebarMessage("review-tree-empty", threads?.statusLabel || env.I18n.T("comments.noFileComments"), true);
             const treeProps = {
                 tree: cur.tree,
-                allowed: allowed || env.request?.paths,
+                allowed: paths,
                 filter: query,
                 kinds: cur.marks,
-                pt: 4,
-                grow: 1,
-                onSelect: (event) => {
-                    if (event.path) {
-                        panel.focus(env, sid, event.path);
-                        if (compact && env.Layout.PanelSidebar().opened) {
-                            env.Layout.TogglePanelSidebar();
-                        }
-                    }
-                },
+                onSelect,
             };
             if (active != null) {
                 treeProps.selectedPath = active;

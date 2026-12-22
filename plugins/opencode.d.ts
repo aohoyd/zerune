@@ -183,7 +183,7 @@ type DiffSource = "git" | "branch" | "turn" | "custom";
 type DiffStatus = "loading" | "ready" | "no-vcs" | "offline" | "error";
 
 /** How a file or folder changed. */
-type ChangeKind = "add" | "del" | "mix";
+type ChangeKind = "add" | "del" | "mix" | "rename";
 
 /** A pane of the session's side region. */
 type PanelPane = "side" | "bottom" | "dock";
@@ -3853,7 +3853,11 @@ interface UiFieldProps {
     focusDown?: string;
     /** Keys or modifier chords the field hands to its editor's `KeyPressed` instead of handling them (e.g. `ArrowUp`, `ArrowDown`, `Escape`, `Tab`, `Shift+Tab`, `Mod+Enter`, `Ctrl+Enter`, `Alt+Enter`, `Mod+S`). */
     keys?: string[];
-    /** Runs on Enter with the text in `event.text`. */
+    /** Built-in Review only. On a native `filter` field, Up and Down move through visible files in this tree. Use the same filter text and path restriction on `ui.fileTree`. */
+    reviewTree?: FileTreeModel;
+    /** The paths allowed in `reviewTree`. Supply the full inventory for a custom diff. */
+    allowed?: string[];
+    /** Runs on Enter with the text in `event.text`. With `reviewTree`, `event.path` identifies the highlighted file when the query has a visible match. */
     onSubmit?: UiHandler;
     /**
      * Runs when pasting into the focused field, delivering `{ hasImage, text? }` without blocking default text insertion. Not wired on the native-window `filter` variant.
@@ -7506,11 +7510,11 @@ interface UiFileTreeProps {
     tree: FileTreeModel;
     /** Optional discussion counts by path in the review tree. */
     commentCounts?: Record<string, string>;
-    /** For a workspace tree, filters the checkout to these paths and their parent folders. For a custom diff tree, supplies the complete file inventory, including paths outside the current preview document. */
+    /** For a review tree, shows these paths and their parent folders. For a custom diff tree, supplies the complete file inventory, including paths outside the current preview document. */
     allowed?: string[];
-    /** A change letter at the end of these paths' rows: `A`, `D` or `M`. */
+    /** A change letter at the end of a row (`A`, `D`, `M` or, in Review, `R`). */
     kinds?: Record<string, ChangeKind>;
-    /** Lists only the files whose path holds this text, flat, with their counts, instead of the tree. The first is highlighted. */
+    /** Shows files whose paths contain this text. Review keeps matching files in their folders. */
     filter?: string;
     /** The selected row. */
     selectedPath?: string;
@@ -8975,7 +8979,7 @@ interface FileTreeModel {
     Collapse(path: string): void;
     /** Shows only paths that match a fuzzy query. An empty query shows all. */
     SetFilter(query: string): void;
-    /** The files whose path holds `query`, best first: what `ui.fileTree`'s `filter` lists for it. */
+    /** Returns matching file paths from the model. The tree view can restrict paths, reorder matches and hide files in collapsed folders. Use paths to identify rows. */
     Find(query: string): string[];
     /** Expands the folders above a path and scrolls its row into view. */
     Reveal(path: string): void;

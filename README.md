@@ -76,6 +76,8 @@ Hover over or focus an idle chat and choose **Archive**. Archiving an editable s
 
 Open **Review → Git changes**. On a local checkout, the current branch shows staged, unstaged and nonignored untracked changes. Choose a different local or remote-tracking branch to include commits since the merge base. The picker remembers your choice for each repository and branch. Remote sessions use their server’s comparison.
 
+Click a folder to expand or collapse it, even while filtering files. The sidebar header shows total lines added and removed. Each file with open comments shows a count before its change letter. **A** means added, **D** deleted, **M** modified and **R** renamed. Unchanged files have no letter.
+
 **Single file** previews the selected path. **Continuous** shows one scrollable diff with folding file headers, **Viewed** checkboxes and an overview rail. Use the chevrons to expand nearby lines, click the count to expand both edges, or Shift-click for the whole gap. **Hide unmodified lines** folds that gap again.
 
 Select lines or attach a hunk to include its text in a question. **Add to review** on an assistant message saves a finding in this session.
@@ -86,13 +88,15 @@ In **Files** or **Review**, drag the gutter `+` to comment on a range. A fresh p
 
 Your local comments appear in both views and attach to your next prompt in the composer. Sending the prompt or removing the card leaves the comment open. Choose **Discuss** on an existing comment or agent finding to add it to your draft without sending it. Agent findings never attach automatically.
 
-The comment button in the **Review** header shows the number of open comments when there are any. Click the button from either mode to show discussions in **Continuous**. General comments appear first, above comments grouped by file. The tree lists only files with comments, including unchanged files.
+The comment button in the **Review** header shows the number of open comments when there are any. Click it from either mode to open **Continuous** and filter the tree to files with comments, including unchanged files. Select **General comments** above the folders to read discussions that apply to the whole review.
 
 In this view, each commented range appears with a few surrounding lines of code. Use the toolbar arrows to move to the previous or next comment, even within the same file.
 
 ### Review a chat turn
 
 In a local Codex or Claude Code chat in a Git worktree, open **Review**, click **Git changes** and choose **Chat turns**. Browse recent turns, newest first, including turns with **No changes**. Search matches the first 160 characters of each prompt.
+
+The file tree uses the same collapsible folders and change letters as **Git changes**. Saved turns have no comment counts.
 
 You can also click the file count and line totals below an answer that changed files. If the summary is hidden, enable **Settings → Preferences → Timeline → Changed files**. This setting only controls visibility. Either route pins the saved diff while new answers arrive. Choose **Git changes** in the picker to return to your previous branch comparison.
 

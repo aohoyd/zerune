@@ -582,6 +582,8 @@ string_enum! {
         Del = "del",
         /// Modified, or a folder whose files changed in more than one way.
         Mix = "mix",
+        /// Renamed in Review.
+        Rename = "rename",
     }
 }
 

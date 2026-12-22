@@ -112,6 +112,15 @@ pub fn tree_width_generation() -> u64 {
 /// deeply nested trees scroll sideways with a matching horizontal bar. `sid` is the session whose
 /// tree it is: [`page_tree`] reads where that tree's scroller is.
 pub fn tree_scroll<H: 'static>(p: &Pal, key: &str, sid: &str, rows: El) -> El {
+    scroll_rows::<H>(p, key, sid, rows, opencode_ui::scroller::scroller(key).scroll_xy())
+}
+
+/// Keep trailing columns inside the viewport while scrolling through a review.
+pub fn review_scroll<H: 'static>(p: &Pal, key: &str, sid: &str, rows: El) -> El {
+    scroll_rows::<H>(p, key, sid, rows, opencode_ui::scroller::scroller(key))
+}
+
+fn scroll_rows<H: 'static>(p: &Pal, key: &str, sid: &str, rows: El, scroller: opencode_ui::scroller::Scroller) -> El {
     let watched = scroll_slot(key, sid);
     let vp_slot = watched.clone();
     let viewport = col()
@@ -129,8 +138,7 @@ pub fn tree_scroll<H: 'static>(p: &Pal, key: &str, sid: &str, rows: El) -> El {
                 let _ = m.insert(watched.clone(), [at.offset[1], at.viewport[1], at.max[1]]);
             });
         });
-    let scroll = opencode_ui::scroller::scroller(key)
-        .scroll_xy()
+    let scroll = scroller
         .bar(opencode_ui::scroller::Bar::Tree { fg: p.muted, bg: p.bg_base })
         .build::<H>(p, viewport, rows);
     col().w_full().grow(1.0).min_h(0.0).child(scroll)

@@ -1136,16 +1136,3 @@ pub struct VideoState {
     pub error: Option<String>,
 }
 impl_record!(VideoState, ["status", "playing", "muted", "loop", "volume", "rate", "time", "duration", "width", "height", "error"], [], []);
-
-/// A snapshot of the current clip from `Audio.Position`.
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct AudioPosition {
-    /// Playback position in seconds.
-    pub time: f64,
-    /// Clip length in seconds, or 0 until known.
-    pub duration: f64,
-    /// Playback speed multiplier, including while paused.
-    pub rate: f64,
-}
-impl_record!(AudioPosition, ["time", "duration", "rate"], [], []);

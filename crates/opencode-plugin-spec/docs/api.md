@@ -1432,6 +1432,7 @@ How a file or folder changed.
 | `"add"` | Added. |
 | `"del"` | Deleted. |
 | `"mix"` | Modified, or a folder whose files changed in more than one way. |
+| `"rename"` | Renamed in Review. |
 
 ### PanelPane
 
@@ -2798,7 +2799,9 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 | `clearable` | `boolean \| undefined` | A Clear button at the box's end that empties the field, as Desktop's `TextInput` `showClearButton`: set it while the field has text. The `default` variant only. Since 1.7. |
 | `focusDown` | `string \| undefined` | The key of the element Down moves the keyboard to from this field, or that element's first focusable control: a list under its search field, as official's site chooser does. The `default` variant only. Since 1.7. |
 | `keys` | `string[] \| undefined` | Keys or modifier chords the field hands to its editor's `KeyPressed` instead of handling them (e.g. `ArrowUp`, `ArrowDown`, `Escape`, `Tab`, `Shift+Tab`, `Mod+Enter`, `Ctrl+Enter`, `Alt+Enter`, `Mod+S`). |
-| `onSubmit` | `UiHandler \| undefined` | Runs on Enter with the text in `event.text`. |
+| `reviewTree` | `FileTreeModel \| undefined` | Built-in Review only. On a native `filter` field, Up and Down move through visible files in this tree. Use the same filter text and path restriction on `ui.fileTree`. |
+| `allowed` | `string[] \| undefined` | The paths allowed in `reviewTree`. Supply the full inventory for a custom diff. |
+| `onSubmit` | `UiHandler \| undefined` | Runs on Enter with the text in `event.text`. With `reviewTree`, `event.path` identifies the highlighted file when the query has a visible match. |
 | `onPaste` | `UiHandler \| undefined` | Runs when pasting into the focused field, delivering `{ hasImage, text? }` without blocking default text insertion. Not wired on the native-window `filter` variant. Since 1.22. |
 
 ### UiSegmentedItem
@@ -3374,9 +3377,9 @@ Also takes every field of [`UiLayoutProps`](#uilayoutprops).
 |---|---|---|
 | `tree` | `FileTreeModel` | The tree, from `Workspace.OpenTree`. |
 | `commentCounts` | `Record<string, string> \| undefined` | Optional discussion counts by path in the review tree. |
-| `allowed` | `string[] \| undefined` | For a workspace tree, filters the checkout to these paths and their parent folders. For a custom diff tree, supplies the complete file inventory, including paths outside the current preview document. |
-| `kinds` | `Record<string, ChangeKind> \| undefined` | A change letter at the end of these paths' rows: `A`, `D` or `M`. |
-| `filter` | `string \| undefined` | Lists only the files whose path holds this text, flat, with their counts, instead of the tree. The first is highlighted. |
+| `allowed` | `string[] \| undefined` | For a review tree, shows these paths and their parent folders. For a custom diff tree, supplies the complete file inventory, including paths outside the current preview document. |
+| `kinds` | `Record<string, ChangeKind> \| undefined` | A change letter at the end of a row (`A`, `D`, `M` or, in Review, `R`). |
+| `filter` | `string \| undefined` | Shows files whose paths contain this text. Review keeps matching files in their folders. |
 | `selectedPath` | `string \| undefined` | The selected row. |
 | `highlightedPath` | `string \| undefined` | A row to highlight, such as the open file. |
 | `onSelect` | `UiHandler \| undefined` | Runs as the user picks a file, with `event.path`. |
@@ -4111,7 +4114,7 @@ A folder's tree for `ui.fileTree`.
 | `.Expand` | `(path: string) => void` | Expands a folder. |
 | `.Collapse` | `(path: string) => void` | Collapses a folder. |
 | `.SetFilter` | `(query: string) => void` | Shows only paths that match a fuzzy query. An empty query shows all. |
-| `.Find` | `(query: string) => string[]` | The files whose path holds `query`, best first: what `ui.fileTree`'s `filter` lists for it. |
+| `.Find` | `(query: string) => string[]` | Returns matching file paths from the model. The tree view can restrict paths, reorder matches and hide files in collapsed folders. Use paths to identify rows. |
 | `.Reveal` | `(path: string) => void` | Expands the folders above a path and scrolls its row into view. |
 | `.Refresh` | `() => void` | Reads the folder again. |
 | `.Version` | `() => number` | Changes when the tree does. |

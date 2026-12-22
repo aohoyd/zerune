@@ -6,11 +6,6 @@
 
 const plugin = require("@opencode/plugin");
 
-let _kinds = null;
-function getKinds() {
-    return _kinds || (_kinds = require("./kinds"));
-}
-
 let _panel = null;
 function getPanel() {
     return _panel || (_panel = require("./panel"));
@@ -56,24 +51,6 @@ module.exports = plugin.defineWindow((ctx) => {
     const requests = workflow.requests;
     env.turns = require("./turns").attach(ctx, env, getPanel(), requests);
     env.Diff.SetMode(env.style.Get().diffStyle);
-
-    // Enter in the filter shows the first file that matches (`applyFileListKeyDown`).
-    env.filter.Submitted.Connect((text) => {
-        const session = Sessions.Routed();
-        const query = text.trim().toLowerCase();
-        if (session == null || query === "") {
-            return;
-        }
-        const p = getPanel();
-        const k = getKinds();
-        const doc = p.doc(env, session.id);
-        for (const path of workflow.paths(session.id, k.sorted(k.paths(doc.Files())))) {
-            if (path.toLowerCase().includes(query)) {
-                p.focus(env, session.id, path);
-                return;
-            }
-        }
-    });
 
     function count(sid) {
         return requests.count(sid) ?? getPanel().doc(env, sid).Totals().files;

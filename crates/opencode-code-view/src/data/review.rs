@@ -291,10 +291,23 @@ pub fn build_change_tree(
     metas: &[Arc<ReviewFileMeta>],
     collapsed: &HashSet<String>,
 ) -> TreeModel<FileNode<Arc<ReviewFileMeta>>> {
+    build_change_tree_with_folders(metas, collapsed, std::iter::empty())
+}
+
+/// Register untracked directories before compacting so a sibling can split a chain.
+/// Empty placeholders must stay closed until the user requests their listing.
+pub fn build_change_tree_with_folders<'a>(
+    metas: &[Arc<ReviewFileMeta>],
+    collapsed: &HashSet<String>,
+    folders: impl Iterator<Item = &'a str> + Clone,
+) -> TreeModel<FileNode<Arc<ReviewFileMeta>>> {
     let mut tree = FileTree::new()
-        .compact_folders(false)
+        .dirs(folders.clone())
         .build(metas.iter().map(|m| (m.path.as_str(), Arc::clone(m))));
     tree.expand_all();
+    for path in folders {
+        if !tree.has_children(path) { tree.set_expanded(path, false); }
+    }
     for id in collapsed {
         tree.set_expanded(id, false);
     }
@@ -491,8 +504,7 @@ pub fn prepare_review_reply(server: &Server, spec: ReviewFetchSpec, scope: Revie
         let mut by_server: Vec<_> = meta.iter().collect();
         by_server.sort_unstable_by_key(|m| m.listed);
         let listed: Vec<String> = by_server.into_iter().map(|m| m.path.clone()).collect();
-        let mut tree = build_change_tree(&meta, &spec.collapsed);
-        insert_folder_nodes(&mut tree, parsed.folders.iter().map(String::as_str));
+        let mut tree = build_change_tree_with_folders(&meta, &spec.collapsed, parsed.folders.iter().map(String::as_str));
         let active_path = spec
             .active_path
             .filter(|p| tree.get(p).is_some_and(|n| !n.dir))

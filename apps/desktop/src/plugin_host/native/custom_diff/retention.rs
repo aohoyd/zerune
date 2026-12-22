@@ -103,8 +103,6 @@ impl CustomDiffEntry {
             + self.navigation.borrow().owner().map_or(0, str::len)
             + self.review.active_path.as_ref().map_or(0, String::capacity)
             + applied.map_or(0, String::capacity)
-            + self.collapsed.capacity() * (size_of::<String>() + 1)
-            + self.collapsed.iter().map(String::capacity).sum::<usize>()
             + size_of::<crate::review::SessionReview>()
             + self.review.diffs.estimated_bytes_dedup(seen)
             + self.review.git.estimated_bytes(seen)

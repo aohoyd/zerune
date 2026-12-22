@@ -25,17 +25,8 @@ function attach(ctx, panel, localEnv) {
         release(key);
         live.Get()?.release(key);
     }
-    function filterSurface() {
-        const surface = { editor: ctx.CreateEditor("") };
-        surface.editor.Submitted.Connect((query) => {
-            const e = views.get(surface.key);
-            const path = (e?.order || e?.paths)?.find((p) => p.toLowerCase().includes(query.trim().toLowerCase()));
-            if (path) e.focus(path);
-        });
-        return surface;
-    }
-    const boardFilter = filterSurface(),
-        sessionFilter = filterSurface();
+    const boardFilter = { editor: ctx.CreateEditor("") },
+        sessionFilter = { editor: ctx.CreateEditor("") };
     function label(r) {
         if (!r.url) return "PR / MR";
         return (

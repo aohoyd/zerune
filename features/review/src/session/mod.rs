@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use opencode_code_view::data::review::{
     PreparedDiffPayloads, PreparedFullPayloads, PreparedReview, ReviewFetchScope, ReviewFileMeta,
-    build_change_tree, collapsed_folders, inline_prepared_sharing_text,
+    collapsed_folders, inline_prepared_sharing_text,
 };
 use opencode_code_view::diff::ACTIVE_FULL_TEXT_BYTES;
 use opencode_code_view::prepared::drop_off_ui;
@@ -724,9 +724,8 @@ impl SessionReview {
     pub(crate) fn land_summary(&mut self, meta: SharedSlice<Arc<ReviewFileMeta>>, listed: SharedSlice<String>) {
         let prev = self.active_path.take();
         let old_meta = std::mem::replace(&mut self.meta, meta);
-        let next_tree = build_change_tree(&self.meta, &collapsed_folders(&self.tree));
+        let next_tree = self.change_tree();
         let old_tree = std::mem::replace(&mut self.tree, next_tree);
-        self.add_folder_nodes();
         let old_listed = std::mem::replace(&mut self.listed, listed);
         if !old_meta.is_empty() || !old_listed.is_empty() { drop_off_ui((old_meta, old_listed, old_tree)); }
         self.active_path = prev.filter(|p| self.tree.get(p).is_some_and(|n| !n.dir)).or_else(|| self.listed.first().cloned());
@@ -760,9 +759,8 @@ impl SessionReview {
     fn land_shared(&mut self, files: SharedFileDiffs, meta: SharedSlice<Arc<ReviewFileMeta>>, listed: SharedSlice<String>, diff_mode: DiffMode, expand_mode: ExpandMode, wrap: bool, can_reload: bool, diff_texts: Vec<(String, Arc<str>)>) {
         let prev = self.active_path.take();
         let old_meta = std::mem::replace(&mut self.meta, meta);
-        let next_tree = build_change_tree(&self.meta, &collapsed_folders(&self.tree));
+        let next_tree = self.change_tree();
         let old_tree = std::mem::replace(&mut self.tree, next_tree);
-        self.add_folder_nodes();
         let diff_texts = if diff_texts.is_empty() { mobile::attached_diff_texts(&self.diffs, Some(files.as_slice())) } else { diff_texts };
         let narrow_texts = self.narrow.attached_texts_for(files.as_slice());
         self.diffs.set_mode(diff_mode);

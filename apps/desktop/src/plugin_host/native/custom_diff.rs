@@ -41,7 +41,6 @@ pub struct CustomDiffEntry {
     pub review: Box<crate::review::SessionReview>,
     navigation: RefCell<retention::State>,
     bookmark: Option<retention::Bookmark>,
-    pub collapsed: std::collections::HashSet<String>,
     pub approx_bytes: usize,
     pub applied_props: Option<AppliedProps>,
 }

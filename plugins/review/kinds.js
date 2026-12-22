@@ -22,13 +22,12 @@ kinds.of = function (files) {
     return out;
 };
 
-// Without `mix`: a change tree marks only added and deleted files, every row being a change.
-kinds.marks = function (all) {
-    const out = {};
-    for (const [path, kind] of Object.entries(all)) {
-        if (kind !== "mix") {
-            out[path] = kind;
-        }
+// Only files get a status. A comment on an unchanged file has no mark.
+kinds.marks = function (files) {
+    const out = Object.create(null);
+    for (const f of files) {
+        out[f.path] = f.status === "added" ? "add" : f.status === "deleted" ? "del" :
+            f.status === "renamed" ? "rename" : "mix";
     }
     return out;
 };
@@ -42,8 +41,11 @@ kinds.sorted = function (paths) {
         for (let i = 0; i < parts.length; i++) {
             const name = parts[i];
             path = path === "" ? name : `${path}/${name}`;
-            if (!nodes.has(path)) {
-                nodes.set(path, { name, path, file: i === parts.length - 1 });
+            // A deleted file and its replacement folder can share a path.
+            const file = i === parts.length - 1;
+            const id = file ? path : path + "/";
+            if (!nodes.has(id)) {
+                nodes.set(id, { name, path, file });
             }
         }
     }

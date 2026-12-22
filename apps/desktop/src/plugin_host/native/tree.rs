@@ -1,7 +1,7 @@
 //! `FileTreeModel` and `ui.fileTree`: the panels' file tree (`file-tree-v2`, Desktop's Pierre
 //! tree), drawn from the engine's tree model. A `diff` model is a session's changed files, every
-//! folder open until the user shuts it; its `filter` shows the files that match as a flat list
-//! (`FileTree.List`). Rows are 28 tall, a level 22 in; a file's row runs the plugin's `onSelect`,
+//! folder open until the user shuts it. Review keeps matching paths in their folders.
+//! Rows are 28 tall. A file's row runs the plugin's `onSelect`,
 //! a folder's opens or shuts, and a secondary click offers the apps that open the path.
 
 use std::cell::RefCell;
@@ -11,7 +11,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use rustc_hash::FxHashMap;
 use opencode_plugin_runtime::js::{HostCtx, JsError, JsResult, Val, arg_str, method};
 use rune::{Color, El, GrowthSpec, Tx, col, el, icon, row, text};
-use rune_kit::diff::FileStatus;
 use rune_psychoscript::{Data, NodeArgs};
 use rune_theme_opencode::tree_icons;
 use super::super::cx::{self, Dep};
@@ -24,6 +23,7 @@ use crate::review::chrome;
 use crate::review::data::filter_review_files;
 use crate::view::UI_SMALL;
 mod request_inventory;
+pub(crate) use request_inventory::ReviewFilter;
 mod discussions;
 const ROW_H: f32 = chrome::ROW_H;
 const LIST_ROW_H: f32 = 28.0;
@@ -419,7 +419,7 @@ pub fn view(a: &mut NodeArgs) -> Result<El, String> {
                 .and_then(|n| (n >= 1).then_some(n as u64))
                 .unwrap_or(0);
             cx::read(Dep::CustomDiff(cid));
-            if let Some(Data::List(paths)) = a.data("allowed") {
+            if let Some(paths) = request_inventory::allowed(a) {
                 return Ok(request_inventory::view(app, &pal, a, cid, &owner, paths, &filter, selected, kinds));
             }
             let paths = super::custom_diff::file_paths(app, &owner, cid);
@@ -514,7 +514,7 @@ pub(crate) fn view_impl(app: &App, p: &Pal, args: crate::files::split::FileTreeA
     if args.filter.is_empty() && args.allowed.is_none() {
         change_tree(app, p, &args.sid, args.kinds, args.selected, args.pick, args.comments)
     } else {
-        filtered(app, p, &args.sid, &args.filter, args.kinds, args.selected, args.highlighted, args.pick, args.allowed, args.comments)
+        request_inventory::session(app, p, args)
     }
 }
 
@@ -606,15 +606,6 @@ fn workspace(app: &App, p: &Pal, sid: &str, narrow: bool, width: f32, kinds: Rc<
     crate::files::view::filtered_files_view_with_pick(app, p, sid, selected.as_deref(), filter, Some(kinds), pick)
 }
 
-fn kind_status(kind: &str) -> Option<FileStatus> {
-    match kind {
-        "add" => Some(FileStatus::Added),
-        "del" => Some(FileStatus::Deleted),
-        "mix" => Some(FileStatus::Modified),
-        _ => None,
-    }
-}
-
 fn picked(row: El, pick: &Option<crate::files::split::TreePickAttach>, path: &str) -> El {
     match pick {
         Some(attach) => attach(row, path.to_owned()),
@@ -659,22 +650,16 @@ fn change_tree(app: &App, p: &Pal, sid: &str, kinds: Rc<HashMap<String, String>>
             move |s: &App, i| {
                 let Some(sr) = session_review(s, &sid_rows) else { return el().h(ROW_H) };
                 let Some((node, tr)) = sr.tree.row(i) else { return el().h(ROW_H) };
-                let (id, dir) = (tr.id.to_owned(), node.dir);
-                let glyph = (!dir).then(|| tree_icons::file(node.name.as_str()));
                 let on = selected.as_deref() == Some(tr.id);
-                // Review uses the same `@pierre/trees` component (`12px`, weight `500`) as Files
-                // (`packages/gui-plugins/src/review/panel.tsx:473`, `file/pierre-tree.tsx:37, 79`).
-                let status = (!dir).then(|| kinds.get(tr.id).and_then(|k| kind_status(k))).flatten();
-                let mut row = chrome::tree_row_in(&pal, node.name.as_str(), tr.depth, dir.then(|| sr.tree.is_expanded(tr.id)), glyph, on, chrome::PIERRE)
-                    .position_in_set(i + 1, count)
-                    .children(discussions::badge(&pal, comments.get(tr.id)))
-                    .children(status.map(|st| chrome::change_letter(&pal, st).ml(6.0)))
-                    .children(sr.folder_label(tr.id).map(|label| text(label).font(MONO_COUNT).color(pal.faint).ml(6.0)));
-                if let Some(st) = status {
-                    row = row.label(format!("{}, {}", node.name, chrome::status_label(st)));
-                }
-                let row = if dir {
+                let row = if node.dir {
+                    discussions::folder(&pal, &node.name, tr.id, tr.depth, sr.tree.is_expanded(tr.id), on)
+                        .children(sr.folder_label(tr.id).map(|label| text(label).font(MONO_COUNT).color(pal.faint).ml(6.0)))
+                } else {
+                    discussions::file(&pal, &node.name, tr.id, tr.depth, on, comments.get(tr.id), kinds.get(tr.id))
+                }.position_in_set(i + 1, count);
+                let row = if node.dir {
                     let sid = sid_rows.clone();
+                    let id = tr.id.to_owned();
                     row.on_press(move |s: &mut App, tx: &mut Tx| {
                         tx.instant();
                         if let Some(open) = session_review(s, &sid).map(|sr| sr.tree.is_expanded(&id)) {
@@ -688,10 +673,7 @@ fn change_tree(app: &App, p: &Pal, sid: &str, kinds: Rc<HashMap<String, String>>
             },
         )
         .virtual_rows_version(version);
-    let list = crate::files::view::attach_tree_width::<App>("review-tree", sid, version, list);
-    // Desktop's Pierre tree scrolls itself on both axes, with its own bar (`session-review-v2.css:213-220`;
-    // `--trees-fg` muted on `bg-base`, `gui-plugins/src/file/pierre-tree.tsx:36-50`).
-    crate::files::view::tree_scroll::<App>(p, "review-tree", sid, list)
+    crate::files::view::review_scroll::<App>(p, "review-tree", sid, list)
 }
 
 /// The change tree's Right, Left, PageUp and PageDown, as the Files tree's (`files::view::tree_key`).
@@ -724,89 +706,4 @@ fn change_tree_key(s: &mut App, sid: &str, ev: &rune::KeyEvent, tx: &mut Tx) -> 
         (true, false, _) => return false,
     }
     true
-}
-
-#[allow(clippy::too_many_arguments)]
-fn filtered(app: &App, p: &Pal, sid: &str, query: &str, _kinds: Rc<HashMap<String, String>>, selected: Option<String>, highlighted: Option<String>, pick: Option<crate::files::split::TreePickAttach>, allowed: Option<Vec<String>>, comments: HashMap<String, String>) -> El {
-    let (found, version) = if let Some(paths) = allowed {
-        use std::hash::{DefaultHasher, Hash, Hasher};
-        let found = filter_review_files(&paths, query);
-        let mut h = DefaultHasher::new();
-        found.hash(&mut h);
-        (Rc::from(found), h.finish())
-    } else {
-        session_review(app, sid)
-            .map(|r| r.filtered_paths_cached(query)).unwrap_or_default()
-    };
-    if found.is_empty() {
-        return col().key("review-filter-empty").w_full().grow(1.0).px(10.0).pt(8.0).child(text(opencode_i18n::t!("rune.files.noMatches")).font(UI_SMALL).color(p.muted));
-    }
-    let searching = !query.is_empty();
-    let effective_highlight = highlighted
-        .or_else(|| session_review(app, sid).and_then(|sr| sr.highlighted_filter_path.clone()))
-        .filter(|h| found.iter().any(|p| p == h));
-    let keys = Rc::clone(&found);
-    let sid_rows = sid.to_owned();
-    let pal = *p;
-    let list = col().key("review-filter-rows").w_full().px(4.0).pb(8.0).growth(GrowthSpec::default()).role("listbox").label_static(opencode_i18n::t!("settings.timeline.row.turnDiffs.title")).virtual_rows_key_with(
-        found.len(),
-        LIST_ROW_H,
-        move |_s: &App, i, emit| opencode_ui::virtual_key::emit_prefixed_key("rf:", &keys[i], emit),
-        move |s: &App, i| {
-            let path = &found[i];
-            let meta = session_review(s, &sid_rows).and_then(|sr| sr.meta.iter().find(|m| &m.path == path));
-            let is_selected = selected.as_deref() == Some(path.as_str());
-            let is_highlighted = if searching {
-                effective_highlight.as_deref().map_or(i == 0, |h| h == path)
-            } else {
-                is_selected
-            };
-            let on = is_selected || is_highlighted;
-            let (dir, name) = (Some(opencode_kit::path::parent(path)).filter(|d| !d.is_empty()), opencode_kit::path::basename(path));
-            let t = tree_icons::file(name);
-            let mut r = row()
-                .w_full()
-                .h(LIST_ROW_H)
-                .px(6.0)
-                .gap(5.0)
-                .center_y()
-                .radius(5.0)
-                .fill(if on { pal.row_active } else { Color::TRANSPARENT })
-                .hover(pal.hover)
-                .role("option")
-                .checked(is_highlighted)
-                .focus_selected(is_highlighted)
-                .position_in_set(i + 1, found.len())
-                .child(icon(t.icon(), 16.0).color(if on { t.color(pal.dark) } else { pal.icon_muted }))
-                .child(text(opencode_ui::one_line::one_line(name).into_owned()).font(UI_SMALL).color(pal.text).shrink().min_w(0.0).truncate_fade());
-            r = match dir {
-                Some(d) => r.child(text(opencode_ui::one_line::one_line(d).into_owned()).font(UI_SMALL).color(pal.faint).grow(1.0).shrink().min_w(0.0).truncate_fade()),
-                None => r.child(el().grow(1.0)),
-            };
-            r = r.children(discussions::badge(&pal, comments.get(path)));
-            if let Some(m) = meta {
-                r = r.child(counts(&pal, m.additions, m.deletions));
-            }
-            crate::open_in::context(picked(r, &pick, path), path.clone())
-        },
-    ).virtual_rows_version(version);
-    // The filter's rows in the same Pierre tree as the folders, with its bar.
-    crate::files::view::tree_scroll::<App>(p, "review-filter-scroll", sid, list)
-}
-
-fn counts(p: &Pal, adds: u32, dels: u32) -> El {
-    let mut r = row().key("stats").gap(4.0).center_y();
-    if adds > 0 {
-        let s = format!("+{adds}");
-        let len = s.len();
-        let spoken = format!("{adds} {}", opencode_i18n::t!("ui.sessionReview.change.added"));
-        r = r.child(text(s).dir(rune::Direction::Ltr).font(MONO_COUNT).color(p.success).a11y_replace(0..len, spoken));
-    }
-    if dels > 0 {
-        let s = format!("\u{2212}{dels}");
-        let len = s.len();
-        let spoken = format!("{dels} {}", opencode_i18n::t!("ui.sessionReview.change.removed"));
-        r = r.child(text(s).font(MONO_COUNT).color(p.danger).a11y_replace(0..len, spoken));
-    }
-    r
 }

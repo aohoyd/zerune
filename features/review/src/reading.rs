@@ -1,6 +1,7 @@
 //! Fork session workflow. Keep the provider's canonical diff, totals and tree independent
 //! of the rows mounted by Rune Kit (packages/desktop/features/review/src/session/mod.rs).
 mod position;
+mod sidebar;
 mod projection;
 mod folds;
 pub(crate) mod gesture;
@@ -19,6 +20,7 @@ pub struct Workflow {
     pub comparison_revision: Option<String>,
     pub branch_refs_revision: u64,
     pub(crate) viewed: Viewed,
+    sidebar: sidebar::State,
     pub(crate) anchors: Option<Box<crate::context::Anchors>>,
     marker: std::cell::OnceCell<std::rc::Rc<position::Marker>>,
     pub(crate) reading: State,
@@ -125,10 +127,12 @@ impl Workflow {
     pub(crate) fn reset_comparison(&mut self) {
         self.release();
         self.viewed = Viewed::default();
+        self.sidebar = sidebar::State::Open;
         self.comparison_revision = None;
     }
     pub fn estimated_bytes(&self, seen: &mut HashSet<usize>) -> usize {
         self.viewed.bytes()
+            + self.sidebar.bytes()
             + self.anchors.as_deref().map_or(0, crate::context::Anchors::retained_bytes)
             + self.marker.get().map_or(0, |_| std::mem::size_of::<position::Marker>())
             + self.branch_base.as_ref().map_or(0, String::capacity)

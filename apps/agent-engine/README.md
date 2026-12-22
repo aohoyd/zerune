@@ -16,7 +16,9 @@ While Codex or Claude Code is working, follow-up prompts appear above the compos
 
 Attach a file, an image, a selection, or a review comment to a local chat. Add a comment from the gutter in **Files** or **Review**, even on an unchanged file. Both views share the same comment ID. Rune attaches your comment to the next prompt with its file and line context. You can send it on its own or remove the attachment. Either way, the comment stays open until you choose **Resolve** in either view.
 
-The number beside the Review comment icon counts open comments. Click the icon to see general comments first, followed by comments grouped by file. Only files appear in the tree.
+Click the **Review** comment icon to show files with open comments, including unchanged files. Select **General comments** above the folders to read findings about the whole review. You can expand or collapse folders even while filtering.
+
+The icon shows the total number of open comments. Files with open comments show their own count before the change letter. **A** means added, **D** deleted, **M** modified and **R** renamed. Unchanged files have no letter. **Chat turns** shows the same change letters without comment counts.
 
 To refer to another chat, type `@` in the composer and select the session from the expanded results. When a local agent chat is on either end of the reference, Rune includes an excerpt of the selected conversation in the outgoing prompt. A queued prompt keeps the excerpt captured when you submitted it.
 

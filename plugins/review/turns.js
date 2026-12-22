@@ -37,12 +37,6 @@ function attach(ctx, local, panel, requests) {
     local.Sessions.RoutedChanged.Connect(() => close());
     ctx.Disposing.Connect(() => close());
     const filter = ctx.CreateEditor("");
-    filter.Submitted.Connect(query => {
-        if (state.kind !== "mounted") return;
-        const request = state.env.request;
-        const path = request.order.find(p => p.toLowerCase().includes(query.trim().toLowerCase()));
-        if (path) request.focus(path);
-    });
 
     function description(row) {
         const summary = row.status === "changed" ?
@@ -120,7 +114,6 @@ function attach(ctx, local, panel, requests) {
             contextNotice: () => null,
             mounted: order => order,
             bindNavigation(order, previous, next) {
-                request.order = order;
                 request.navigate = direction => focus(direction === "next" ? next : previous);
             },
             renderProps(file) {

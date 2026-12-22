@@ -131,9 +131,6 @@ function attach(ctx, env, panel, refresh) {
 
     return {
         requests,
-        paths(sid, changed) {
-            return continuous.model(env, sid, panel.doc(env, sid), changed).order;
-        },
         contract: {
             selection(sid) { return panel.doc(env, sid).Selection(); },
             captureSelection(sid, descriptor) { return panel.doc(env, sid).CaptureSelection(descriptor); },
