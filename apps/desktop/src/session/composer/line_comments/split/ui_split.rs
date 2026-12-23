@@ -126,7 +126,7 @@ type UiTextSelectionFn = for<'a> fn(
 #[derive(Clone, Copy)]
 pub(super) struct AnnotationsUiModule {
     pub(super) annotations: fn(&App, &Pal, &Spot, Side, u32, HostCast<App>) -> Vec<El>,
-    pub(super) selection_toolbar: fn(&App, &Pal, &mut Cx<App>, HostCast<App>) -> Option<El>,
+    pub(super) selection_toolbar: fn(&App, &Pal, &mut Cx<App>) -> Option<El>,
     pub(super) selection_dispatch: fn(&mut dyn LineCommentsHost, selection::Event, &mut Tx) -> bool,
     pub(super) restore_discarded: fn(&mut dyn LineCommentsHost, Discarded, &mut Tx),
     pub(super) line_comment: fn(&mut dyn LineCommentsHost, &Spot, machine::Event, &mut Tx),
@@ -143,7 +143,7 @@ pub(super) struct AnnotationsUiModule {
 fn build_module() -> AnnotationsUiModule {
     AnnotationsUiModule {
         annotations: line_comments::view::annotations_with::<App>,
-        selection_toolbar: selection::toolbar_with::<App>,
+        selection_toolbar: selection::toolbar::<App>,
         selection_dispatch: selection::dispatch,
         restore_discarded: line_comments::restore_discarded_comment,
         line_comment: line_comments::line_comment,

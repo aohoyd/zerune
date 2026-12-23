@@ -17,10 +17,9 @@ pub(crate) mod turn;
 const ORIGIN: &str = "review-selection";
 
 pub(crate) fn selected(app: &mut App, sid: &str, selection: Option<Descriptor>, tx: &mut Tx) {
-    let Some(key) = crate::restore::draft_key(&app.route) else {
-        return;
-    };
-    if app.active_session_id() != Some(sid) || !app.composer_holds(&key) {
+    // Use the same server-scoped draft owner as a line comment. A bare
+    // session ID misses restored drafts (including a newly opened Review).
+    if app.active_session_id() != Some(sid) || crate::quote::selection::draft_key(app).is_none() {
         return;
     }
     let note = selection.map(|d| {

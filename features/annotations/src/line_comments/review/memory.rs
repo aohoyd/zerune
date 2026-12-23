@@ -34,6 +34,7 @@ impl Comment {
             Publication::Posted { url } => url.capacity(),
         };
         size_of::<Self>() + self.id.capacity() + self.source_id.as_deref().map_or(0, str::len)
+            + self.after_id.as_deref().map_or(0, str::len)
             + self.body.capacity() + snapshot + author + placement + publication
     }
 }

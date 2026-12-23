@@ -164,6 +164,8 @@ fn active_context(s: &App, in_prompt: bool) -> KeyContext {
     let mut ctx = KeyContext::new();
     if in_prompt && !prompt_blocked(s) {
         ctx.insert_tag("prompt");
+    } else if !in_prompt && crate::plugin_host::native::diff::review_keys_active(s) {
+        ctx.insert_tag("review");
     }
     ctx
 }

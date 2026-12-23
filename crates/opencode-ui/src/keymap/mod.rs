@@ -15,6 +15,7 @@ pub mod base;
 pub mod overrides;
 pub mod sequence;
 pub mod view;
+mod review;
 
 pub use base::{KeybindRef, caps, is_bare_escape, label, sentence, types_plain_text_in_field};
 pub use rune::Chord;
@@ -135,6 +136,13 @@ pub enum Bind {
     SettingsSearch,
     PromptModeToggle,
     GroupTabs,
+    ReviewFocusPanel, ReviewFocusChat, ReviewUp, ReviewDown, ReviewPrevious, ReviewNext,
+    ReviewPrevFile, ReviewNextFile, ReviewPrevUnread, ReviewNextUnread, ReviewOld, ReviewNew,
+    ReviewFirst, ReviewLast, ReviewVisual, ReviewClear,
+    ReviewComments, ReviewSplit, ReviewReading, ReviewContext, ReviewFold, ReviewFoldAll,
+    ReviewFilter, ReviewBase, ReviewSource, ReviewViewed, ReviewUnviewed,
+    ReviewComment, ReviewCommentContext, ReviewAttach, ReviewOpen, ReviewDiscuss, ReviewReply,
+    ReviewEdit, ReviewResolve, ReviewPin, ReviewMenu, ReviewRefresh, ReviewPost, ReviewSend, ReviewHelp,
 }
 
 /// Surface or context scope in which a shortcut acts, used for conflict detection in Settings ›
@@ -150,6 +158,7 @@ pub enum KeyScope {
     Question,
     Picker,
     Pane,
+    PaneOrPrompt,
     Terminal,
     Browser,
     Demo,
@@ -164,15 +173,15 @@ pub const fn scopes_overlap(a: KeyScope, b: KeyScope) -> bool {
     use KeyScope::*;
     matches!(
         (a, b),
-        (Global, Global | Session | Draft | Settings | Prompt)
-            | (Session, Global | Session | Prompt)
-            | (Draft, Global | Draft | Prompt)
+        (Global, Global | Session | Draft | Settings | Prompt | PaneOrPrompt)
+            | (Session, Global | Session | Prompt | PaneOrPrompt)
+            | (Draft, Global | Draft | Prompt | PaneOrPrompt)
             | (Settings, Global | Settings)
-            | (Prompt, Global | Session | Draft | Prompt)
+            | (Prompt | PaneOrPrompt, Global | Session | Draft | Prompt | PaneOrPrompt)
             | (Browser, Browser)
             | (Question, Question)
             | (Picker, Picker)
-            | (Pane, Pane)
+            | (Pane, Pane | PaneOrPrompt) | (PaneOrPrompt, Pane)
             | (Terminal, Terminal)
             | (Demo, Demo)
     )
@@ -215,10 +224,11 @@ pub enum Section {
     Models,
     Terminal,
     Prompt,
+    Review,
 }
 
 impl Section {
-    pub const ALL: [Section; 6] = [Section::General, Section::Session, Section::Navigation, Section::Models, Section::Terminal, Section::Prompt];
+    pub const ALL: [Section; 7] = [Section::General, Section::Session, Section::Navigation, Section::Models, Section::Terminal, Section::Prompt, Section::Review];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -227,6 +237,7 @@ impl Section {
             Self::Navigation => opencode_i18n::t!("settings.shortcuts.group.navigation"),
             Self::Models => opencode_i18n::t!("settings.shortcuts.group.modelAndAgent"),
             Self::Terminal => opencode_i18n::t!("settings.shortcuts.group.terminal"),
+            Self::Review => opencode_i18n::t!("rune.review.keys.group"),
             Self::Prompt => opencode_i18n::t!("settings.shortcuts.group.prompt"),
         }
     }
@@ -257,7 +268,7 @@ fn table() -> Vec<Binding> {
     let on = |kb: &str| Keybind::new(kb);
     // The shared view shortcuts (`keymap::base`), listed here so Settings shows them.
     let view = |b: base::Bind| b.default_keybind().clone();
-    let rows = vec![
+    let mut rows = vec![
         // `DEFAULT_PALETTE_KEYBIND` (`command.tsx:22`): ⇧⌘P opens the palette too, and Search
         // commands has no chord of its own (`shell.tsx:196-203`).
         row(Palette, "command.palette", key!("command.palette"), General, on("mod+k, mod+shift+p")),
@@ -421,6 +432,7 @@ fn table() -> Vec<Binding> {
         // Experimental › Sidebar sections: gather selected side tabs into a new section.
         hidden(GroupTabs, "sidebar.sections.new", key!("rune.sections.new"), Navigation, on("mod+g")),
     ];
+    review::extend(&mut rows);
     assert!(rows.iter().enumerate().all(|(i, r)| r.bind as usize == i), "keymap rows follow `Bind`'s order");
     rows
 }
@@ -575,6 +587,16 @@ impl Bind {
             | Self::PromptModeToggle => S::Prompt,
             Self::SubmitAnswer | Self::QuestionBack => S::Question,
             Self::OpenProject | Self::GroupTabs => S::Picker,
+            Self::ReviewFocusPanel => S::PaneOrPrompt,
+            Self::ReviewFocusChat | Self::ReviewUp | Self::ReviewDown | Self::ReviewPrevious | Self::ReviewNext |
+            Self::ReviewPrevFile | Self::ReviewNextFile | Self::ReviewPrevUnread | Self::ReviewNextUnread |
+            Self::ReviewOld | Self::ReviewNew | Self::ReviewFirst | Self::ReviewLast | Self::ReviewVisual | Self::ReviewClear |
+            Self::ReviewComments | Self::ReviewSplit | Self::ReviewReading | Self::ReviewContext |
+            Self::ReviewFold | Self::ReviewFoldAll | Self::ReviewFilter | Self::ReviewBase |
+            Self::ReviewSource | Self::ReviewViewed | Self::ReviewUnviewed | Self::ReviewComment |
+            Self::ReviewCommentContext | Self::ReviewAttach | Self::ReviewOpen | Self::ReviewDiscuss | Self::ReviewReply |
+            Self::ReviewEdit | Self::ReviewResolve | Self::ReviewPin | Self::ReviewMenu |
+            Self::ReviewRefresh | Self::ReviewPost | Self::ReviewSend | Self::ReviewHelp |
             Self::PaneTabNew | Self::PaneTabPrev | Self::PaneTabNext | Self::TreeToggle => S::Pane,
             Self::TerminalCopy | Self::TerminalPaste | Self::TerminalSelectAll | Self::TerminalKillLine => S::Terminal,
             Self::DemoReplay | Self::DemoPause => S::Demo,

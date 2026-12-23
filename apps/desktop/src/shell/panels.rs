@@ -3,6 +3,8 @@
 mod dispatch;
 mod fast_keys;
 mod focus;
+mod keyboard;
+pub(crate) use keyboard::move_focus;
 pub(crate) mod maximize;
 mod root_cache;
 mod tabs_stamp;

@@ -82,11 +82,11 @@ Click a folder to expand or collapse it, even while filtering files. The sidebar
 
 Select lines or attach a hunk to include its text in a question. **Add to review** on an assistant message saves a finding in this session.
 
-With an empty selection field, **+** or `Cmd/Ctrl+Enter` attaches the quote to your draft. Type a comment to show **↑** and send it separately with the selection. `Enter` or Option/Alt-click always adds to your draft.
+In **Review**, select text or drag across line numbers to show the comment field. Press `c` to focus it or `Esc` to close it. Type a comment and press `Enter` to save it locally. To attach the selection to your chat draft, press `Enter` with the field empty or `a` with the diff focused.
 
-In **Files** or **Review**, drag the gutter `+` to comment on a range. A fresh press starts a new range. Press `Escape` during the drag to restore the previous selection.
+In **Files**, drag the gutter `+` to comment on a range. Saving the comment attaches it to your next prompt. For selected text, **+** or `Cmd/Ctrl+Enter` attaches the quote when the field is empty. Type a comment to show **↑** and send it separately with the selection. `Enter` or Option/Alt-click adds it to your draft.
 
-Your local comments appear in both views and attach to your next prompt in the composer. Sending the prompt or removing the card leaves the comment open. Choose **Discuss** on an existing comment or agent finding to add it to your draft without sending it. Agent findings never attach automatically.
+Local comments appear in both views. Choose **Discuss** on an existing comment or agent finding to add it to your draft. Sending the prompt or removing the card leaves the comment open.
 
 The comment button in the **Review** header shows the number of open comments when there are any. Click it from either mode to open **Continuous** and filter the tree to files with comments, including unchanged files. Select **General comments** above the folders to read discussions that apply to the whole review.
 
@@ -102,6 +102,31 @@ In forced contrast, look for solid outlines and stripes in the text color.
 
 Scrolling keeps your selection. Moving focus to chat dims the highlight. Returning to **Review** restores it without scrolling.
 
+#### Review with the keyboard
+
+On macOS, press `⌘→` to focus the visible right panel, even while typing a draft. Press `⌘←` to return to chat. If the panel is closed, `⌘→` keeps its normal text editing behavior. Use `⌃⌘R` to open Review.
+
+In the diff, press `?` for the current bindings. Change them under **Settings → Shortcuts → Review**. The pane focus and Viewed commands have default bindings on macOS only.
+
+| Shortcut | Action |
+| --- | --- |
+| `⇧↓` or `j`, `⇧↑` or `k` | Visit the next or previous hunk across files, or the next or previous comment in Comments view. |
+| `g`, `⇧G` | Jump to the first or last hunk or comment. |
+| `[`, `]` | Visit the previous or next file. Hold Shift to skip viewed files. |
+| `↑`, `↓`, `←`, `→` | Move by line or switch sides of a split diff. |
+| `v`, `Esc` | Start or finish a range with `v`. Use the vertical arrows to extend it. Clear it with `Esc`. |
+| `c` | Comment on the cursor line, or on an explicit mouse or `v` selection. |
+| `⇧C` | Comment on the whole hunk or file. On a local comment, add a follow-up below it on the same range. On a thread that accepts replies, open Reply. |
+| `a` | Attach the highlighted hunk, line or selection to the chat draft. |
+| `⌃K`, `⌃⇧K` | Mark viewed and advance to the next unviewed file, or mark unviewed. When all files are viewed, focus stays put. |
+| `/` | Filter files. Use the arrows to choose a result and Enter to open it. |
+| `⌥C`, `⌥S`, `⌥M` | Toggle Comments, split diff or Continuous mode. |
+| `⌥H`, `⌥Z`, `⌥⇧Z` | Toggle unchanged lines, fold the current file or fold all files. |
+| `⌥B`, `⌥T`, `o` | Choose the base, choose the review source or open the file. |
+| `d`, `r`, `e`, `x`, `p` | Discuss, reply, edit, resolve or pin the selected comment where supported. Discuss keeps focus in Review. |
+| `Enter`, `⇧R` | Open comment actions or refresh remote comments. |
+| `⇧P`, `⇧S` | Preview a post or open **Review & send**. Publishing requires confirmation. |
+
 ### Review a chat turn
 
 In a local Codex or Claude Code chat in a Git worktree, open **Review**, click **Git changes** and choose **Chat turns**. Browse recent turns, newest first, including turns with **No changes**. Search matches the first 160 characters of each prompt.
@@ -110,7 +135,7 @@ The file tree uses the same collapsible folders and change letters as **Git chan
 
 You can also click the file count and line totals below an answer that changed files. If the summary is hidden, enable **Settings → Preferences → Timeline → Changed files**. This setting only controls visibility. Either route pins the saved diff while new answers arrive. Choose **Git changes** in the picker to return to your previous branch comparison.
 
-Click a line number or the gutter `+` to attach that line directly to your draft. To attach a range, drag across line numbers or drag the `+` on one side of the diff. Your draft keeps the saved text, path, side, line range and turn, even if the file changes or the diff expires. Reviewing a turn never restores or reverts files.
+Select a line or drag across line numbers on one side of the diff, then press `a` to attach the selection to your draft. You can also click the gutter `+` to attach a line directly. Your draft keeps the saved text, path, side, line range and turn, even if the file changes or the diff expires. Reviewing a turn never restores or reverts files.
 
 Zerune automatically saves full text for changed files, including unchanged lines that may contain secrets. The diff can include anyone’s edits. **Overlapping chats** means another chat used the same worktree during the turn.
 

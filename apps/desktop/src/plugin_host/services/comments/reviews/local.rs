@@ -190,6 +190,7 @@ pub(crate) fn make(
     Ok(review::Comment {
         id,
         source_id: None,
+        after_id: None,
         snapshot: review::Snapshot::Local { local },
         created_at: *app.now_ms,
         author,

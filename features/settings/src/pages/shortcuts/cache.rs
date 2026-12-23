@@ -86,7 +86,7 @@ pub(crate) struct CachedEntries {
     /// All shortcut entries sorted by `(section_index, compare_names(title), id)`.
     pub(crate) entries: Rc<[Entry]>,
     /// Contiguous `(start, end)` slice in `entries` for each `Section::ALL` index.
-    pub(super) sections: [(usize, usize); 6],
+    pub(super) sections: [(usize, usize); Section::ALL.len()],
     /// Whether at least one listed entry differs from its default binding.
     pub(super) any_modified: bool,
 }
@@ -125,6 +125,7 @@ pub(super) fn section_index(section: Section) -> usize {
         Section::Models => 3,
         Section::Terminal => 4,
         Section::Prompt => 5,
+        Section::Review => 6,
     }
 }
 
@@ -295,7 +296,7 @@ pub(crate) fn cached_entries(s: &dyn SettingsHost) -> CachedEntries {
             .then_with(|| rune::text::compare_names(&a.title, &b.title))
             .then_with(|| a.id.cmp(&b.id))
     });
-    let mut sections = [(0usize, 0usize); 6];
+    let mut sections = [(0usize, 0usize); Section::ALL.len()];
     let mut start = 0usize;
     for (idx, slot) in sections.iter_mut().enumerate() {
         let mut end = start;

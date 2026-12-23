@@ -62,30 +62,27 @@ fn push_unique(out: &mut Vec<String>, title: String) {
     }
 }
 
-fn is_prompt_bind(id: &str) -> bool {
-    Bind::by_id(id).is_some_and(Bind::is_prompt)
+fn has_chord_context(id: &str) -> bool {
+    Bind::by_id(id).and_then(Bind::chord_context).is_some()
 }
 
 /// Whether `seq` is registered as an unscoped (global) multi-stroke entry in `ChordMachine`.
-/// Prompt bindings (`Bind::is_prompt`) carry `when_str("prompt")` and stay scope-aware.
-fn is_global_chord(seq: &KeySequence, is_prompt: bool) -> bool {
-    seq.len() >= 2 && !is_prompt
+fn is_global_chord(seq: &KeySequence, scoped: bool) -> bool {
+    seq.len() >= 2 && !scoped
 }
 
-/// Single-stroke and `when`-scoped prompt multi-stroke conflicts remain scope-aware; unscoped
-/// multi-stroke `ChordMachine` sequences intercept globally, so any clash involving one is
-/// checked across all scopes.
+/// Only multi-stroke shortcuts without a `when` condition intercept across scopes.
 fn sequences_conflict(
     candidate: &KeySequence,
-    candidate_is_prompt: bool,
+    candidate_scoped: bool,
     existing: &KeySequence,
-    existing_is_prompt: bool,
+    existing_scoped: bool,
     same_scope: bool,
     platform: KeyPlatform,
 ) -> bool {
     (same_scope
-        || is_global_chord(candidate, candidate_is_prompt)
-        || is_global_chord(existing, existing_is_prompt))
+        || is_global_chord(candidate, candidate_scoped)
+        || is_global_chord(existing, existing_scoped))
         && candidate.clashes_with(existing, platform)
 }
 
@@ -96,7 +93,8 @@ fn hidden_overlaps_scope(bind: Bind, target: KeyScope) -> bool {
     scopes_overlap(target, bind.scope())
         || (bind == Bind::NoProject && target == KeyScope::Picker)
         || (Bind::TABS.contains(&bind)
-            && matches!(target, KeyScope::Picker | KeyScope::Pane | KeyScope::Browser))
+            && (matches!(target, KeyScope::Picker | KeyScope::Browser)
+                || scopes_overlap(target, KeyScope::Pane)))
 }
 
 /// Checks `candidate` for command `id` against overlapping non-listed built-in rows, the 4 fixed
@@ -104,7 +102,7 @@ fn hidden_overlaps_scope(bind: Bind, target: KeyScope) -> bool {
 pub(super) fn check(entries: &[Entry], id: &str, candidate: &KeySequence) -> ConflictCheck {
     let platform = KeyPlatform::current();
     let target_scope = command_scope(id);
-    let candidate_is_prompt = is_prompt_bind(id);
+    let candidate_scoped = has_chord_context(id);
     let mut has_blocked = false;
     let mut all_titles = Vec::new();
 
@@ -113,7 +111,7 @@ pub(super) fn check(entries: &[Entry], id: &str, candidate: &KeySequence) -> Con
         let kb = overrides::bindings(b.id)
             .unwrap_or_else(|| keybind_bindings(b.bind.default_keybind()));
         if kb.sequences().iter().any(|seq| {
-            sequences_conflict(candidate, candidate_is_prompt, seq, b.bind.is_prompt(), same_scope, platform)
+            sequences_conflict(candidate, candidate_scoped, seq, b.bind.chord_context().is_some(), same_scope, platform)
         }) {
             has_blocked = true;
             push_unique(&mut all_titles, b.title());
@@ -121,7 +119,7 @@ pub(super) fn check(entries: &[Entry], id: &str, candidate: &KeySequence) -> Con
     }
 
     if platform == KeyPlatform::Mac
-        && (is_global_chord(candidate, candidate_is_prompt)
+        && (is_global_chord(candidate, candidate_scoped)
             || scopes_overlap(target_scope, KeyScope::Global))
     {
         let reserved = [
@@ -143,9 +141,9 @@ pub(super) fn check(entries: &[Entry], id: &str, candidate: &KeySequence) -> Con
     let mut replaceable = Vec::new();
     for entry in entries.iter().filter(|e| e.id != id) {
         let same_scope = scopes_overlap(target_scope, command_scope(&entry.id));
-        let existing_is_prompt = is_prompt_bind(&entry.id);
+        let existing_scoped = has_chord_context(&entry.id);
         if !entry.bindings.sequences().iter().any(|seq| {
-            sequences_conflict(candidate, candidate_is_prompt, seq, existing_is_prompt, same_scope, platform)
+            sequences_conflict(candidate, candidate_scoped, seq, existing_scoped, same_scope, platform)
         }) {
             continue;
         }
@@ -155,7 +153,7 @@ pub(super) fn check(entries: &[Entry], id: &str, candidate: &KeySequence) -> Con
             .sequences()
             .iter()
             .filter(|seq| {
-                !sequences_conflict(candidate, candidate_is_prompt, seq, existing_is_prompt, same_scope, platform)
+                !sequences_conflict(candidate, candidate_scoped, seq, existing_scoped, same_scope, platform)
             })
             .cloned()
             .collect();

@@ -264,7 +264,7 @@ pub(super) fn build_module() -> AnnotationsModule {
             None => pending::selection_dispatch_unloaded(s, ev, tx),
         },
         lc_selection_toolbar: |s, p, cx| match ui_split::ready_module(s) {
-            Some(um) => (um.selection_toolbar)(s, p, cx, HostCast::<App>::of()),
+            Some(um) => (um.selection_toolbar)(s, p, cx),
             None => { let _slot = s.kernel.slots.get(&ANNOTATIONS_SPLIT); None }
         },
         notes: build_notes_vtable(),
@@ -306,9 +306,10 @@ impl Notes {
     fn text_selection_unloaded(&self, s: &mut App, viewer: &str, dragging: bool, selected: Option<(&str, Range, bool)>, tx: &mut Tx) {
         if !s.is_active_comment_server(&self.inner.server) { return; }
         let Some((path, range, backward)) = (!dragging).then_some(selected).flatten() else {
-            pending::clear_pending_lc_selection(s); tx.live_only(); return;
+            pending::clear_pending_lc_selection(s, false); tx.live_only(); return;
         };
-        pending::record_lc_selection(s, selection::Offer { viewer: viewer.to_owned(), spot: self.spot(path), range, backward }, tx);
+        let offer = selection::Offer::new(s, self.spot(path), range, viewer, backward, None);
+        pending::record_lc_selection(s, offer, tx);
     }
 
     fn handoff_unloaded(&self, s: &mut App, path: &str, h: Handoff, tx: &mut Tx) {
@@ -330,6 +331,19 @@ impl Notes {
 
 #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
 impl LineNotes<App> for Notes {
+    fn selection_changed(&self, s: &mut App, viewer: &str, change: &rune::SelectionChange, selected: Option<(&str, Range, bool)>, tx: &mut Tx) {
+        if self.inner.surface != Surface::Review {
+            return self.text_selection(s, viewer, change.dragging(), selected, tx);
+        }
+        if !s.is_active_comment_server(&self.inner.server) { return; }
+        if !change.dragging() && let Some((path, range, backward)) = selected {
+            let offer = selection::Offer::new(s, self.spot(path), range, viewer, backward, change.selection());
+            super::selection_dispatch(s, selection::Event::Release(offer, tx.clock()), tx);
+        } else {
+            self.inner.selection_changed(s, viewer, change, selected, tx);
+        }
+    }
+
     fn text_selection(&self, s: &mut App, viewer: &str, dragging: bool, selected: Option<(&str, Range, bool)>, tx: &mut Tx) {
         if let Some(m) = ready_module(s) { (m.notes.text_selection)(self, s, viewer, dragging, selected, tx); }
         else { self.text_selection_unloaded(s, viewer, dragging, selected, tx); }

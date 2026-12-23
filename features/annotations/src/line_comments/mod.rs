@@ -42,7 +42,7 @@ use serde_json::Value;
 pub use cards::expire_pending_focus;
 pub use cards::{
     add_comment_with_id, clear_line_comments, focused_comment_id, focused_comment_id_matching,
-    open_line_comment_card, reattach_draft, remove_line_comment, remove_line_comment_card, set_focused_comment,
+    open_line_comment_card, collect_draft, reattach_draft, remove_line_comment, remove_line_comment_card, set_focused_comment,
     update_comment_by_id,
 };
 pub use editor::{
@@ -140,6 +140,10 @@ pub trait LineCommentsHost: QuoteHost + opencode_kernel::AppEnv {
     /// Store a submitted gutter comment independently of the prompt. Other hosts
     /// keep the original draft-only behavior.
     fn save_line_comment(&mut self, _spot: &Spot, _id: &str, _range: Range, _body: &str) -> bool {
+        false
+    }
+
+    fn save_review_context(&mut self, _sid: &str, _context: crate::selection_composer::ReviewContext, _body: &str) -> bool {
         false
     }
 

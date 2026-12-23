@@ -203,6 +203,13 @@ pub fn line_comment(host: &mut dyn LineCommentsHost, spot: &Spot, event: machine
             }
         }
     }
+    // When the Review editor disappears, Rune would otherwise move
+    // focus to an unrelated toolbar button or a nearby fold control.
+    if resolved.surface == Surface::Review && tx.focused().is_some_and(|k| k.starts_with("line-comment-field-"))
+        && host.line_comments().mode(&resolved).draft().is_none()
+    {
+        tx.blur();
+    }
     if host.line_comments().version_matching(&resolved.server, &resolved.session, |a, b| host.same_peer_key(a, b)) != before {
         tx.follow_edge();
     }

@@ -226,6 +226,6 @@ function attach(ctx, refresh, onRequest, onClose) {
         }, [ui.text(caption, { size: 12, color: "text-base", fadeOut: true, minW: 0, shrink: true }),
             ui.icon(state.kind === "failed" ? "refresh" : "select-chevron", { size: 14, color: "icon-weak" })]) };
     }
-    return { control, requestChoice, chooseRequest: (sid, doc) => choose(sid, doc, "request"), reset() { dispatch({ kind: "reset" }); onClose?.(); } };
+    return { control, choose, requestChoice, chooseRequest: (sid, doc) => choose(sid, doc, "request"), reset() { dispatch({ kind: "reset" }); onClose?.(); } };
 }
 module.exports = { attach };

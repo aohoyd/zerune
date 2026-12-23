@@ -10,6 +10,7 @@ pub(super) mod gaps;
 pub(crate) mod companion;
 pub(super) mod continuous;
 pub(super) mod viewed;
+pub(in crate::plugin_host) mod keyboard;
 mod keys;
 pub(super) mod selection;
 mod state;
@@ -40,6 +41,7 @@ use state::ServerOrigin;
 pub(crate) use state::{session_review, with_review_mut};
 
 pub use keys::key;
+pub(crate) use keyboard::review_keys_active;
 pub(crate) use keys::key_impl;
 pub(crate) use state::{open_review, open_review_impl, prepare_route, prepare_route_impl, stored_review_mode};
 pub use ui_view::view;
@@ -82,6 +84,11 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     #[cfg(not(target_arch = "wasm32"))]
     if vmx.half.is_builtin("review") {
         turns::install_count(ctx, obj);
+    }
+    if vmx.half.is_builtin("review") {
+        let shortcut = signal(ctx, vmx, keyboard::SIGNAL)?;
+        let key = ctx.key("ReviewKey");
+        ctx.obj_set(obj, key, shortcut);
     }
     // Handwritten opt-out (`rust: false`): maps any non-`"unified"` string to `DiffMode::Split`.
     let set_mode_server = vmx.half.server.clone();

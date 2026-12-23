@@ -129,10 +129,24 @@ pub enum Action {
 
 pub type Act<H> = Rc<dyn Fn(&mut H, Action, &mut Tx)>;
 
-fn submit(p: &Pal, cfg: &Row<'_>) -> El {
-    let label = t!("rune.selection.add");
-    let live = !matches!(cfg.phase, Phase::TooLong);
+fn submit(p: &Pal, cfg: &Row<'_>, review: bool) -> (El, Option<Action>) {
     let enter = Chord::new(ChordKey::Enter);
+    let add = t!("rune.selection.add");
+    let (label, action) = match cfg.phase {
+        Phase::Sending(_) | Phase::TooLong => (add, None),
+        Phase::Offer if review => (t!("ui.lineComment.add"), Some(Action::Edit)),
+        Phase::Editing(edit) | Phase::Failed(edit) if review => {
+            if edit.text.trim().is_empty() {
+                let hint = el().key("selection-enter").size(BUTTON, BUTTON).center()
+                    .help(add).help_keys(keymap::caps(enter)).help_above()
+                    .child(text("↵").font(FIELD).color(p.muted));
+                return (hint, None);
+            }
+            (t!("rune.selection.save"), Some(Action::Add))
+        }
+        _ => (add, Some(Action::Add)),
+    };
+    let live = !matches!(cfg.phase, Phase::TooLong);
     let glyph = if matches!(cfg.phase, Phase::Sending(_)) {
         rune_kit::Loader::new().size(16.0).build(&kit(p))
     } else {
@@ -153,9 +167,9 @@ fn submit(p: &Pal, cfg: &Row<'_>) -> El {
             Delivery::Steer => t!("ui.promptInput.steer"),
         },
         Phase::Failed(edit) if !edit.text.trim().is_empty() => t!("session.websearch.retry"),
-        _ => return button,
+        _ => return (button, action),
     };
-    button.help_row(send).help_keys(keymap::caps(enter.with(ChordMod::Primary)))
+    (button.help_row(send).help_keys(keymap::caps(enter.with(ChordMod::Primary))), action)
 }
 
 fn note(message: &str, p: &Pal) -> El {
@@ -176,6 +190,18 @@ pub fn row<H: 'static>(
     act: Act<H>,
     wire_field: impl FnOnce(El, bool) -> El,
     mentions: Option<El>,
+) -> El {
+    selection_row(p, layout, cfg, act, wire_field, mentions, false)
+}
+
+pub fn selection_row<H: 'static>(
+    p: &Pal,
+    layout: Layout,
+    cfg: Row<'_>,
+    act: Act<H>,
+    wire_field: impl FnOnce(El, bool) -> El,
+    mentions: Option<El>,
+    review: bool,
 ) -> El {
     let mut body = col()
         .key(KEY)
@@ -259,13 +285,10 @@ pub fn row<H: 'static>(
                 .on_press(move |s: &mut H, tx: &mut Tx| discard(s, Action::Discard, tx)),
         );
     }
-    let button = submit(p, &cfg);
-    let button = if matches!(cfg.phase, Phase::Sending(_) | Phase::TooLong) {
-        button.focusable(false)
-    } else {
-        // Like packages/desktop/features/annotations/src/quote/editor.rs, keep
-        // immediate delivery on the alternate shortcut. A click collects the draft.
-        button.on_press(move |s: &mut H, tx: &mut Tx| act(s, Action::Add, tx))
+    let (button, action) = submit(p, &cfg, review);
+    let button = match action {
+        Some(action) => button.on_press(move |s: &mut H, tx: &mut Tx| act(s, action, tx)),
+        None => button.focusable(false),
     };
     body.child(input.child(button)).children(mentions.map(|list| list.max_h(list_height - 8.0)))
 }

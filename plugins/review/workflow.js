@@ -19,6 +19,7 @@ function attach(ctx, env, panel, refresh) {
     env.forge = require("./forge_comments").attach(ctx, env, refresh);
     env.bases = require("./branch_picker").attach(ctx, refresh, env.forge.select, env.forge.reset);
     env.threads = require("./local_comments").attach(ctx, env, refresh);
+    env.keys = require("./shortcuts").attach(ctx, env, panel);
     const requests = require("./ext_requests").attach(ctx, panel, env);
     env.Diff.RevealLocal.Connect((sid, path, clearFilter) => {
         if (Sessions.Routed()?.id !== sid) return;

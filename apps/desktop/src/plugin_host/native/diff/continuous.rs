@@ -45,6 +45,7 @@ pub(in crate::plugin_host::native) fn bind(ctx: &mut HostCtx<'_>, obj: Val, owne
             };
             app.later(Box::new(move |app, tx| {
                 if !origin.matches(app) { return; }
+                let mut picked_file = false;
                 let mut apply = |sr: &mut SessionReview| {
                     // A publication or deletion discovered during rendering can
                     // arrive after a native hunk click. Never replay that pick.
@@ -54,14 +55,25 @@ pub(in crate::plugin_host::native) fn bind(ctx: &mut HostCtx<'_>, obj: Val, owne
                             sr.pick_comment(path, id);
                             if let Some(token) = token { sr.begin_target_reveal(token); }
                         }
-                        (Some(path), None) => sr.pick_file(path),
+                        (Some(path), None) => {
+                            // File jumps reset the keyboard cursor. In Continuous
+                            // the previous file is still mounted and selectable.
+                            let doc = sr.display_mut();
+                            doc.state.set_selection(None);
+                            doc.state.set_cursor(None);
+                            sr.pick_file(path);
+                            picked_file = true;
+                        }
                         (None, Some(id)) => sr.remove_comment(id),
                         _ => return,
                     }
                     tx.instant();
                 };
                 match &owner {
-                    Owner::Session(sid) => super::with_review_mut(app, sid, apply),
+                    Owner::Session(sid) => {
+                        super::with_review_mut(app, sid, apply);
+                        if picked_file { super::keyboard::clear_offer(app, sid, tx); }
+                    }
                     Owner::Custom(id) => {
                         super::super::custom_diff::flush_pending(app);
                         if let Some(e) = app.kernel.slots.get_mut(&super::super::custom_diff::CUSTOM_DIFFS)

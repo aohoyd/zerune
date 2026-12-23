@@ -186,6 +186,7 @@ fn prepare(
     Ok(review::Comment {
         id: format!("forge-{:x}", Sha1::digest(identity.to_string())),
         source_id: Some(source.as_str().into()),
+        after_id: None,
         snapshot: context.snapshot(super::server(app), sid.into()),
         author,
         body,

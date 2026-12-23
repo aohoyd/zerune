@@ -9,6 +9,7 @@ use super::{LineCommentsHost, Range, Spot, machine};
 mod composer;
 use composer::Payload;
 pub(super) use composer::edit_selected;
+pub use composer::{ReviewExcerpt, attach_review_text, edit_review, offer_review};
 
 /// Unique even ASCII `WakeKey` (`b"lnc_sel0"`, LSB `0`) for line-comment selection-settle timers.
 const SELECTION_WAKE_KEY: WakeKey = WakeKey::new(0x6c6e_635f_7365_6c30);
@@ -51,6 +52,7 @@ impl<T> State<T> {
 pub enum Event<T = Offer> {
     Press,
     Release(T, f64),
+    Show(T),
     Tick(f64),
     Clear,
     Add,
@@ -65,6 +67,7 @@ pub enum Effect<T> {
 
 pub fn step<T>(state: &mut State<T>, event: Event<T>) -> Effect<T> {
     match event {
+        Event::Show(offer) => *state = State::Shown(offer),
         Event::Press => *state = State::Pressing,
         Event::Clear => *state = State::Idle,
         Event::Release(offer, now) => {

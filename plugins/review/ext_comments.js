@@ -20,7 +20,7 @@ function discussionBody(c) {
 }
 
 // Keep the original request coordinates on the note even if the live excerpt has moved.
-function attachDiscussion(ctx, sid, r, e, c) {
+function attachDiscussion(ctx, sid, r, e, c, action) {
     const composer = ctx.GetService("Composer"), i18n = ctx.GetService("I18n");
     if (ctx.GetService("Sessions").Routed()?.id !== sid || !composer.Quotable()) return;
     const snapshot = c.snapshot;
@@ -38,7 +38,7 @@ function attachDiscussion(ctx, sid, r, e, c) {
         if (cards.size >= 256) cards.delete(cards.keys().next().value);
         cards.set(c.id, id);
     }
-    composer.Focus();
+    if (action !== "collect") composer.Focus();
 }
 
 function attach(ctx, refresh) {
@@ -67,7 +67,7 @@ function attach(ctx, refresh) {
         }
         refresh();
     }
-    async function actions(sid, api, selected, currentView) {
+    async function actions(sid, api, selected, currentView, action) {
         const c = comments.ReviewList(sid, selected.snapshot.review.url).find((c) => c.id === selected.id);
         if (!c) return;
         const pin = ["pinned", "pinnedSent"].includes(c.visibility) ? "unpin" : "pin";
@@ -77,7 +77,10 @@ function attach(ctx, refresh) {
                 value: "publish",
                 label: tr(c.publication.kind === "posted" ? "viewPost" : "post"),
             });
-        const choice = await dialog.SelectAsync({ title: tr("actions"), body: c.body, options });
+        if (action === "collect") return comments.ReviewAction(c.id, action);
+        const direct = {attach: "attach", edit: "edit", pin, post: "publish"}[action];
+        if (action === "resolve" || (direct && !options.some(o => o.value === direct))) return;
+        const choice = direct || await dialog.SelectAsync({ title: tr("actions"), body: c.body, options });
         if (!choice || !currentView()) return;
         if (choice === "publish") api.publishComment(sid, c);
         else if (choice === "edit") {
@@ -126,7 +129,7 @@ function attach(ctx, refresh) {
             if (!currentView()) return;
             const draft = event => drafts.Get()?.act(r.reference, event);
             if (c?.author.kind === "forge") {
-                const choice = ["attach", "reply"].includes(event.action) ? event.action : await dialog.SelectAsync({
+                const choice = ["collect", "attach", "reply"].includes(event.action) ? event.action : await dialog.SelectAsync({
                     title: heading(c), body: discussionBody(c), options: [
                         ...(c.canReply ? [{value: "reply", label: i18n.T("forge.reply")}] : []),
                         {value: "open", label: i18n.T("forge.open")},
@@ -136,9 +139,9 @@ function attach(ctx, refresh) {
                 if (!currentView()) return;
                 if (choice === "open") system.OpenExternal(c.url || r.url);
                 if (choice === "reply" && c.canReply) draft({kind: "reply", id: c.id});
-                if (choice === "attach" && c.attach) {
+                if ((choice === "attach" || choice === "collect") && c.attach) {
                     if (board) draft({kind: "discuss", id: c.id});
-                    else attachDiscussion(ctx, sid, r, e, c);
+                    else attachDiscussion(ctx, sid, r, e, c, choice);
                 }
                 return;
             }
@@ -148,7 +151,7 @@ function attach(ctx, refresh) {
                     return draft({kind: "inline", path: event.path, side: event.side, first: event.first, last: event.last});
                 return;
             }
-            if (c) return actions(sid, api, c, currentView);
+            if (c) return actions(sid, api, c, currentView, event.action);
             if (!event.value && event.path && event.side && event.first && event.last) {
                 const f = e.fileRefs[event.path];
                 if (f) return add(sid, r, {
@@ -161,6 +164,7 @@ function attach(ctx, refresh) {
                 }, currentView);
             }
         }
+        e.refreshComments = () => currentView() && api.retryDiscussions(sid, r.reference);
         if (!e.renderThreads) e.renderThreads = require("./request_threads").attach(e, refresh,
             board ? thread => drafts.Get()?.act(r.reference, {kind: "focus", thread, path: e.active}) : null);
         e.renderThreads(r, records, heading, onAnnotation, board && changes.Get()?.target, board);

@@ -7,7 +7,8 @@ const ui = require("@opencode/ui");
 function state(env, sid) {
     const saved = env.reading.Get(sid);
     if (saved.mode !== "continuous") return {kind: "single"};
-    return {kind: saved.comments && (!env.request || env.request.threads) ? "comments" : "continuous"};
+    return saved.comments && (!env.request || env.request.threads) ?
+        {kind: "comments", previous: saved.previous || "continuous"} : {kind: "continuous"};
 }
 
 function step(current, event) {
@@ -15,7 +16,8 @@ function step(current, event) {
         case "single": return {mode: "single", comments: false};
         case "continuous": return {mode: "continuous", comments: false};
         case "comments": return {mode: "continuous", comments: true};
-        case "toggle": return {mode: "continuous", comments: current.kind !== "comments"};
+        case "toggle": return current.kind === "comments" ? {mode: current.previous, comments: false} :
+            {mode: "continuous", comments: true, previous: current.kind};
         case "reveal": return current.kind === "comments" ? {comments: false} : null;
         case "expand":
         case "collapse":
@@ -165,7 +167,7 @@ function navigation(env, sid, doc, order, active, threads) {
     const index = threads?.picked ? ids.indexOf(threads.picked.id) : first;
     const length = ids.length;
     return {
-        index, length,
+        ids, index, length,
         previous: length ? ids[(index + length - 1) % length] : null,
         next: length ? ids[(index + 1) % length] : null,
         focus: id => env.request ? env.request.focusThread(id) : env.threads.focusThread(sid, id, doc),

@@ -17,8 +17,11 @@ use crate::quote::comment::{Anchor, Field};
 use crate::{LineCommentsHost, QuoteHost, Range, Surface, quote};
 
 mod editor;
+mod review;
+pub use review::{Submit, save_review};
 pub use editor::{escape, poll, view};
 pub use editor::{outside, placement};
+pub(crate) use review::review_line;
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Owner {
@@ -26,7 +29,14 @@ pub struct Owner {
     pub session: String,
 }
 
+#[derive(Clone)]
+pub enum ReviewContext {
+    File(String),
+    FollowUp(String),
+}
+
 pub enum Source {
+    Review(ReviewContext),
     Watched(quote::Origin),
     Terminal { workspace: String, tab: String },
     File { path: String, surface: Surface, range: Range, lines: Option<Box<str>> },
@@ -40,10 +50,14 @@ pub enum Kind {
 }
 
 impl Source {
+    pub fn is_review(&self) -> bool {
+        matches!(self, Self::Review(_) | Self::File { surface: Surface::Review, .. })
+    }
+
     pub fn kind(&self) -> Kind {
         match self {
             Self::Watched(_) | Self::Terminal { .. } => Kind::Quote,
-            Self::File { .. } => Kind::File,
+            Self::File { .. } | Self::Review(_) => Kind::File,
         }
     }
 }
@@ -104,7 +118,13 @@ impl Draft {
     pub fn prompt(&self) -> PromptComment {
         let body = self.edit.text.trim();
         let source = match &self.capture.source {
-            Source::Watched(quote::Origin::Timeline) => None,
+            Source::Review(ReviewContext::File(path)) => {
+                return FileComment {
+                    path: path.clone(), origin: Some(Surface::Review.origin()), comment: body.into(),
+                    ..Default::default()
+                }.into();
+            }
+            Source::Review(ReviewContext::FollowUp(_)) | Source::Watched(quote::Origin::Timeline) => None,
             Source::Watched(quote::Origin::MarkdownFile { path, .. }) => Some(quote::file_source(path)),
             Source::Terminal { .. } => Some(opencode_kit::quote::source(
                 opencode_i18n::t!("plugin.terminal.quote.label"), "terminal", "the terminal",
@@ -214,6 +234,7 @@ pub enum Effect {
     None,
     Full,
     TooLong,
+    NoExcerpt,
     Focus,
     Add(Box<Draft>),
     Send(Attempt),
@@ -262,6 +283,7 @@ pub fn visible(host: &dyn QuoteHost) -> Option<&Draft> {
 pub fn can_escape(host: &dyn QuoteHost) -> bool {
     match current(host) {
         Some(State::Editing(d)) if d.edit.text.is_empty() => true,
+        Some(State::Editing(d) | State::Failed { draft: d, .. }) if d.capture.source.is_review() => true,
         Some(State::Editing(d) | State::Failed { draft: d, .. }) => {
             matches!(d.field.mention, quote::comment::Mention::Loading { .. } | quote::comment::Mention::Open { .. })
         }
@@ -388,6 +410,7 @@ impl State {
         let Some(draft) = self.draft() else { return 0 };
         let capture = &draft.capture;
         let source = match &capture.source {
+            Source::Review(ReviewContext::File(path) | ReviewContext::FollowUp(path)) => path.capacity(),
             Source::Watched(quote::Origin::Timeline) => 0,
             Source::Watched(quote::Origin::MarkdownFile { path, scroll_key }) => path.capacity() + scroll_key.capacity(),
             Source::Terminal { workspace, tab } => workspace.capacity() + tab.capacity(),
@@ -419,7 +442,8 @@ fn step(seq: &mut rune::machine::Seq, state: &mut State, event: Event<'_>) -> Ef
                 return Effect::TooLong;
             }
             if capture.text.trim().is_empty() {
-                return Effect::None;
+                if !capture.source.is_review() { return Effect::None; }
+                if !matches!(action, Action::Edit) { return Effect::NoExcerpt; }
             }
             *state = Editing(Box::new(Draft {
                 id: seq.next(),
@@ -438,6 +462,11 @@ fn step(seq: &mut rune::machine::Seq, state: &mut State, event: Event<'_>) -> Ef
                 draft.edit.focused = true;
             }
             (current, Effect::Focus)
+        }
+        (current @ (Editing(_) | Failed { .. }), Event::Act(Action::Add | Action::Send(_)))
+            if current.draft().is_some_and(|d| d.capture.source.is_review() && d.capture.text.trim().is_empty()) =>
+        {
+            (current, Effect::NoExcerpt)
         }
         (Editing(draft) | Failed { draft, .. }, Event::Act(Action::Add)) => (Idle, Effect::Add(draft)),
         (Editing(draft) | Failed { draft, .. }, Event::Act(Action::Send(attempt))) => {

@@ -4,7 +4,7 @@ use rune::Tx;
 use serde_json::json;
 use std::rc::Rc;
 
-use super::super::{method, with_app};
+use super::{ServerKey, active_target_ref, same_server_context, super::{method, with_app}};
 use crate::line_comments::{
     LINE_COMMENTS,
     review::{
@@ -38,6 +38,17 @@ pub enum Change {
         id: String,
         action: Action,
     },
+    Draft {
+        server: ServerKey,
+        sid: String,
+        id: String,
+        action: DraftAction,
+    },
+}
+
+pub enum DraftAction {
+    Attach,
+    Collect,
 }
 
 pub enum Action {
@@ -47,7 +58,7 @@ pub enum Action {
     Edit(String),
     Remove,
     Attach,
-    AttachDraft(String),
+    Collect,
     Send,
 }
 
@@ -124,6 +135,17 @@ pub fn apply(app: &mut App, change: Change, tx: &mut Tx) {
                 Err(error) => done.reject(format!("Could not save review comment: {error}")),
             })));
         }
+        Change::Draft { server, sid, id, action } => {
+            if !same_server_context(app, &server) || app.active_session_id() != Some(&sid) {
+                return;
+            }
+            match action {
+                DraftAction::Attach => crate::line_comments::reattach_draft(app, &sid, &id, tx),
+                DraftAction::Collect => {
+                    opencode_feature_annotations::line_comments::collect_draft(app, &sid, &id, tx);
+                }
+            }
+        }
         Change::Action { id, action } => {
             let store = &mut app.kernel.slots.get_mut(&LINE_COMMENTS).reviews;
             match action {
@@ -143,7 +165,7 @@ pub fn apply(app: &mut App, change: Change, tx: &mut Tx) {
                     }
                 }
                 Action::Remove => review::close(app, &id, review::Close::Remove),
-                Action::AttachDraft(sid) => crate::line_comments::reattach_draft(app, &sid, &id, tx),
+                Action::Collect => crate::line_comments::local::attach_to_draft(app, &id, false, tx),
                 Action::Attach => crate::line_comments::local::attach_existing(app, &id, tx),
                 Action::Send => {
                     if !app.send_review_comment(&id, tx) {
@@ -232,6 +254,7 @@ pub(crate) fn make_comment(
     Ok(review::Comment {
         id,
         source_id: None,
+        after_id: None,
         created_at: *app.now_ms,
         body,
         author,
@@ -390,15 +413,24 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
             with_app("Comments:ReviewAction", |app| {
                 let store = app.kernel.slots.get(&LINE_COMMENTS);
                 let Some(c) = store.reviews.get(&id) else {
-                    if action == "attach"
-                        && let Some(sid) = app.active_session_id()
-                        && store.session(&app.comment_server_for_session(sid), sid).is_some_and(|s| s.list().iter().any(|c| c.id == id))
-                    {
-                        let action = Action::AttachDraft(sid.into());
-                        cx::ask(&plugin, Request::ReviewChange(Box::new(Change::Action { id, action })));
-                        return Ok(Val::bool(true));
+                    let action = match action.as_str() {
+                        "attach" => DraftAction::Attach,
+                        "collect" => DraftAction::Collect,
+                        _ => return Ok(Val::bool(false)),
+                    };
+                    let Some((server, sid)) = active_target_ref(app) else {
+                        return Ok(Val::bool(false));
+                    };
+                    if !store.session(server, sid).is_some_and(|s| s.list().iter().any(|c| c.id == id)) {
+                        return Ok(Val::bool(false));
                     }
-                    return Ok(Val::bool(false));
+                    cx::ask(&plugin, Request::ReviewChange(Box::new(Change::Draft {
+                        server: server.clone(),
+                        sid: sid.into(),
+                        id,
+                        action,
+                    })));
+                    return Ok(Val::bool(true));
                 };
                 if c.source_id.is_some() || !app.active_session_id().is_some_and(|sid| {
                     c.snapshot.belongs_to(&server(app), sid) && match &c.snapshot {
@@ -414,6 +446,7 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
                     "pin" => Action::Pin,
                     "unpin" => Action::Unpin,
                     "remove" => Action::Remove,
+                    "collect" if c.resolution == review::Resolution::Open => Action::Collect,
                     "attach" if c.resolution == review::Resolution::Open => Action::Attach,
                     "send" => Action::Send,
                     "edit" => match text.filter(|t| !t.trim().is_empty()) {

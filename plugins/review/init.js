@@ -83,12 +83,14 @@ module.exports = plugin.defineWindow((ctx) => {
         mobile: { title: I18n.T("mobile.title", { count: 0 }), order: 10, kind: "tab" },
         onFocus(props) { env.forge.focus(props.sessionId); },
         onClose(props) {
+            env.keys.close(props.sessionId);
             env.turns.close(props.sessionId);
             if (props.sessionId !== "board" && props.sessionId === Sessions.Routed()?.id) env.bases.reset();
             if (props.sessionId !== "board") env.threads.forget(props.sessionId);
             requests.release(props.sessionId);
         },
         render(view, props) {
+            env.keys.close(props.sessionId);
             const history = env.turns.render(view, props);
             if (history) return history;
             const source = requests.source(view, props);

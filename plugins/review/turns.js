@@ -4,9 +4,18 @@ const ui = require("@opencode/ui");
 
 const idle = { kind: "idle" };
 function step(state, event) {
-    if (event.kind === "close") return idle;
-    if (state.kind === "mounted" && state.id === event.id) return state;
-    return {kind: "mounted", id: event.id, env: event.env};
+    if (event.kind === "close") return [idle];
+    if (event.kind === "mount") {
+        const next = {kind: "mounted", id: event.id, env: event.env};
+        if (state.kind === "seeking" && state.token === event.token &&
+            state.env.turn.sid === event.env.turn.sid && state.path === event.path) {
+            return [next, state];
+        }
+        return [next];
+    }
+    if (state.kind === "idle") return [state];
+    if (event.kind === "edge") return [{...state, ...event, kind: "seeking"}];
+    return [{kind: "mounted", id: state.id, env: state.env}];
 }
 
 // packages/desktop/plugins/review/init.js renders the active source. Only
@@ -29,10 +38,12 @@ function attach(ctx, local, panel, requests) {
     let state = idle;
     let source = idle;
     function dispatch(event) {
-        state = step(state, event);
+        const [next, edge] = step(state, event);
+        state = next;
+        if (edge) event.preview.ReviewEdge(edge.path, edge.forward);
     }
     function close(sid) {
-        if (state.kind === "mounted" && (!sid || state.env.turn.sid === sid)) dispatch({kind: "close"});
+        if (state.kind !== "idle" && (!sid || state.env.turn.sid === sid)) dispatch({kind: "close"});
     }
     local.Sessions.RoutedChanged.Connect(() => close());
     ctx.Disposing.Connect(() => close());
@@ -100,18 +111,30 @@ function attach(ctx, local, panel, requests) {
         const preview = doc.TurnReviewDocument(info.token);
         if (!preview) return;
         const viewKey = "turn:" + info.document;
-        const current = () => state.kind === "mounted" && state.id === info.document;
+        const current = () => state.id === info.document;
         const action = (name, value) => {
             if (current()) doc.TurnReviewAction(info.token, name, value);
         };
         const focus = path => {
             if (!current()) return;
+            dispatch({kind: "cancel"});
             preview.PickReview(path);
             if (info.continuous) preview.Focus(path);
             else action("single", path);
         };
         const request = {
-            viewKey, focus, notices: () => undefined,
+            viewKey, current, focus, notices: () => undefined,
+            edge(path, forward) {
+                if (!current()) return;
+                const active = preview.Active();
+                if (info.continuous || path === active) {
+                    if (path !== active || state.kind === "seeking") focus(path);
+                    return preview.ReviewEdge(path, forward);
+                }
+                // Other files have only metadata until the replacement preview mounts.
+                dispatch({kind: "edge", token: info.token, path, forward});
+                action("single", path);
+            },
             contextNotice: () => null,
             mounted: order => order,
             bindNavigation(order, previous, next) {
@@ -128,6 +151,7 @@ function attach(ctx, local, panel, requests) {
             Get: () => ({mode: info.continuous ? "continuous" : "single",
                 continuousExpand: local.expand.Get().expandMode}),
             Set(_, next) {
+                if (current()) dispatch({kind: "cancel"});
                 if ((next.mode === "continuous") !== info.continuous)
                     action(next.mode, preview.Active());
                 else local.expand.Set({expandMode: next.continuousExpand});
@@ -135,7 +159,8 @@ function attach(ctx, local, panel, requests) {
         };
         const env = {docs: {[viewKey]: preview}, docOrder: [], cache: {}, request, reading,
             turn: {sid, doc}, filter};
-        dispatch({kind: "mount", id: info.document, env});
+        dispatch({kind: "mount", id: info.document, env, token: info.token,
+            path: info.continuous ? undefined : preview.Active(), preview});
         return env;
     }
 
@@ -162,7 +187,7 @@ function attach(ctx, local, panel, requests) {
                 requests.hostedGeneration(sid) === hosted) requests.selectLocal(sid);
         });
         if (info.document) {
-            const env = state.kind === "mounted" && state.id === info.document ?
+            const env = state.id === info.document ?
                 state.env : mounted(sid, doc, info);
             if (env) {
                 // Only handles and metadata outlive a render. Both the toolbar
@@ -189,7 +214,7 @@ function attach(ctx, local, panel, requests) {
         const info = doc?.TurnReview?.();
         if (info?.selected) doc.TurnReviewAction(info.token, "git");
     }
-    return {render, title, close, gitSource};
+    return {render, title, choose, close, gitSource};
 }
 
 module.exports = {attach};

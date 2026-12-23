@@ -200,7 +200,8 @@ fn overlays_and_shortcuts(s: &mut App, ev: &KeyEvent, tx: &mut Tx, include_panel
             || crate::escape::key(s, ev, tx)
             || s.add_key(ev, tx);
     }
-    crate::panels::maximize::key(s, ev, tx)
+    crate::panels::move_focus(s, ev, tx)
+        || crate::panels::maximize::key(s, ev, tx)
         || (include_panels && s.panels_key(ev, tx))
         || (include_panels && s.opening.is_none() && s.question_key(ev, tx))
         || s.add_key(ev, tx)

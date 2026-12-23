@@ -72,9 +72,23 @@ pub(super) fn dispatch(app: &mut App, event: Event<'_>, tx: &mut Tx) -> bool {
         Event::Edited | Event::Dismiss | Event::Discard => None,
         Event::Dispatched { .. } | Event::Settled { .. } => return false,
     };
-    if matches!(action, Some(Action::Add)) && draft_key(app).is_none() {
-        return false;
-    }
+    let event = if matches!(action, Some(Action::Add)) {
+        match composer::save_review(app) {
+            composer::Submit::Saved => Event::Discard,
+            composer::Submit::Unavailable => {
+                crate::status_toast::fail(app, opencode_i18n::t!("rune.selection.save"),
+                    opencode_i18n::t!("rune.selection.unavailable"));
+                return false;
+            }
+            composer::Submit::Attach if draft_key(app).is_none() => return false,
+            composer::Submit::Attach => event,
+        }
+    } else { event };
+    let attach_from_review = matches!(&event, Event::Activate { capture, action: Action::Add, .. }
+        if capture.source.is_review());
+    let return_to_review = matches!(event, Event::Discard | Event::Dismiss)
+        && tx.focused() == Some(FIELD_KEY)
+        && composer::visible(app).is_some_and(|d| d.capture.source.is_review());
     let effect = composer::route(app, event);
     match effect {
         Effect::None => return false,
@@ -86,16 +100,28 @@ pub(super) fn dispatch(app: &mut App, event: Event<'_>, tx: &mut Tx) -> bool {
             crate::status_toast::say(app, opencode_i18n::t!("session.quote.tooLong"), "");
             return false;
         }
+        Effect::NoExcerpt => {
+            crate::status_toast::fail(app, opencode_i18n::t!("rune.selection.add"),
+                opencode_i18n::t!("rune.selection.noExcerpt"));
+            return false;
+        }
         Effect::Focus => {
             app.set_composer_focused(false);
             tx.focus(FIELD_KEY, tx.by_keys());
         }
         Effect::Add(draft) => {
-            draft.attach(app, tx);
+            if let composer::Source::Review(composer::ReviewContext::FollowUp(id)) = &draft.capture.source {
+                // Empty Enter collects the existing comment with its file and range.
+                if !opencode_feature_annotations::line_comments::collect_draft(app, &draft.capture.owner.session, id, tx) {
+                    crate::line_comments::local::attach_to_draft(app, id, false, tx);
+                }
+            } else {
+                draft.attach(app, tx);
+            }
             crate::plugin_host::services::composer_state::on_composer_edit(app);
             tx.clear_text_selection();
             tx.follow_edge();
-            if app.auto_focus_composer(tx) {
+            if !attach_from_review && app.auto_focus_composer(tx) {
                 app.focus_composer(tx);
             }
         }
@@ -103,7 +129,12 @@ pub(super) fn dispatch(app: &mut App, event: Event<'_>, tx: &mut Tx) -> bool {
             tx.clear_text_selection();
             send(app, attempt, tx);
         }
-        Effect::Closed => tx.clear_text_selection(),
+        Effect::Closed => {
+            tx.clear_text_selection();
+            // The diff handles keys without a focused child. Otherwise Rune
+            // restores the first tab stop in the panel when the field unmounts.
+            if return_to_review { tx.blur(); }
+        }
         Effect::Redraw => {}
     }
     true

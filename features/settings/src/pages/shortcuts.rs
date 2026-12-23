@@ -487,7 +487,7 @@ fn key_impl(s: &mut dyn SettingsHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
             }
             let prefix = s.settings_pages().shortcuts.capture.prefix();
             if prefix.is_empty()
-                && Bind::by_id(&id).is_some_and(Bind::is_prompt)
+                && Bind::by_id(&id).is_some_and(Bind::needs_prompt_guard)
                 && !valid_prompt_first_stroke(chord)
             {
                 s.toast_say(t!("rune.settings.shortcuts.promptNeedsModifier").into(), String::new());

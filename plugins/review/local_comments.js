@@ -243,13 +243,13 @@ function attach(ctx, env, refresh) {
         if (pick) reset();
         const auto = changed.has(current) || groups.has(current) ? current : paths[0] || extras[0] || (general.length ? virtual : null);
         const active = pick && groups.has(pick) ? pick : auto;
-        function attachToChat(id) {
+        function attachToChat(id, action = "attach") {
             if (!fresh()) return;
             env.forge.post.cancel();
             const c = byId.get(id);
-            if (c?.forge) return env.forge.action(sid, doc, c, "attach");
+            if (c?.forge) return env.forge.action(sid, doc, c, action);
             if (sessions.Routed()?.id === sid && (byId.get(id)?.file || owns(sid, reference)))
-                comments.ReviewAction(id, "attach");
+                comments.ReviewAction(id, action);
         }
         function resolve(id) {
             if (!owns(sid, reference)) return;
@@ -315,7 +315,7 @@ function attach(ctx, env, refresh) {
                 if (event.action === "confirm") return env.forge.post.confirm(c.id, event.ticket);
                 return env.forge.saved(sid, doc, c);
             }
-            if (event.action === "attach") return attachToChat(c.id);
+            if (event.action === "attach" || event.action === "collect") return attachToChat(c.id, event.action);
             const open = safely(() => jump(sid, reference, c));
             if (event.path || event.action === "source") return open();
             const post = env.forge.postLabel(sid, doc);
@@ -323,6 +323,18 @@ function attach(ctx, env, refresh) {
             const text = c.file ? c.comment : c.body;
             const destination = post && env.forge.destination(sid, doc);
             const request = post ? null : env.bases.requestChoice(sid, doc);
+            if (event.action === "resolve") {
+                if (!c.file) resolve(c.id);
+                return;
+            }
+            if (event.action === "pin") {
+                if (!c.file && owns(sid, reference)) {
+                    const pinned = c.visibility === "pinned" || c.visibility === "pinnedSent";
+                    comments.ReviewAction(c.id, pinned ? "unpin" : "pin");
+                    refresh();
+                }
+                return;
+            }
             const answer = event.action === "edit" ? "edit" : await dialog.SelectAsync({
                 title : tr("actions"),
                 body : request?.status ? text + "\n\n" + request.status : text,

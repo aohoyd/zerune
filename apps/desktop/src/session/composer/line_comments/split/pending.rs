@@ -604,16 +604,6 @@ fn start_deferred_loads(s: &mut App, load_ann: bool, load_ui: bool, tx: &mut Tx)
     }
 }
 
-pub(super) fn clear_pending_lc_selection(s: &mut App) {
-    if s.kernel.slots.try_get_mut_untracked(&ANNOTATIONS_SPLIT).is_some_and(|st| {
-        let had = st.lazy.pending_lc_selection.take().is_some();
-        if had && st.lazy.active_modal().is_none() { restore_unstarted_phase(st); super::ui_split::restore_unstarted_phase(st); }
-        had
-    }) {
-        s.kernel.slots.touch(&ANNOTATIONS_SPLIT);
-    }
-}
-
 pub(super) fn record_lc_handoff(s: &mut App, spot: Spot, handoff: Handoff, tx: &mut Tx) {
     if s.kernel.slots.try_untracked(&ANNOTATIONS_SPLIT).is_some_and(super::ui_split::is_any_stale) { return; }
     let (origin, draft_dir) = capture_deferred_origin(s);
@@ -636,21 +626,36 @@ pub(super) fn clear_pending_lc_handoff(s: &mut App) {
     }
 }
 
+pub(super) fn clear_pending_lc_selection(s: &mut App, clear_handoff: bool) -> bool {
+    let Some(st) = s.kernel.slots.try_get_mut_untracked(&ANNOTATIONS_SPLIT) else { return false };
+    let selection = st.lazy.pending_lc_selection.take().is_some();
+    let handoff = clear_handoff && st.lazy.pending_lc_handoff.take().is_some();
+    if !selection && !handoff { return false; }
+    if st.lazy.active_modal().is_none() { restore_unstarted_phase(st); super::ui_split::restore_unstarted_phase(st); }
+    s.kernel.slots.touch(&ANNOTATIONS_SPLIT);
+    true
+}
+
 pub(super) fn selection_dispatch_unloaded(s: &mut App, event: selection::Event, tx: &mut Tx) -> bool {
     match event {
         selection::Event::Clear | selection::Event::Press => {
-            let clear_handoff = matches!(event, selection::Event::Clear);
-            let had = {
-                let Some(st) = s.kernel.slots.try_get_mut_untracked(&ANNOTATIONS_SPLIT) else { return false };
-                let a = st.lazy.pending_lc_selection.take().is_some();
-                let b = clear_handoff && st.lazy.pending_lc_handoff.take().is_some();
-                if (a || b) && st.lazy.active_modal().is_none() { restore_unstarted_phase(st); super::ui_split::restore_unstarted_phase(st); }
-                a || b
-            };
-            if had { s.kernel.slots.touch(&ANNOTATIONS_SPLIT); }
-            had
+            let had = clear_pending_lc_selection(s, matches!(event, selection::Event::Clear));
+            let active = s.kernel.slots.untracked(&LINE_COMMENTS).selection.is_active()
+                && selection::dispatch(s, event, tx);
+            active || had
         }
-        selection::Event::Release(offer, _) => { record_lc_selection(s, offer, tx); true }
+        selection::Event::Show(_) | selection::Event::Release(_, _) => {
+            // Keep the offer available to C while loading. Replaying a second copy
+            // after focus or Escape would reopen the dismissed toolbar.
+            clear_pending_lc_selection(s, false);
+            let st = s.kernel.slots.untracked(&ANNOTATIONS_SPLIT);
+            if super::ui_split::is_any_stale(st) { return false; }
+            let ann = can_start_or_retry(st.phase, &st.slot);
+            let ui = can_start_or_retry(st.ui.phase, &st.ui.slot);
+            let changed = selection::dispatch(s, event, tx);
+            start_deferred_loads(s, ann, ui, tx);
+            changed
+        }
         selection::Event::Tick(_) | selection::Event::Add => false,
     }
 }

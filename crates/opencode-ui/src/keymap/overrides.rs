@@ -140,25 +140,25 @@ pub fn version() -> u64 {
     VERSION.load(Ordering::Acquire)
 }
 
-fn single_keybind(kb: &KeyBindings, is_prompt: bool) -> Keybind {
+fn single_keybind(kb: &KeyBindings, guard_prompt: bool) -> Keybind {
     let singles: Vec<Chord> = kb
         .sequences()
         .iter()
         .filter(|seq| seq.len() == 1)
         .map(|seq| seq.chords()[0])
-        .filter(|&chord| !is_prompt || valid_prompt_first_stroke(chord))
+        .filter(|&chord| !guard_prompt || valid_prompt_first_stroke(chord))
         .collect();
     Keybind::from(singles.as_slice())
 }
 
-fn push_chords(km: &mut Keymap, id: &str, kb: &KeyBindings, is_prompt: bool) {
+fn push_chords(km: &mut Keymap, id: &str, kb: &KeyBindings, bind: Option<Bind>) {
     for seq in kb.sequences().iter().filter(|seq| seq.len() >= 2) {
-        if is_prompt && seq.chords().first().is_some_and(|&c| !valid_prompt_first_stroke(c)) {
+        if bind.is_some_and(Bind::needs_prompt_guard) && !valid_prompt_first_stroke(seq.chords()[0]) {
             continue;
         }
         let binding = KeyBinding::new(seq.clone(), id);
-        let binding = if is_prompt {
-            let Ok(scoped) = binding.when_str("prompt") else {
+        let binding = if let Some(context) = bind.and_then(Bind::chord_context) {
+            let Ok(scoped) = binding.when_str(context) else {
                 continue;
             };
             scoped
@@ -232,9 +232,8 @@ pub fn apply(map: &BTreeMap<String, String>) {
         for b in rows {
             let parsed = saved(b.id).and_then(|spec| KeyBindings::parse_alternatives(spec).ok());
             if let Some(kb) = parsed {
-                let is_prompt = b.bind.is_prompt();
-                table.push(Some(Arc::new(single_keybind(&kb, is_prompt))));
-                push_chords(&mut chords, b.id, &kb, is_prompt);
+                table.push(Some(Arc::new(single_keybind(&kb, b.bind.needs_prompt_guard()))));
+                push_chords(&mut chords, b.id, &kb, Some(b.bind));
                 bindings.push((b.id.to_owned(), kb));
             } else {
                 table.push(None);
@@ -270,7 +269,7 @@ pub fn apply(map: &BTreeMap<String, String>) {
         let Ok(kb) = KeyBindings::parse_alternatives(spec) else {
             continue;
         };
-        push_chords(&mut chords, &resolved, &kb, false);
+        push_chords(&mut chords, &resolved, &kb, None);
         commands.push((resolved.clone(), Arc::new(single_keybind(&kb, false))));
         bindings.push((resolved, kb));
     }

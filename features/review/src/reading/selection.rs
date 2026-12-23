@@ -41,6 +41,7 @@ struct Projection {
 #[derive(PartialEq)]
 enum Kind {
     File,
+    Extending,
     Comment(Box<str>, Cell<Option<Projection>>),
     Hunk {
         file: usize,
@@ -327,6 +328,15 @@ impl SessionReview {
                 },
             ));
         }
+    }
+
+    pub fn extending_range(&self) -> bool {
+        matches!(self.git.selection.state.target().map(|t| &t.kind), Some(Kind::Extending))
+            && self.display().selection().is_some()
+    }
+
+    pub fn start_range(&mut self, path: &str) {
+        self.git.selection.apply(Event::Pick(path, Kind::Extending));
     }
 
     pub fn pick_file(&mut self, path: &str) {

@@ -371,7 +371,7 @@ function attach(ctx, env, redraw) {
             redraw();
             return;
         }
-        if (kind === "attach") discussion.attachDiscussion(ctx, sid, request, data, c);
+        if (kind === "attach" || kind === "collect") discussion.attachDiscussion(ctx, sid, request, data, c, kind);
         if (kind === "open") system.OpenExternal(c.url || request.url);
         if (kind === "reply" && c.canReply) publish(sid, doc, "forge-reply-" + system.RandomId(), c.threadId);
     }
@@ -578,6 +578,10 @@ function attach(ctx, env, redraw) {
     }
     return {
         decorate, reset, forget, pendingLabel,
+        review(sid, doc, threads) {
+            if (state.owner && destination(sid, doc) && (threads?.reviewable || state.pending?.length))
+                batch.review(state.owner, state.data);
+        },
         focus(sid) {
             post.cancel();
             if (!current(sid, state.owner?.doc)) return;

@@ -112,12 +112,20 @@ pub(crate) fn attach_comment(
 
 /// Draft-only comments can outlive the composer that originally held their card.
 pub fn reattach_draft(host: &mut dyn LineCommentsHost, sid: &str, id: &str, tx: &mut Tx) {
+    if collect_draft(host, sid, id, tx) {
+        host.set_composer_focused(true);
+        tx.focus("prompt", tx.by_keys());
+    }
+}
+
+/// Attach without moving the keyboard out of Review.
+pub fn collect_draft(host: &mut dyn LineCommentsHost, sid: &str, id: &str, tx: &mut Tx) -> bool {
     if host.quote_session() != Some(sid) {
-        return;
+        return false;
     }
     let server = host.active_server();
     let bucket = resolve_bucket(host, &server);
-    let Some(c) = host.line_comments().session(&bucket, sid).and_then(|s| s.list.iter().find(|c| c.id == id)) else { return };
+    let Some(c) = host.line_comments().session(&bucket, sid).and_then(|s| s.list.iter().find(|c| c.id == id)) else { return false };
     if !host.quotes().items.iter().any(|q| q.comment.file().and_then(|f| f.id.as_deref()) == Some(id)) {
         let surface = if c.selection.side.is_some() { Surface::Review } else { Surface::Files };
         let spot = Spot { server, session: sid.into(), surface, path: c.file.clone() };
@@ -125,9 +133,8 @@ pub fn reattach_draft(host: &mut dyn LineCommentsHost, sid: &str, id: &str, tx: 
         let key = attach_comment(host, &spot, id.into(), selection, comment, Attachment::Existing, tx);
         host.stash_review_card(sid, key);
     }
-    host.set_composer_focused(true);
-    tx.focus("prompt", tx.by_keys());
     tx.instant();
+    true
 }
 
 fn trim_comment_buf(buf: &mut String) {

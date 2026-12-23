@@ -671,6 +671,7 @@ panel.wide = function (env, view, props) {
     const checklist = !env.request && env.forge.batch.render(sid, doc);
     if (checklist) return checklist;
     const { all, threads, allowed, order, active, single, count } = continuous.model(env, sid, doc, cur.order);
+    env.keys.bind(props.sessionId, env, sid, doc, order, threads, active);
     const bar = env.Layout.PanelSidebar();
     const compact = props.width > 0 && props.width < 420;
     const maxW = Math.min(480, Math.max(200, props.width * 0.6));

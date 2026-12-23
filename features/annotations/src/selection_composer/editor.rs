@@ -53,7 +53,13 @@ fn field(host: &mut dyn QuoteHost, event: FieldEvent, tx: &mut Tx) -> bool {
                 host.selection_event(Event::Edited, tx);
             }
             FieldEffect::Submit { alternate } => {
+                if alternate && visible(host).is_some_and(|d| d.capture.source.is_review() && d.edit.text.trim().is_empty()) {
+                    continue;
+                }
                 act(host, if alternate { row::Action::Send } else { row::Action::Add }, tx);
+            }
+            FieldEffect::Cancel if visible(host).is_some_and(|d| d.capture.source.is_review()) => {
+                act(host, row::Action::Discard, tx);
             }
             FieldEffect::Cancel => { dismiss(host, tx); }
         }
@@ -149,6 +155,26 @@ fn position<H>(host: &dyn QuoteHost, d: &Draft, cx: &Cx<H>) -> Option<row::Layou
         Bounds::Timeline(session) => quote::timeline_view(cx, session),
         Bounds::Element(key) => cx.window_layout(key),
     });
+    if let (Some(pane), Some(a)) = (pane, anchor)
+        && capture.source.is_review() && a.rects.is_empty()
+        && let Bounds::Element(viewer) = &a.bounds
+    {
+        let rect = match &capture.source {
+            super::Source::File { range, .. } => super::review_line(cx, viewer, &a.path, *range),
+            super::Source::Review(super::ReviewContext::File(_)) => {
+                // A virtual header row can include all the file's comments.
+                cx.window_layout_in(viewer, &a.path).map(|[x, y, w, h]| {
+                    [x, y, w, h.min(opencode_code_view::HEADER_H)]
+                })
+            }
+            super::Source::Review(super::ReviewContext::FollowUp(_)) => cx.window_layout_in(viewer, &a.path),
+            _ => None,
+        };
+        if let Some([_, y, ..]) = rect {
+            d.edge.set(if y < pane[1] + pane[3] / 2. { row::Side::Above } else { row::Side::Below });
+        }
+        return placement(cx, pane, rect.as_slice(), row::Side::Below, Some(d.edge.get()));
+    }
     let origin = pane.and_then(|_| {
         let a = anchor?;
         // Code and diff rows reuse their line keys in each viewer.
@@ -214,7 +240,7 @@ pub fn view<H: QuoteHost + 'static>(host: &H, p: &Pal, cx: &mut Cx<H>) -> Option
             })
     };
     let size = cx.layout_size(row::KEY);
-    Some(row::row(p, layout, cfg, submit, wire, mentions)
+    Some(row::selection_row(p, layout, cfg, submit, wire, mentions, draft.capture.source.is_review())
         .on_any_press(move |s: &mut H, _, at, tx| {
             if outside(size, at) && owns(s) { dismiss(s, tx); }
         }))

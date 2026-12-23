@@ -16,20 +16,39 @@ use rune_psychoscript::{Data, NodeArgs, Press};
 
 mod discussion;
 mod selection;
-use super::super::diff::{gaps::Owner, selection as navigation};
+use super::super::diff::{companion, gaps::Owner, keyboard, selection as navigation};
 use crate::review::SessionReview;
 use rune_kit::diff::DiffRowMeta;
 
 pub(in crate::plugin_host::native) fn decorate_selection(
     app: &App, p: &Pal, sr: &SessionReview, meta: DiffRowMeta, mut row: El,
-    click: impl Fn(&mut App, &mut Tx) + 'static,
+    click: impl Fn(&mut App, &mut Tx, Side) + Clone + 'static,
 ) -> El {
     // decorate_notes_row wraps annotated lines. Keep the card, editor
     // and the blank space beside them outside the code click target.
     let code = if row.children.first().is_some_and(|c| c.key_ref() == Some("line")) {
         &mut row.children[0]
     } else { &mut row };
-    *code = std::mem::replace(code, rune::el()).chain_on_background_press(click).click_slop(4.);
+    // Bind to the actual split cells. Their width can change with wrapping,
+    // a horizontal scroll or a single-column addition/deletion.
+    let bind = |cell: &mut El, side| {
+        let click = click.clone();
+        *cell = std::mem::replace(cell, rune::el())
+            .chain_on_background_press(move |app: &mut App, tx: &mut Tx| click(app, tx, side))
+            .click_slop(4.);
+    };
+    if sr.display().mode() == rune_kit::diff::DiffMode::Split {
+        code.expand_memo();
+        for cell in &mut code.children {
+            match cell.key_ref() {
+                Some("old") if meta.old_line.is_some() => bind(cell, Side::Old),
+                Some("new") if meta.new_line.is_some() => bind(cell, Side::New),
+                _ => {}
+            }
+        }
+    } else {
+        bind(code, Side::New);
+    }
     let selected = selection::Row::resolve(sr, meta);
     let cursor = sr.display().cursor().and_then(|c| {
         let line = match c.at.side { Side::Old => meta.old_line, Side::New => meta.new_line };
@@ -585,6 +604,15 @@ impl LineNotes<App> for Notes {
     fn comment_line(&self, s: &mut App, path: &str, side: Option<Side>, line: u32, tx: &mut Tx) {
         let document = match &self.document {
             Origin::Custom(id) => id,
+            Origin::Session(sid, _) if self.is_bundled_review => {
+                use opencode_feature_annotations::line_comments::selection::edit_review;
+                if !edit_review(s, sid, tx) {
+                    let at = rune_kit::diff::LineRef::new(side.unwrap_or(Side::New), line);
+                    keyboard::offer_comment(s, sid, path, LineRange::line(line, side), at, None, tx);
+                    edit_review(s, sid, tx);
+                }
+                return;
+            }
             Origin::Session(_, drafts) => return drafts.comment_line(s, path, side, line, tx),
         };
         let side = side.unwrap_or(Side::New);
@@ -607,25 +635,26 @@ impl LineNotes<App> for Notes {
     }
     fn handoff(&self, s: &mut App, path: &str, h: Handoff, tx: &mut Tx) {
         if self.is_bundled_review {
-            navigation::choose_side(s, self.document.owner());
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if let (Origin::Custom(id), Handoff::Ended(Some(range))) = (&self.document, h) {
-            super::super::diff::turns::attach(s, *id, path, range, tx);
-        }
-        if let Origin::Session(_, drafts) = &self.document {
-            drafts.handoff(s, path, h, tx);
-            if let Origin::Session(sid, _) = &self.document {
-                match h {
-                    Handoff::Ended(Some(r)) => {
-                        crate::plugin_host::native::diff::companion::gesture(s, sid, path, r, tx)
-                    }
-                    Handoff::Unselected(_) if s.active_session_id() == Some(sid) => {
-                        crate::plugin_host::native::diff::companion::clear(s, sid, tx)
-                    }
-                    _ => {}
-                }
+            if let Handoff::Ended(Some(range)) = h {
+                navigation::commit_range(s, self.document.owner(), path, range, false);
+            } else {
+                navigation::choose_side(s, self.document.owner());
             }
+        }
+        let Origin::Session(sid, drafts) = &self.document else { return };
+        if !self.is_bundled_review {
+            return drafts.handoff(s, path, h, tx);
+        }
+        match h {
+            Handoff::Ended(Some(r)) => {
+                companion::gesture(s, sid, path, r);
+                let at = rune_kit::diff::LineRef::new(r.anchor_side(), r.end);
+                keyboard::offer_comment(s, sid, path, r, at, None, tx);
+            }
+            Handoff::Unselected(_) | Handoff::Ended(None) if s.active_session_id() == Some(sid) => {
+                companion::clear(s);
+            }
+            _ => {}
         }
     }
     fn selection_changed(
@@ -636,8 +665,11 @@ impl LineNotes<App> for Notes {
             return self.text_selection(s, viewer, change.dragging(), selected, tx);
         };
         drafts.selection_changed(s, viewer, change, selected, tx);
-        if let (false, Some((path, range, _))) = (change.dragging(), selected) {
-            crate::plugin_host::native::diff::companion::gesture(s, sid, path, range, tx);
+        if let (false, Some((path, range, backward))) = (change.dragging(), selected) {
+            if self.is_bundled_review {
+                navigation::commit_range(s, self.document.owner(), path, range, backward);
+            }
+            companion::gesture(s, sid, path, range);
         }
     }
     fn text_selection(
@@ -648,6 +680,9 @@ impl LineNotes<App> for Notes {
         selected: Option<(&str, LineRange, bool)>,
         tx: &mut Tx,
     ) {
+        if self.is_bundled_review && let (false, Some((path, range, backward))) = (dragging, selected) {
+            navigation::commit_range(s, self.document.owner(), path, range, backward);
+        }
         if let Origin::Custom(id) = self.document {
             let action = selected.filter(|_| !dragging).map(|(path, range, backward)| {
                 let path = path.to_owned();
@@ -670,7 +705,7 @@ impl LineNotes<App> for Notes {
             if let (false, Some((path, r, _)), Origin::Session(sid, _)) =
                 (dragging, selected, &self.document)
             {
-                crate::plugin_host::native::diff::companion::gesture(s, sid, path, r, tx);
+                companion::gesture(s, sid, path, r);
             }
         }
     }

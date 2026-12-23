@@ -202,6 +202,7 @@ function attach(ctx, env, live, owner, destination, redraw, posted, post) {
 
     return {
         render, changed,
+        review(o, data) { if (state === closed) open(o, data); },
         sync(o) {
             if (state.job && (o?.key !== state.job.o.key || o.doc !== state.job.o.doc)) dispatch({kind: "close"}, false);
         },

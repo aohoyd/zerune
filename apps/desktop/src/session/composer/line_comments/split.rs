@@ -213,7 +213,7 @@ pub(super) fn is_comment_selection_escape_open(s: &App) -> bool {
     #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
     { loaded() }
     #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
-    if ready_module(s).is_some() && ui_split::ready_module(s).is_some() { loaded() } else { !is_pending_modal_open(s) && lazy::has_pending_lc_selection(s) }
+    { !is_pending_modal_open(s) && (loaded() || lazy::has_pending_lc_selection(s)) }
 }
 
 #[inline]
@@ -329,7 +329,7 @@ pub(super) fn poll_saved(s: &mut App) -> bool {
         false
     }
 }
-pub(super) fn selection_dispatch(s: &mut App, event: selection::Event, tx: &mut Tx) -> bool {
+pub(crate) fn selection_dispatch(s: &mut App, event: selection::Event, tx: &mut Tx) -> bool {
     #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
     { (eager_module().lc_selection_dispatch)(s, event, tx) }
     #[cfg(all(target_arch = "wasm32", rune_wasm_split))]

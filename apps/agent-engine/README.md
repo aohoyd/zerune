@@ -14,7 +14,9 @@ The context indicator shows how much of this conversation’s context window is 
 
 While Codex or Claude Code is working, follow-up prompts appear above the composer and run in submission order. **Stop** interrupts the active turn and pauses the queue. Select **Send** on the first waiting prompt to resume. Pending prompts and their paused state survive a sidecar restart and reappear when the desktop reconnects.
 
-Attach a file, an image, a selection, or a review comment to a local chat. Add a comment from the gutter in **Files** or **Review**, even on an unchanged file. Both views share the same comment ID. Rune attaches your comment to the next prompt with its file and line context. You can send it on its own or remove the attachment. Either way, the comment stays open until you choose **Resolve** in either view.
+Attach a file, an image, a selection, or a review comment to a local chat. In **Review**, select text or lines and press `c` to focus the comment field. Press `Esc` to close it. Type a comment and press `Enter` to save it locally. Press `Enter` with the field empty or `a` with the diff focused to attach the selection to your draft.
+
+In **Files**, saving a gutter comment attaches it to your next prompt. Both views share local comments, including those on unchanged files. Choose **Discuss** to attach an existing comment with its file and line context. The comment stays open until you choose **Resolve** in either view.
 
 Click the **Review** comment icon to show files with open comments, including unchanged files. Select **General comments** above the folders to read findings about the whole review. You can expand or collapse folders even while filtering.
 

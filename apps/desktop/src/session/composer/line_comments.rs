@@ -214,6 +214,10 @@ impl LineCommentsHost for App {
         local::save(self, spot, id, range, body, None)
     }
 
+    fn save_review_context(&mut self, sid: &str, context: selection_composer::ReviewContext, body: &str) -> bool {
+        local::save_context(self, sid, context, body)
+    }
+
     fn selection_lines(&self, spot: &Spot, range: Range) -> Option<Box<str>> {
         local::selection_lines(self, spot, range)
     }

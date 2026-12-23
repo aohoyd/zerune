@@ -144,6 +144,9 @@ pub struct Comment {
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_id: Option<Box<str>>,
+    /// Local display order only. Resolving or removing either card leaves the other intact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after_id: Option<Box<str>>,
     pub snapshot: Snapshot,
     pub author: Author,
     pub placement: Placement,
@@ -196,6 +199,22 @@ impl Store {
             .filter(|c| matches!(&c.snapshot, Snapshot::Local { local } if local == owner))
             .collect();
         comments.sort_by_key(|c| (c.created_at, &c.id));
+        if comments.iter().any(|c| c.after_id.is_some()) {
+            // Insert each newer follow-up directly after its chosen card. Only
+            // earlier rows can be predecessors, so restored data cannot cycle.
+            let mut indices = std::collections::HashMap::with_capacity(comments.len());
+            let mut next = vec![None; comments.len()];
+            let mut tail = 0;
+            for (i, c) in comments.iter().enumerate() {
+                if i > 0 {
+                    let at = c.after_id.as_deref().and_then(|id| indices.get(id)).copied().unwrap_or(tail);
+                    next[i] = next[at].replace(i);
+                    if tail == at { tail = i; }
+                }
+                indices.insert(c.id.as_str(), i);
+            }
+            return std::iter::successors(Some(0), |&i| next[i]).map(|i| comments[i]).collect();
+        }
         comments
     }
 

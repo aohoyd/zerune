@@ -141,6 +141,56 @@ pub(super) fn selection_lines(app: &App, spot: &Spot, range: Range) -> Option<Bo
     excerpt.map(String::into_boxed_str)
 }
 
+pub(crate) fn follow_up_target<'a>(app: &'a App, sid: &str, id: &str) -> Option<(&'a str, String)> {
+    if let Some(c) = owned(app, sid, id) {
+        let key = match c.author {
+            review::Author::User => "line-comment",
+            review::Author::Agent { .. } => "review-note",
+        };
+        return (c.resolution == review::Resolution::Open).then(|| (c.body.as_str(), format!("{key}-{id}")));
+    }
+    let session = app.kernel.slots.get(&LINE_COMMENTS).session(&app.comment_server_for_session(sid), sid)?;
+    Some((&session.list().iter().find(|c| c.id == id)?.comment, format!("line-comment-{id}")))
+}
+
+pub(super) fn save_context(
+    app: &mut App, sid: &str, target: super::selection_composer::ReviewContext, body: &str,
+) -> bool {
+    use super::selection_composer::ReviewContext;
+    let id = format!("lc-{}", opencode_kit::client::message_id());
+    let placement = match &target {
+        ReviewContext::File(path) => InputPlacement::File { path: path.clone() },
+        ReviewContext::FollowUp(parent) => {
+            // Preserve the original evidence even if this card has moved in
+            // the working copy. A local follow-up is independently resolvable.
+            if let Some(c) = owned(app, sid, parent).filter(|c| c.resolution == review::Resolution::Open) {
+                match &c.placement {
+                    review::Placement::General => InputPlacement::General,
+                    review::Placement::File { path } => InputPlacement::File { path: path.clone() },
+                    review::Placement::Line { path, side, start_line, end_line, excerpt, source_version, .. } =>
+                        InputPlacement::Inline {
+                            path: path.clone(), side: *side, start_line: *start_line,
+                            end_line: Some(*end_line), excerpt: Some(excerpt.clone()),
+                            source_version: source_version.clone(), other_path: None,
+                        },
+                    _ => return false,
+                }
+            } else {
+                let server = app.comment_server_for_session(sid);
+                let Some(c) = app.kernel.slots.get(&LINE_COMMENTS).session(&server, sid)
+                    .and_then(|s| s.list().iter().find(|c| c.id == *parent)) else { return false };
+                let spot = Spot { server, session: sid.into(), surface: Surface::Review, path: c.file.clone() };
+                return save(app, &spot, &id, c.selection, body, None);
+            }
+        }
+    };
+    let after = match target {
+        ReviewContext::File(_) => None,
+        ReviewContext::FollowUp(parent) => Some(parent.into_boxed_str()),
+    };
+    store(app, sid, &id, body, placement, None, after)
+}
+
 pub(super) fn save(
     app: &mut App, spot: &Spot, id: &str, range: Range, body: &str, selected: Option<(&str, &str)>,
 ) -> bool {
@@ -162,10 +212,14 @@ pub(super) fn save(
             return false;
         }
     }
+    store(app, &spot.session, id, body, placement, selected.map(|(quote, _)| quote), None)
+}
+
+fn store(app: &mut App, sid: &str, id: &str, body: &str, placement: InputPlacement, quote: Option<&str>, after: Option<Box<str>>) -> bool {
     let Ok(mut comment) = local::make(
         app,
         id.into(),
-        &spot.session,
+        sid,
         Target::Local,
         body.into(),
         review::Author::User,
@@ -173,7 +227,8 @@ pub(super) fn save(
     ) else {
         return false;
     };
-    if let Some((selected, _)) = selected
+    comment.after_id = after;
+    if let Some(selected) = quote
         && let review::Placement::Line { quote, .. } = &mut comment.placement
     {
         *quote = Some(selected.into());
@@ -259,6 +314,10 @@ pub(crate) fn attach(app: &mut App, comment: &review::Comment) {
 /// Like packages/desktop/features/annotations/src/line_comments/cards.rs, attach
 /// only to the active session's composer. Discuss also accepts agent findings.
 pub(crate) fn attach_existing(app: &mut App, id: &str, tx: &mut rune::Tx) {
+    attach_to_draft(app, id, true, tx);
+}
+
+pub(crate) fn attach_to_draft(app: &mut App, id: &str, focus: bool, tx: &mut rune::Tx) {
     let Some(sid) = app.quote_session() else { return };
     if crate::quote::selection::draft_key(app).is_none() {
         return;
@@ -294,7 +353,7 @@ pub(crate) fn attach_existing(app: &mut App, id: &str, tx: &mut rune::Tx) {
             app.quotes_mut().push(attachment);
             crate::plugin_host::services::composer_state::on_composer_edit(app);
         }
-        app.focus_composer(tx);
+        if focus { app.focus_composer(tx); }
     }
     tx.instant();
 }

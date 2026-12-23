@@ -17,16 +17,15 @@ pub(crate) struct Selection {
     pub version: u64,
     current: Option<Descriptor>,
 }
-fn notify(app: &mut App, sid: &str, selection: Option<Descriptor>, tx: &mut rune::Tx) {
+fn notify(app: &mut App, selection: Option<Descriptor>) {
     let store = app.kernel.slots.get_mut(&SELECTION);
     if store.current != selection {
-        store.current = selection.clone();
+        store.current = selection;
         store.version = store.version.wrapping_add(1);
     }
-    crate::session::composer::review_attachment::selected(app, sid, selection, tx);
 }
-pub(in crate::plugin_host::native) fn clear(app: &mut App, sid: &str, tx: &mut rune::Tx) {
-    notify(app, sid, None, tx)
+pub(in crate::plugin_host::native) fn clear(app: &mut App) {
+    notify(app, None)
 }
 pub(crate) fn current<'a>(app: &'a App, sid: &str) -> Option<&'a Descriptor> {
     let d = app.kernel.slots.get(&SELECTION).current.as_ref()?;
@@ -119,14 +118,14 @@ fn fingerprint(lines: &[Line]) -> String {
     }
     format!("{:x}", hash.finalize())
 }
-fn prefix(line: &Line) -> char {
+pub(super) fn prefix(line: &Line) -> char {
     match line.kind {
         LineKind::Added => '+',
         LineKind::Removed => '-',
         LineKind::Context => ' ',
     }
 }
-fn bounds(lines: &[Line], side: Side) -> Option<(u32, u32)> {
+pub(super) fn bounds(lines: &[Line], side: Side) -> Option<(u32, u32)> {
     let mut numbers = lines.iter().filter_map(|l| l.number(side));
     let first = numbers.next()?;
     Some((first, numbers.next_back().unwrap_or(first)))
@@ -228,13 +227,21 @@ pub(in crate::plugin_host::native) fn gesture(
     sid: &str,
     path: &str,
     r: LineRange,
-    tx: &mut rune::Tx,
 ) {
-    if app.active_session_id() != Some(sid) {
-        return;
+    if app.active_session_id() == Some(sid) {
+        notify(app, range_selection(app, sid, path, r));
     }
-    let d = range_selection(app, sid, path, r);
-    notify(app, sid, d, tx);
+}
+
+pub(super) fn attach_range(app: &mut App, sid: &str, path: &str, r: LineRange, tx: &mut rune::Tx) {
+    attach(app, sid, range_selection(app, sid, path, r), tx);
+}
+
+fn attach(app: &mut App, sid: &str, selection: Option<Descriptor>, tx: &mut rune::Tx) {
+    if let Some(d) = selection {
+        notify(app, Some(d.clone()));
+        crate::session::composer::review_attachment::selected(app, sid, Some(d), tx);
+    }
 }
 pub(in crate::plugin_host::native) fn attach_hunk(
     app: &mut App,
@@ -247,7 +254,7 @@ pub(in crate::plugin_host::native) fn attach_hunk(
         return;
     }
     let d = hunk_selection(app, sid, path, index);
-    notify(app, sid, d, tx);
+    attach(app, sid, d, tx);
 }
 
 struct Resolved<'a> {

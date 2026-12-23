@@ -28,7 +28,7 @@ pub(in crate::plugin_host::native) fn focused(app: &App) -> bool {
         && (app.fixture_run.stage.is_some() || side.active_pane_focus == pane)
 }
 
-fn with_owner(app: &mut App, owner: &Owner<Rc<str>>, pick: impl FnOnce(&mut SessionReview)) {
+pub(super) fn with_owner(app: &mut App, owner: &Owner<Rc<str>>, pick: impl FnOnce(&mut SessionReview)) {
     match owner {
         Owner::Session(id) => super::with_review_mut(app, id, pick),
         Owner::Custom(id) => {
@@ -118,7 +118,7 @@ pub(super) fn reveal_card(viewer: El, sr: &SessionReview, owner: Owner<&str>) ->
     viewer.child(mount)
 }
 
-fn line(meta: DiffRowMeta, preferred: Side) -> Option<LineRef> {
+pub(super) fn line(meta: DiffRowMeta, preferred: Side) -> Option<LineRef> {
     let old = meta.old_line.map(|n| LineRef::new(Side::Old, n));
     let new = meta.new_line.map(|n| LineRef::new(Side::New, n));
     if preferred == Side::Old {
@@ -132,7 +132,24 @@ pub(in crate::plugin_host::native) fn choose_side(app: &mut App, owner: Owner<&s
     with_owner(app, &owner.owned(), SessionReview::choose_cursor_side);
 }
 
-fn cursor_key(sr: &mut SessionReview, ev: &KeyEvent, tx: &mut Tx) -> bool {
+pub(in crate::plugin_host::native) fn commit_range(
+    app: &mut App, owner: Owner<&str>, path: &str,
+    range: crate::code_view::notes::LineRange, backward: bool,
+) {
+    with_owner(app, &owner.owned(), |sr| {
+        let Some(file) = sr.display().file_index(path) else { return };
+        let start = LineRef::new(range.side.unwrap_or(Side::New), range.start);
+        let end = LineRef::new(range.anchor_side(), range.end);
+        let at = if backward { start } else { end };
+        sr.pick_file(path);
+        let doc = sr.display_mut();
+        doc.state.set_cursor(Some(DiffLine { file, at }));
+        doc.state.set_selection(Some(rune_kit::diff::LineRange { file, start, end }));
+        sr.choose_cursor_side();
+    });
+}
+
+pub(super) fn cursor_key(sr: &mut SessionReview, ev: &KeyEvent, tx: &mut Tx) -> bool {
     if !sr.display_mut().state.key(ev, tx) {
         return false;
     }
@@ -183,16 +200,14 @@ pub(in crate::plugin_host::native) fn viewer(
         let Some(sr) = super::continuous::review(app, &owner) else {
             return row;
         };
-        let Some(at) = line(meta, Side::New) else {
-            return row;
-        };
         let owner = owner.clone();
         let generation = sr.document_generation();
         let rev = sr.display().keys_rev();
-        let click = move |app: &mut App, tx: &mut Tx| {
+        let click = move |app: &mut App, tx: &mut Tx, side: Side| {
             if tx.mods() != rune::Mods::default() {
                 return;
             }
+            let Some(at) = line(meta, side) else { return };
             with_owner(app, &owner, |sr| {
                 if generation != sr.document_generation() || rev != sr.display().keys_rev() {
                     return;
@@ -202,8 +217,16 @@ pub(in crate::plugin_host::native) fn viewer(
                 };
                 if let Some((source, i)) = sr.source_hunk(file.path(), at) {
                     sr.pick_hunk(source, i);
-                    tx.instant();
+                } else {
+                    let path = file.path().to_owned();
+                    sr.pick_file(&path);
                 }
+                // Keep the hunk for context actions and the clicked line for c.
+                let state = &mut sr.display_mut().state;
+                state.set_selection(None);
+                state.set_cursor(Some(DiffLine { file: meta.file, at }));
+                sr.choose_cursor_side();
+                tx.instant();
             });
         };
         annotations::decorate_selection(app, p, sr, meta, row, click)
@@ -230,7 +253,8 @@ fn adjacent(
 ) -> Option<(usize, usize, usize, DiffLine)> {
     let doc = sr.display();
     let anchor = anchor(sr);
-    let from = anchor.map_or(top, |a| a.0);
+    let cursor = doc.cursor().and_then(|c| doc.row_of_line(c.file, c.at.side, c.at.line));
+    let from = anchor.map_or_else(|| cursor.unwrap_or(top), |a| a.0);
     let first = doc.row_meta(from)?.file;
     let sources = sr.diffs.files();
     let mut by_path = None;
@@ -293,36 +317,8 @@ fn adjacent(
     None
 }
 
-pub(in crate::plugin_host::native) fn key(
-    sr: &mut SessionReview,
-    owner: Owner<&str>,
-    ev: &KeyEvent,
-    tx: &mut Tx,
-) -> Option<bool> {
-    if matches!(ev.key, Key::Left | Key::Right | Key::Down | Key::Up | Key::Home | Key::End | Key::PageDown | Key::PageUp) {
-        return Some(cursor_key(sr, ev, tx));
-    }
-    let Key::Text(t) = &ev.key else { return None };
-    if ev.mods != rune::Mods::default() || !matches!(t.as_str(), "j" | "k" | "[" | "]") {
-        return None;
-    }
-    if matches!(t.as_str(), "[" | "]") {
-        if !sr.display_mut().state.key(ev, tx) {
-            return Some(false);
-        }
-        if let Some(file) = sr.display().files().get(sr.display().visible_file()) {
-            let path = file.path().to_owned();
-            sr.pick_file(&path);
-        }
-        tx.instant();
-        return Some(true);
-    }
+pub(super) fn jump(sr: &mut SessionReview, owner: Owner<&str>, forward: bool, tx: &mut Tx) -> bool {
     let scope = scope(&owner);
-    if tx.text_focused()
-        || (tx.focused().is_some() && !tx.key_on_focused() && !tx.focus_within(&scope))
-    {
-        return Some(false);
-    }
     let doc = sr.display();
     let visible = doc.visible_rows();
     let mut top = visible.start;
@@ -336,10 +332,10 @@ pub(in crate::plugin_host::native) fn key(
                 (top + inset).min(doc.row_count().saturating_sub(1))
             });
     }
-    let Some((source, index, row, mut dest)) = adjacent(sr, t == "j", top) else {
-        return Some(false);
+    let Some((source, index, row, mut dest)) = adjacent(sr, forward, top) else {
+        return false;
     };
-    if doc.cursor().is_some() {
+    {
         let preferred = if doc.mode() == DiffMode::Split {
             doc.single_column(dest.file)
                 .unwrap_or_else(|| sr.preferred_cursor_side())
@@ -351,6 +347,7 @@ pub(in crate::plugin_host::native) fn key(
         }
         sr.display_mut().state.set_cursor(Some(dest));
     }
+    sr.display_mut().state.set_selection(None);
     sr.pick_hunk(source, index);
     if (row < top || row + 1 >= visible.end)
         && let Some(meta) = sr.display().row_meta(row)
@@ -358,5 +355,5 @@ pub(in crate::plugin_host::native) fn key(
         sr.reveal_review_row(&scope, meta, tx);
     }
     tx.instant();
-    Some(true)
+    true
 }

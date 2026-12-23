@@ -541,6 +541,9 @@ fn filter_field(a: &NodeArgs, edit: &TextEdit, plugin: String, index: usize, see
             let query = crate::plugin_host::editors::get_mut(app, &on_submit, index).text.trim().to_owned();
             if let Some(review) = &review_sub {
                 let path = review.target(app, &query, Key::Enter);
+                if path.is_some() || query.is_empty() {
+                    native::diff::keyboard::leave_filter(app, &on_submit, index, tx);
+                }
                 let text = crate::plugin_host::editors::text_in(app, &on_submit, index);
                 submitted(app, &on_submit, index, tx);
                 if let Some(cb) = &on_submit_cb {
@@ -622,7 +625,10 @@ fn filter_field(a: &NodeArgs, edit: &TextEdit, plugin: String, index: usize, see
             if !edit.text.is_empty() {
                 edit.replace_text("");
             }
-            if let Some(review) = &review { review.highlight(app, None, tx); }
+            if let Some(review) = &review {
+                native::diff::keyboard::leave_filter(app, &on_key, index, tx);
+                review.highlight(app, None, tx);
+            }
             else { clear_filter_highlight(app, &key_k); }
             bump_scope(SurfaceScope::Panels);
             true

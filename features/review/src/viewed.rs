@@ -48,6 +48,10 @@ fn patch(file: &FileDiff) -> u64 {
 }
 
 impl SessionReview {
+    pub fn viewed_paths(&self) -> impl Iterator<Item = &str> {
+        self.git.viewed.marks.iter().map(|(path, _)| path.as_str())
+    }
+
     pub fn file_viewed(&self, path: &str) -> bool {
         self.git.viewed.marks.iter().any(|(p, _)| p == path)
     }

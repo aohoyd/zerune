@@ -4,7 +4,7 @@ use super::{AppliedProps, CUSTOM_DIFFS, MAX_RETAINED_BYTES_PER_PLUGIN, flush_pen
 use crate::review::{Reading, SessionReview};
 use crate::{App, Route};
 use opencode_plugin_runtime::js::{Data, HostCtx, JsResult, Val, arg_decode, arg_str, data_to_val, map, method};
-use rune::{Key, KeyEvent, Tx};
+use rune::{KeyEvent, Tx};
 use rune_psychoscript::NodeArgs;
 
 use super::super::super::services::with_app;
@@ -103,6 +103,22 @@ pub(super) fn sync_continuous(
 
 pub(super) fn bind(ctx: &mut HostCtx<'_>, obj: Val, id: u64) -> JsResult<()> {
     continuous::bind(ctx, obj, super::super::diff::gaps::Owner::Custom(id));
+    method(ctx, obj, "ReviewEdge", move |ctx, args| {
+        let path = arg_str(ctx, args, 0)?;
+        let forward: bool = arg_decode(ctx, args, 1, "direction")?;
+        with_app("DiffDocument.ReviewEdge", |app| {
+            app.later(Box::new(move |s, tx| {
+                flush_pending(s);
+                if let Some(e) = s.kernel.slots.get_mut(&CUSTOM_DIFFS).entries.get_mut(&id)
+                    && e.plugin == "review" && e.navigation.borrow().suspended().is_none()
+                    && super::super::diff::keyboard::edge_hunk(&mut e.review, &path, forward, tx)
+                {
+                    tx.instant();
+                }
+            }));
+            Ok(Val::UNDEFINED)
+        })
+    });
     let mark = with_app("DiffDocument.EvictedReview", |app| {
         Ok(super::with_owned_entry(app, "review", id, |e| e.bookmark.clone()).flatten())
     })?;
@@ -244,8 +260,6 @@ pub(in crate::plugin_host::native) fn gap(app: &mut App, id: u64, file: usize, g
     tx.instant();
 }
 
-/// Bare arrows follow packages/session-ui/src/v2/components/session-review-v2.tsx.
-/// The plugin knows the full sorted inventory even when this group contains only part of it.
 pub(in crate::plugin_host::native) fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> Option<bool> {
     let board = matches!(&*app.route, Route::PullRequests { .. });
     let owner = if board {
@@ -263,19 +277,12 @@ pub(in crate::plugin_host::native) fn key(app: &mut App, ev: &KeyEvent, tx: &mut
         return Some(false);
     }
     let id = e.id;
-    if ev.mods == rune::Mods::default() && matches!(ev.key, Key::Left | Key::Right)
-        && e.navigation.borrow().press().is_some() {
-        let forward = (ev.key == Key::Right) ^ (opencode_i18n::direction() == opencode_i18n::Direction::Rtl);
-        send(app, id, if forward { "next" } else { "previous" }, String::new(), tx);
-        tx.instant();
-        return Some(true);
-    }
     if !board && !super::super::diff::selection::focused(app) { return Some(false) }
-    if let Key::Text(t) = &ev.key && matches!(t.as_str(), "[" | "]") && ev.mods == rune::Mods::default()
-        && !e.review.git.continuous() && e.navigation.borrow().press().is_some() {
-        send(app, id, if t == "]" { "next" } else { "previous" }, String::new(), tx);
-        return Some(true);
-    }
+    let owner = owner.to_owned();
+    if let Some(result) = super::super::diff::keyboard::route(
+        app, &owner, super::super::diff::gaps::Owner::Custom(id), ev, tx,
+    ) { return Some(result); }
+    let e = app.kernel.slots.untracked(&CUSTOM_DIFFS).entries.get(&id)?;
     use crate::code_view::{DesktopKeys, KeyMatch};
     if DesktopKeys.is_copy_selection(ev, tx) {
         let selection = e.review.display().state.selected_text();
@@ -283,9 +290,6 @@ pub(in crate::plugin_host::native) fn key(app: &mut App, ev: &KeyEvent, tx: &mut
     }
     if ev.mods != rune::Mods::default() { return Some(false) }
     let entry = app.kernel.slots.get_mut(&CUSTOM_DIFFS).entries.get_mut(&id)?;
-    if let Some(result) = super::super::diff::selection::key(
-        &mut entry.review, super::super::diff::gaps::Owner::Custom(id), ev, tx,
-    ) { return Some(result); }
     let handled = entry.review.display_mut().state.key(ev, tx);
     if handled { tx.instant(); }
     Some(handled)
