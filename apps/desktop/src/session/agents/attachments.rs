@@ -133,7 +133,7 @@ impl Draft {
         );
     }
 
-    pub fn accepted(self, s: &mut App, scope: &str) {
+    pub fn accepted(&self, s: &mut App, scope: &str) {
         self.acknowledge(s, scope);
         let key = if super::managed(scope) {
             opencode_kit::servers::TabKey::session(opencode_kit::servers::ServerKey::sidecar(), scope).composer_key()

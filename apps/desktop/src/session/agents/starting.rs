@@ -75,10 +75,16 @@ impl Submission {
             s.kernel.slots.untracked(&crate::restore::RESTORE).note_parked_drafts_changed();
         }
         match effect {
-            Effect::None => {}
+            Effect::None => return,
             Effect::Consume => self.draft.accepted(s, scope),
             Effect::Acknowledge => self.draft.acknowledge(s, scope),
-            Effect::Restore => self.draft.restore_workspace(s, scope),
+            Effect::Restore => return self.draft.restore_workspace(s, scope),
+        }
+        // Match packages/desktop/apps/desktop/src/session/composer/prompt_history.rs.
+        // By the time the engine accepts, the composer may hold a different draft.
+        if !self.draft.entry.text.is_empty() {
+            crate::model_prefs::ensure_prompt_history(s);
+            s.kernel.slots.get_mut(&crate::prompt_history::PROMPTS).add(self.draft.entry, false);
         }
     }
 }
