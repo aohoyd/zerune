@@ -1,8 +1,7 @@
 //! Project immutable forge excerpts through the same side-specific reader as local findings.
-use super::{App, Context, Dep, InputPlacement, LINE_COMMENTS, Vmx, cx, local, review, with_app};
+use super::{App, Context, Dep, InputPlacement, LINE_COMMENTS, Vmx, cx, local, review, scope, with_app};
 use opencode_plugin_runtime::js::{
-    HostCtx, JsError, JsResult, Val, arg_decode, arg_opt_bool, arg_str, async_method, json_to_val,
-    method,
+    HostCtx, JsError, JsResult, Val, arg_decode, arg_opt_bool, arg_str, json_to_val,
 };
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
@@ -199,7 +198,7 @@ fn prepare(
 }
 
 pub(super) fn install(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
-    method(ctx, obj, "ReviewForgeProject", |ctx, args| {
+    scope::method(ctx, vmx, obj, "ReviewForgeProject", |ctx, args| {
         let sid = arg_str(ctx, args, 0)?;
         let anchors: Vec<InputPlacement> = arg_decode(ctx, args, 1, "ReviewPlacementInput[]")?;
         let context = arg_opt_bool(args, 2)?.unwrap_or(false);
@@ -228,13 +227,14 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResul
             Ok(json_to_val(ctx, &Value::Array(rows)))
         })
     });
-    let provider = vmx.half.id.clone();
-    async_method(
+    let provider = vmx.half.is_builtin("change-request");
+    scope::async_method(
         ctx,
+        vmx,
         obj,
         "ReviewForgePrepareAsync",
         move |ctx, args, done| {
-            if provider.as_ref() != "change-request" {
+            if !provider {
                 return Err(JsError::runtime(
                     "Only the change-request provider can prepare a post",
                 ));

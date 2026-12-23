@@ -520,6 +520,7 @@ pub(crate) use self::outline::{reply_heading_offset, reply_heading_offset_split,
 /// Split-render options threaded from `timeline::stream_prefix` into [`markdown_styled_wrap_split`].
 #[derive(Clone, Copy)]
 pub(crate) struct SplitMarkdownOpts {
+    pub(crate) reply_width: Option<f32>,
     pub(crate) table_key: Option<crate::table_fmt::TableCacheKey>,
     pub(crate) code_index_offset: usize, pub(crate) diff_index_offset: usize,
     pub(crate) heading_level_offset: u8,
@@ -604,7 +605,7 @@ pub(crate) fn markdown_styled_wrap_scanned<S: TimelineHost>(
         hints,
         stream_key,
         SplitMarkdownOpts {
-            table_key,
+            reply_width: None, table_key,
             code_index_offset: 0, diff_index_offset: 0,
             heading_level_offset,
             windowed: false, reply_streaming: streaming,

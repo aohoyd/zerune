@@ -708,11 +708,13 @@ pub fn key_files(host: &mut dyn FilesHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
             .get(&sid)
             .and_then(|w| w.highlighted_filter_path.as_deref())
             .and_then(|p| filtered.iter().position(|x| x.as_str() == p));
-        let delta: isize = if step > 0 { 1 } else { -1 };
-        let next_idx = match cur {
-            Some(i) => (i as isize + delta).clamp(0, filtered.len() as isize - 1) as usize,
-            None => 0,
-        };
+        // packages/desktop/features/files/src/view/filtered.rs highlights the first
+        // match by default. Advance from that row and reveal it as the plugin filter does.
+        let current = cur.unwrap_or(0);
+        let next_idx = if step > 0 { (current + 1).min(filtered.len() - 1) } else { current.saturating_sub(1) };
+        opencode_ui::virtual_key::with_prefixed_key("ff:", &filtered[next_idx], |key| {
+            tx.scroll_into_view_in("files-filter-scroll", key);
+        });
         if let Some(ws) = host.files_mut().sessions.get_mut(&sid) {
             if let Some(buf) = &mut ws.highlighted_filter_path {
                 buf.clone_from(&filtered[next_idx]);

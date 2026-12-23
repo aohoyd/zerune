@@ -71,7 +71,8 @@ fn parse_macos_detected(bundles: &[&'static str], out: &str) -> Detected {
             if let Some(path) = path_opt
                 && let Some(app) = APPS.iter().find(|a| a.open_with == bundle)
             {
-                bundle_paths.insert(app.icon, PathBuf::from(path));
+                // Zed and Zed Preview share a glyph but ship separate CLIs.
+                bundle_paths.insert(app.id, PathBuf::from(path));
             }
         }
     }

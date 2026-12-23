@@ -66,6 +66,8 @@
   "rune.inlineTerminal.tooLong": "A transcript can contain up to 20,000 characters. Your last edit was skipped.",
   "command.panel.maximize": "Toggle Maximize Panel",
   "rune.openIn.zedPreview": "Zed Preview",
+  "rune.openIn.winc": "Winc",
+  "rune.openIn.session": "Open session folder or reviewed file in selected app",
   "rune.review.attachToChat": "Discuss",
   "rune.review.contextFallback": "Line {{line}} · Inline context unavailable",
   "rune.review.projectionLimit": "{{count}} more comments are available in Comments. The review reached its file limit.",

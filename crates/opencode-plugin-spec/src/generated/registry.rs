@@ -219,7 +219,7 @@ string_enum! {
         Windows = "Windows",
         /// Read-only session timeline turns, visible message anchor tracking, and programmatic scroll navigation.
         Timeline = "Timeline",
-        /// Inline draft line comments unified with the host's code and diff comment store.
+        /// Inline draft line comments unified with the host's code and diff comment store. Remote plugins can access comments and reviews only while their server is active and any displayed session belongs to that server.
         Comments = "Comments",
         /// Custom WGSL fragment shaders (desktop, requires the high-impact `shaders` capability) and zero-layer `ColorMatrix` filters (desktop and `wasm32`). Active window shaders and filters survive dormant VM sleep and are automatically reaped on reload, disable, or window close.
         Shaders = "Shaders",

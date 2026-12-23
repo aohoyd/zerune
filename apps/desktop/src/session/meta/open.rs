@@ -351,7 +351,9 @@ impl App {
         let id = resolved.as_deref().unwrap_or(id);
         self.close_settings();
         #[cfg(not(target_arch = "wasm32"))]
-        if crate::session::agents::open_session(self, id, tx) { return; }
+        if crate::session::agents::prepare_journal_open(self, id) {
+            return self.open_with_mode(id, OpenCommit::Settle, mode, PageLoad::Done, left_settings, keep_tablist_focus, tx);
+        }
         let defer_page = mode == OpenMode::RapidRepeat && self.live();
         if !defer_page && !self.transcripts.contains_key(id) {
             if self.pages.has_loaded(id) {
@@ -528,7 +530,8 @@ impl App {
         // As in Desktop, you can answer an active dock or type straight away, handing focus on from
         // whatever control held it (`session/composer/focus.tsx` #64418/#64504), while keeping
         // roving keyboard focus on a `tablist` tab and leaving story keys with the storybook.
-        self.focus_opened_entry(root == id, keep_tablist_focus, tx);
+        let can_compose = root == id || crate::subagents::SubagentsHost::editable_child(self, id);
+        self.focus_opened_entry(can_compose, keep_tablist_focus, tx);
         // Reading it, and reporting it read, waits for a focused window (`session_viewed::poll`).
         if mode == OpenMode::Immediate {
             crate::notifications::seen(self, &root);
@@ -624,6 +627,8 @@ impl App {
             // synchronous tab-switch path (zero Win32 NTFS syscalls during tab cycling).
             let _ = self.pinned_local_root(&dir);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        let page = self.journal_page_load(id, page);
         if page == PageLoad::Deferred {
             if !self.transcripts.contains_key(id) {
                 if self.pages.has_loaded(id) {

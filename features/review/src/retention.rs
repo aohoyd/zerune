@@ -1,18 +1,26 @@
 //! Keep a session's tree, diff and reading projection together while its tab is hidden.
 //! Load and Latest still own request status and cancellation tickets.
 use crate::{
-    ChangeMode, ReviewPane, SessionReview,
+    ChangeMode, ReviewPane, ReviewSweepContext, SessionReview,
     branch::Target,
     data::ReviewFetchScope,
     reclaim::{cache_entry_bytes, session_extra_bytes},
 };
 use std::collections::HashSet;
 
-// The other half of the inactive allowance belongs to hosted reviews and plugins.
+// Per-window ceiling for hidden local documents and snapshots. A single
+// parsed branch comparison can exceed the old 8 MiB allowance.
 #[cfg(not(target_arch = "wasm32"))]
-const LIMIT: usize = 8 * 1024 * 1024;
+const LIMIT: usize = 100 * 1024 * 1024;
 #[cfg(target_arch = "wasm32")]
 const LIMIT: usize = 1024 * 1024;
+
+// packages/desktop/features/review/src/reclaim.rs counts badge reads against
+// the same four slots as open reviews. That loses the reader's place even
+// when every diff fits. Bound summaries separately and keep a safety limit
+// for tiny documents so per-session scans stay cheap.
+const SUMMARY_CAP: usize = 8;
+const DOCUMENT_CAP: usize = 32;
 
 // The session id is the key in ReviewPane.sessions. Revisions invalidate content,
 // whereas a change of checkout or comparison invalidates the owner itself.
@@ -180,9 +188,55 @@ impl SessionReview {
             self.release_heavy_diffs();
         }
     }
+
+    fn release_for_pressure(&mut self) -> bool {
+        let offset = self.display().scroll_offset();
+        if !matches!(step(&mut self.retention, Event::Pressure(offset)), Effect::Release) {
+            return false;
+        }
+        if self.release_heavy_diffs() {
+            return true;
+        }
+        // A very large tree can exceed the allowance even without hunks.
+        let path = self.active_path.take();
+        self.clear_for_mode_switch();
+        self.active_path = path;
+        false
+    }
 }
 
 impl ReviewPane {
+    pub(crate) fn excess_session(&self, ctx: ReviewSweepContext<'_>) -> Option<&str> {
+        if self.sessions.len() <= SUMMARY_CAP {
+            return None;
+        }
+        let docs = self.sessions.values().filter(|sr| sr.payloads.is_full()).count();
+        let summaries = self.sessions.len() - docs;
+        if summaries <= SUMMARY_CAP && docs <= DOCUMENT_CAP {
+            return None;
+        }
+        let asked = self.asked.as_ref().map(|(sid, ..)| sid);
+        self.sessions.iter()
+            .filter(|(_, sr)| {
+                if sr.payloads.is_full() { docs > DOCUMENT_CAP } else { summaries > SUMMARY_CAP }
+            })
+            .filter(|(id, _)| asked != Some(*id) && !self.is_session_pinned(id, ctx))
+            .min_by_key(|(_, sr)| sr.last_used)
+            .map(|(id, _)| id.as_str())
+    }
+
+    pub(crate) fn trim_session_counts(&mut self, ctx: ReviewSweepContext<'_>) {
+        while let Some(id) = self.excess_session(ctx).map(str::to_owned) {
+            self.remove_session(&id);
+        }
+    }
+
+    pub(crate) fn shrink_sessions(&mut self) {
+        if self.sessions.capacity() > self.sessions.len().max(SUMMARY_CAP) * 2 {
+            self.sessions.shrink_to(self.sessions.len());
+        }
+    }
+
     pub(crate) fn bind_owner(&mut self, sid: &str, owner: Owner) {
         let sr = self.sessions.entry(sid.to_owned()).or_default();
         if let Some(previous) = sr.retention.owner() {
@@ -237,7 +291,8 @@ impl ReviewPane {
             .iter()
             .filter(|(id, _)| !pinned(id))
             .fold(0usize, |n, (id, sr)| {
-                n.saturating_add(session_extra_bytes(id.capacity(), sr, &mut seen))
+                n.saturating_add(size_of::<SessionReview>())
+                    .saturating_add(session_extra_bytes(id.capacity(), sr, &mut seen))
             });
         self.cache.iter().fold(docs, |n, (key, entry)| {
             n.saturating_add(cache_entry_bytes(key, entry, &mut seen))
@@ -250,6 +305,26 @@ impl ReviewPane {
 
     pub fn suspended_bytes(&self) -> usize {
         self.inactive_bytes(&|id| self.sessions[id].retention.foreground())
+    }
+
+    /// An OS warning bypasses the normal byte allowance. Drop all unpinned
+    /// hunks in one pass, without repeatedly walking every line to size them.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn release_on_memory_warning(&mut self, ctx: ReviewSweepContext<'_>) {
+        for (_, entry) in self.cache.drain() {
+            entry.drop_heavy_off_ui();
+        }
+        let hidden: Vec<_> = self.sessions.iter()
+            .filter(|(id, sr)| sr.has_heavy_diffs() && !self.is_session_pinned(id, ctx))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in hidden {
+            if self.sessions.get_mut(&id).is_some_and(SessionReview::release_for_pressure) {
+                self.pressure_releases = self.pressure_releases.saturating_add(1);
+            }
+        }
+        self.trim_session_counts(ctx);
+        self.shrink_sessions();
     }
 
     pub(crate) fn trim_suspended(&mut self, pinned: &dyn Fn(&str) -> bool) {
@@ -273,21 +348,13 @@ impl ReviewPane {
                     !pinned(id)
                         && (sr.has_heavy_diffs() || !sr.meta.is_empty() || !sr.folders.is_empty())
                 })
-                .min_by_key(|(_, sr)| sr.last_used)
+                // Rebuild badge trees before sacrificing a loaded diff.
+                .min_by_key(|(_, sr)| (sr.payloads.is_full(), sr.last_used))
             else {
                 break;
             };
-            let offset = sr.display().scroll_offset();
-            if let Effect::Release = step(&mut sr.retention, Event::Pressure(offset)) {
-                if sr.has_heavy_diffs() {
-                    self.pressure_releases = self.pressure_releases.saturating_add(1);
-                    sr.release_heavy_diffs();
-                } else {
-                    // A very large tree can exceed the allowance even without hunks.
-                    let path = sr.active_path.take();
-                    sr.clear_for_mode_switch();
-                    sr.active_path = path;
-                }
+            if sr.release_for_pressure() {
+                self.pressure_releases = self.pressure_releases.saturating_add(1);
             }
         }
     }

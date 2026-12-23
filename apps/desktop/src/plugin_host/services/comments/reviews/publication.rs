@@ -1,6 +1,6 @@
 //! The change-request provider completes a post against its original comment, including after a tab switch.
 use super::{
-    Change, LINE_COMMENTS, Request, Vmx, cx, json_to_val, method, review, server, with_app,
+    Change, LINE_COMMENTS, Request, Vmx, cx, json_to_val, review, scope, server, with_app,
 };
 use opencode_plugin_runtime::js::{
     HostCtx, JsError, JsResult, Val, arg_decode, arg_opt_str, arg_str, arg_val,
@@ -43,20 +43,21 @@ pub(super) fn claim(id: &str) -> std::io::Result<Option<File>> {
 
 pub(super) fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     let owner = vmx.half.id.clone();
+    let provider = vmx.half.is_builtin("change-request");
     let claimed = Claims::default();
     saved::install(ctx, obj, claimed.clone())?;
     batch::install(
         ctx,
         obj,
-        owner.as_ref() == "change-request",
+        provider,
         claimed.clone(),
     )?;
-    method(ctx, obj, "ReviewPublication", move |ctx, args| {
+    scope::method(ctx, vmx, obj, "ReviewPublication", move |ctx, args| {
         let id = arg_str(ctx, args, 0)?;
         let op = arg_str(ctx, args, 1)?;
         let value = arg_opt_str(ctx, args, 2)?;
         let inline = arg_val(args, 3).as_bool();
-        if owner.as_ref() != "change-request" {
+        if !provider {
             return Err(JsError::runtime(
                 "Only the change-request provider publishes review comments",
             ));

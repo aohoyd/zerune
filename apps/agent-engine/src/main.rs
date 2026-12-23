@@ -2,6 +2,8 @@
 
 mod bridge;
 mod checkout_watch;
+#[path = "codex/context.rs"]
+mod codex_context;
 #[path = "codex/history.rs"]
 mod codex_history;
 #[path = "codex/images.rs"]
@@ -119,6 +121,7 @@ async fn main() -> Result<()> {
             let recover = std::env::args_os().nth(3).map(std::path::PathBuf::from);
             store::migrate::run(std::path::Path::new(&path), recover.as_deref())
         }
+        Some("codex-context") => codex_context::run(),
         Some("ownership") => {
             let path = std::env::args_os().nth(2).context("missing database path")?;
             println!("{}", store::Store::cold_ownership(std::path::Path::new(&path))?);

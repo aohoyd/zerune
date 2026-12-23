@@ -766,7 +766,7 @@ Read-only session timeline turns, visible message anchor tracking, and programma
 
 ### Comments
 
-Inline draft line comments unified with the host's code and diff comment store. Halves: window. Since 1.15.
+Inline draft line comments unified with the host's code and diff comment store. Remote plugins can access comments and reviews only while their server is active and any displayed session belongs to that server. Halves: window. Since 1.15.
 
 | Member | Type | Description |
 |---|---|---|

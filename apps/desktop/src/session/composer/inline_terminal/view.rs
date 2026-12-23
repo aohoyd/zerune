@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use opencode_feature_terminal_surface::{
     PaintedTheme, TerminalSurfaceHost, grid,
-    input::{self, DispatchCtx, DispatchMode, KeyOutcome, Preedit},
+    input::{DispatchCtx, DispatchMode, KeyOutcome, Preedit},
     paste::{self, Paste},
     theme_from_pal,
 };
@@ -139,6 +139,7 @@ pub(crate) fn face(app: &App, p: &Pal) -> Option<Vec<El>> {
         .no_focus_ring()
         .label_static(t!("rune.inlineTerminal.open"))
         .on_key(key)
+        .on_key_up(key_up)
         .on_press(|_: &mut App, tx: &mut Tx| tx.focus(FOCUS, false))
         .on_wheel(move |app: &mut App, ev: WheelEvent, tx: &mut Tx| scroll(app, ev, ch, tx));
     let enabled = !matches!(phase, Some(CapturePhase::Running | CapturePhase::Awaiting));
@@ -258,7 +259,7 @@ fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         },
         ctrl_latched: false,
     };
-    let outcome = input::dispatch_session_key(&pty.input, None, None, ev, ctx, tx);
+    let outcome = pty.key(ev, ctx, tx);
     if pty.session().capture_phase() != phase {
         app.kernel.slots.touch(&TERMINALS);
         tx.instant();
@@ -276,6 +277,18 @@ fn key(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         }
         _ => true,
     }
+}
+
+fn key_up(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
+    let Some(t) = current(app) else { return false };
+    let State::Attached(pty, Input::Clear) = &t.state else { return false };
+    if tx.focused() != Some(FOCUS) || app.is_window_blurred() || crate::keys::covers_input(app)
+        || !app.allows_terminal_input() || pty.session().capture_phase().frozen()
+    {
+        pty.clear_held_keys();
+        return false;
+    }
+    pty.key_up(ev, app.terminal_option_meta(), tx)
 }
 
 fn paste_text(app: &mut App, text: &str, tx: &mut Tx) {

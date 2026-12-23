@@ -133,6 +133,8 @@ fn ensure_session_with_scope(host: &mut dyn ReviewHost, session_id: &str, scope:
     }
     let owner = crate::retention::Owner::current(host, session_id, &directory);
     let local = matches!(owner.target, crate::branch::Target::Checkout(_));
+    // Refresh a resident diff in full, but a badge read must not pin it as visible.
+    let requested = scope;
     let scope = if host.review().sessions.get(session_id).is_some_and(|sr| sr.payloads.is_full()) { ReviewFetchScope::Full } else { scope };
     let (diff_mode, expand_mode, rev, mode, already_loaded, hydrated, cleared_fetch) = {
         let review = host.review_mut();
@@ -151,7 +153,7 @@ fn ensure_session_with_scope(host: &mut dyn ReviewHost, session_id: &str, scope:
                 (sr.effective_diff_mode(preferred_mode), expand_mode)
             };
             let mode = sr.mode;
-            sr.resume_document(scope);
+            sr.resume_document(requested);
             let already_loaded = sr.satisfies_read(mode, rev, scope);
             let mut hydrated = false;
             if !already_loaded

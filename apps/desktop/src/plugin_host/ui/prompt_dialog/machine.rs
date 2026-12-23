@@ -39,16 +39,27 @@ pub enum PromptDialogEvent {
     Open { req: PromptDialogRequest, return_focus: Option<String> },
     Accept,
     Cancel,
-    MoveSelection(i32),
+    FilterChanged,
+    MoveSelection(i64),
     ChooseIndex(usize),
     PluginStopped(Rc<str>),
 }
 
 pub enum PromptDialogEffect {
+    RevealOption(usize),
     Resolve { done: Completer, value: Data },
     OverlayOpened { return_focus: Option<String>, focus_key: Option<&'static str> },
     OverlayContinued { return_focus: Option<String>, focus_key: Option<&'static str> },
     OverlayClosed,
+}
+
+// SelectAsync can open on a saved value well below the viewport.
+fn reveal_initial(active: &ActivePromptDialog, effects: &mut Vec<PromptDialogEffect>) {
+    if let ActivePromptDialogKind::Select { selected, spec, .. } = &active.kind
+        && !spec.options.is_empty()
+    {
+        effects.push(PromptDialogEffect::RevealOption(*selected));
+    }
 }
 
 /// Pure transition function for `PromptDialogState`.
@@ -58,6 +69,7 @@ pub fn step(state: &mut PromptDialogState, event: PromptDialogEvent) -> Vec<Prom
         PromptDialogEvent::Open { req, return_focus } => match state {
             PromptDialogState::Closed => {
                 let active = req.into_active();
+                reveal_initial(&active, &mut effects);
                 let focus_key = active.focus_key();
                 *state = PromptDialogState::Open {
                     active,
@@ -87,18 +99,22 @@ pub fn step(state: &mut PromptDialogState, event: PromptDialogEvent) -> Vec<Prom
                 advance_or_close(state, queue, return_focus, &mut effects);
             }
         }
-        PromptDialogEvent::MoveSelection(delta) => {
+        event @ (PromptDialogEvent::MoveSelection(_) | PromptDialogEvent::FilterChanged) => {
             if let PromptDialogState::Open {
                 active: ActivePromptDialog { kind: ActivePromptDialogKind::Select { spec, selected, filter }, .. },
                 ..
             } = state
             {
                 let visible = filtered_indices(&spec.options, filter.as_deref());
-                if !visible.is_empty() {
-                    *selected = match visible.iter().position(|&i| i == *selected) {
-                        Some(pos) => visible[(pos as i32 + delta).rem_euclid(visible.len() as i32) as usize],
-                        None => if delta >= 0 { visible[0] } else { visible[visible.len() - 1] },
+                if let Some(&first) = visible.first() {
+                    // packages/ui/src/hooks/list-machine.ts starts each new query on its first match.
+                    *selected = if let PromptDialogEvent::MoveSelection(delta) = event {
+                        let at = visible.iter().position(|&i| i == *selected);
+                        visible[opencode_ui::popover::cycle(visible.len(), at, delta)]
+                    } else {
+                        first
                     };
+                    effects.push(PromptDialogEffect::RevealOption(*selected));
                 }
             }
         }
@@ -148,6 +164,7 @@ fn advance_or_close(
 ) {
     if let Some(next) = queue.pop_front() {
         let active = next.into_active();
+        reveal_initial(&active, effects);
         let focus_key = active.focus_key();
         *state = PromptDialogState::Open { active, queue, return_focus: return_focus.clone() };
         effects.push(PromptDialogEffect::OverlayContinued { return_focus, focus_key });

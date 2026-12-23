@@ -83,11 +83,11 @@ Local documents belong to a server, session, checkout directory, change source a
 
 Each local document keeps up to 256 comment excerpts with a 4 MiB payload limit. These count toward the local document budget. A Git refresh rechecks the excerpts in the background. Review can display a previous result for the same interval on an unchanged patch. Actions that need source evidence use the current revision. Continuous mode shares the original files when the order matches and the comments fit inside existing hunks.
 
-The retention budget is 16 MiB per window on native and 2 MiB on web. Each store enforces its own share using estimated bytes. Visible native documents stay pinned outside the inactive budget. Saved copies of forge discussions count toward the plugin limit even for the active session.
+The retention budget is 108 MiB per desktop window and 2 MiB per web window. Each store grows on demand and enforces its own limit using estimated bytes. Visible native documents stay pinned outside the inactive budget. Saved copies of forge discussions count toward the plugin limit even for the active session.
 
 | Store | Native | Web | Eviction order and limits |
 | --- | ---: | ---: | --- |
-| Local documents and snapshots | 8 MiB | 1 MiB | Oldest snapshots first, then least recently used unpinned sessions. Keep up to four resident sessions. |
+| Local documents and snapshots | 100 MiB | 1 MiB | Drop oldest snapshots first, then unpinned summaries, then least recently used hidden diffs. Summary reads have their own eight slots. A separate limit of 32 documents bounds scans when diffs are tiny. |
 | Suspended native PR previews | 4 MiB | 512 KiB | Oldest suspension first. The per-plugin limit of 64 custom documents and 16 MiB still applies. |
 | Immutable provider snapshots of hosted requests and discussions | 2,816 KiB | 352 KiB | Oldest saved first, up to eight comparisons. |
 | Hosted bookmarks | 256 KiB | 32 KiB | Oldest saved first, up to 32. Drop Viewed marks if a bookmark is too large. |
@@ -97,7 +97,7 @@ When you return to **Review → Git changes**, Zerune restores discussions and e
 
 The discussion cache enforces its limit on each save, including while Review is active. If one discussion list exceeds the budget, Zerune keeps the request badge and selection when they fit and reloads the comments next time. Removing a session drops its entry. The performance export includes these copies in `app.plugins.vm_window`.
 
-Active and idle sweeps use the same local budget. Maintenance keeps at most one snapshot, limited to 512 KiB in `ClosedRelease`. Under pressure, release hunks and attached text off the UI thread. If the tree still exceeds the budget, keep the active path and saved scroll offset. Removing the entire session also drops its in-memory offset.
+Active and idle sweeps use the same local budget. Maintenance keeps at most one snapshot, limited to 512 KiB in `ClosedRelease`. An OS memory warning immediately drops desktop directory snapshots and releases unpinned local hunks and attached text off the UI thread. Visible reviews and in-flight reads stay pinned. If a tree alone exceeds the budget, keep the active path and saved scroll offset. Removing the entire session also drops its in-memory offset.
 
 On return, reload missing local hunks and restore the saved offset once the full document is ready. Rebuild an evicted hosted preview from the matching prepared provider snapshot or fetch the comparison again. Restore the path, thread, filter and offset when the bookmark survives. Only session bookmarks can reuse a live native preview. Check its `Version()` first.
 

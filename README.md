@@ -106,15 +106,18 @@ Scrolling keeps your selection. Moving focus to chat dims the highlight. Returni
 
 On macOS, press `⌘→` to focus the visible right panel, even while typing a draft. Press `⌘←` to return to chat. If the panel is closed, `⌘→` keeps its normal text editing behavior. Use `⌃⌘R` to open Review.
 
+In chat on macOS, press `⌘E` to open the session folder in the app selected under **Open in**. With the **Review** diff focused, `⌘E` opens the reviewed file in Zed, Zed Preview, Winc or VS Code with the session folder as the project root. If you’ve selected a line, the editor jumps to it. If the file is missing or you’ve chosen another app, only the session folder opens.
+
 In the diff, press `?` for the current bindings. Change them under **Settings → Shortcuts → Review**. The pane focus and Viewed commands have default bindings on macOS only.
 
 | Shortcut | Action |
 | --- | --- |
-| `⇧↓` or `j`, `⇧↑` or `k` | Visit the next or previous hunk across files, or the next or previous comment in Comments view. |
+| `↓` or `j`, `↑` or `k` | Visit the next or previous hunk across files, or the next or previous comment in Comments view. |
 | `g`, `⇧G` | Jump to the first or last hunk or comment. |
 | `[`, `]` | Visit the previous or next file. Hold Shift to skip viewed files. |
-| `↑`, `↓`, `←`, `→` | Move by line or switch sides of a split diff. |
-| `v`, `Esc` | Start or finish a range with `v`. Use the vertical arrows to extend it. Clear it with `Esc`. |
+| `⇧↑`, `⇧↓` | Move one line up or down. |
+| `←`, `→` | Switch sides of a split diff. |
+| `v`, `Esc` | Start or finish a range with `v`. Extend it with `⇧↑` or `⇧↓`. Clear it with `Esc`. |
 | `c` | Comment on the cursor line, or on an explicit mouse or `v` selection. |
 | `⇧C` | Comment on the whole hunk or file. On a local comment, add a follow-up below it on the same range. On a thread that accepts replies, open Reply. |
 | `a` | Attach the highlighted hunk, line or selection to the chat draft. |

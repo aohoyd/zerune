@@ -24,7 +24,7 @@ mod history;
 mod sidebar;
 pub(crate) use sidebar::request_children;
 mod routing;
-pub(crate) use routing::{lookup_link, offer, open_session, read_history};
+pub(crate) use routing::{lookup_link, offer, prepare_journal_open, read_history};
 mod options;
 mod timeline;
 mod ownership;
@@ -147,7 +147,7 @@ pub(crate) fn fixture_journal(id: &str) {
 }
 
 pub(crate) fn owns_or_fixture(s: &App, id: &str) -> bool {
-    owns(s, id) || (matches!(*s.source, Source::Fixture) && managed(id))
+    queue::owns_panel(s, id) || (matches!(*s.source, Source::Fixture) && managed(id))
 }
 
 /// The native agents can open a project even while the OpenCode server is unavailable.
@@ -369,6 +369,9 @@ fn submit_input(s: &mut App, only: Option<u64>) -> bool {
 }
 
 fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
+    // A window has one retry deadline per link, like the branch retry in
+    // packages/desktop/apps/desktop/src/session/inbox/branches.rs.
+    const RETRY: rune::WakeKey = rune::WakeKey::new(u64::from_be_bytes(*b"ag-link0"));
     if !local(s) {
         return review_findings::poll(s, tx);
     }
@@ -376,13 +379,13 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     match s.kernel.slots.get(&STATE).link.poll(now) {
         LinkEffect::Probe if connection::database().is_some_and(|p| p.is_file()) => {
             // Foreground commands report startup errors. Background discovery retries quietly.
-            if ensure_connection(s).is_err() { tx.wake_after(std::time::Duration::from_secs(5)); }
+            if ensure_connection(s).is_err() { tx.wake_at_key(RETRY, now + 5.0); }
         }
         LinkEffect::Probe => {
             s.kernel.slots.get_mut(&STATE).link.step(LinkEvent::Retry(now + 5.0));
-            tx.wake_after(std::time::Duration::from_secs(5));
+            tx.wake_at_key(RETRY, now + 5.0);
         }
-        LinkEffect::Wait(at) => tx.wake_after(std::time::Duration::from_secs_f64(at - now)),
+        LinkEffect::Wait(at) => tx.wake_at_key(RETRY, at),
         LinkEffect::None => {}
     }
     let Link::Online(c) = &s.kernel.slots.get(&STATE).link else {
@@ -399,6 +402,8 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     if updates.len() == 512 || updates.last().is_some_and(|update| update["replayEnds"].is_object()) {
         tx.wake_after(std::time::Duration::ZERO);
     }
+    let server = crate::servers::runtime::active(s).clone();
+    let mut removed = Vec::new();
     for mut update in updates {
         if turn_review::receive(s, &mut update) { continue; }
         if let Some(rows) = update.get_mut("sidebarChildren").and_then(Value::as_array_mut) {
@@ -406,7 +411,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             continue;
         }
         if let Some(ends) = update["replayEnds"].as_object() {
-            if let Ok(snapshot) = serde_json::from_value(update["ownership"].clone()) {
+            if let Ok(snapshot) = serde::Deserialize::deserialize(&update["ownership"]) {
                 ownership::receive(snapshot);
             }
             // packages/app/src/shell/titlebar/sidebar-view.ts groups children from session
@@ -514,7 +519,7 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
                 pending.finish(s, &scope, starting::Event::Failed);
             }
             s.kernel.slots.get_mut(&STATE).link.step(LinkEvent::Retry(now + 1.0));
-            tx.wake_after(std::time::Duration::from_secs(1));
+            tx.wake_at_key(RETRY, now + 1.0);
         } else if let Some(error) = update["error"].as_str() {
             crate::status_toast::fail(s, "Agent engine", error);
         } else if update["session"].is_string() {
@@ -525,15 +530,21 @@ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
             s.kernel.slots.get_mut(&STATE).cursor = seq;
             let rows = s.kernel.slots.get_mut(&STATE).catch_up.step(history::JournalEvent::Row(update));
             for row in rows {
-                journal_row(s, &row, tx);
+                journal_row(s, &row, &mut removed, tx);
             }
         }
+    }
+    if !removed.is_empty() {
+        use crate::session_menu::SessionMenuHost;
+        // packages/desktop/apps/desktop/src/session/menu/delete_tabs.rs can navigate
+        // and save tabs. Finish applying this server's events before doing either.
+        s.on_sessions_removed(&server, &removed, tx);
     }
     changed |= review_findings::poll(s, tx);
     changed
 }
 
-fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
+fn journal_row(s: &mut App, update: &Value, removed: &mut Vec<String>, tx: &mut Tx) {
     let Some(id) = update["session"].as_str() else { return };
     let event = &update["event"];
     plan::journal(s, id, update, tx);
@@ -542,20 +553,22 @@ fn journal_row(s: &mut App, update: &Value, tx: &mut Tx) {
         .filter(|v| *v > 0)
         .unwrap_or(*s.now_ms);
     if event["type"]=="deleted" {
-        use crate::session_menu::SessionMenuHost;
-        let mut gone = vec![id.to_owned()];
-        subagents::collect_projected(s, id, &mut gone);
-        s.hide_archived(&gone);
-        s.sessions.retain(|info| !gone.iter().any(|id| id == info.id.as_str()));
-        for removed in &gone {
+        let start = removed.len();
+        removed.push(id.to_owned());
+        subagents::collect_projected(s, id, removed);
+        let gone = &removed[start..];
+        // Match packages/desktop/apps/desktop/src/session/events/incoming/deleted.rs
+        // for bulk membership, but only collect this journal's projected children.
+        let index = (gone.len() > 8).then(|| gone.iter().map(String::as_str).collect::<std::collections::HashSet<_>>());
+        s.sessions.retain(|info| match &index {
+            Some(ids) => !ids.contains(info.id.as_str()),
+            None => !gone.iter().any(|id| id == info.id.as_str()),
+        });
+        for removed in gone {
             s.transcript_edits.remove(&mut s.transcripts, removed);
             s.running.remove(removed);
         }
         s.kernel.slots.get_mut(&STATE).replays.remove(id);
-        if s.tabs.iter().any(|t| gone.contains(&t.id)) || s.active_session_id().is_some_and(|active| gone.iter().any(|id| id == active)) {
-            let server=crate::servers::runtime::active(s).clone();
-            s.on_sessions_removed(&server,&gone,tx);
-        }
     } else if event["type"] == "titleChanged" {
         // packages/app/src/shell/titlebar/session-rename-dialog-machine.ts confirms the
         // editor with the write reply. The journal broadcasts the new title to every window.

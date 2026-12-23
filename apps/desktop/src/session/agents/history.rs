@@ -176,6 +176,23 @@ pub(super) fn received(s: &mut App, session: &str, reply: &Value) {
 /// The bridge that owned the page requests has gone away. The journal
 /// includes any live rows buffered by the old replay, up to the new cursor.
 pub(super) fn resume(s: &mut App) {
+    // A failed send drops its replay. Let packages/desktop/apps/desktop/src/session/pages/shown.rs
+    // try again once on the new link, keeping the mark between connection attempts.
+    if let crate::Route::Session { server, id } = rune::Tracked::untracked(&s.route)
+        && server == crate::servers::runtime::active(s)
+        && rune::Tracked::untracked(&s.launch).shown_read.as_ref() == Some(id)
+        && super::owns(s, id)
+    {
+        let parent = super::subagents::journal(id);
+        let journal = parent.as_deref().unwrap_or(id);
+        let transcripts = rune::Tracked::untracked(&s.transcripts);
+        if !transcripts.contains_key(id)
+            && !transcripts.contains_key(journal)
+            && !s.kernel.slots.untracked(&STATE).replays.contains_key(journal)
+        {
+            s.launch.shown_read = None;
+        }
+    }
     let sessions = std::mem::take(&mut s.kernel.slots.get_mut(&STATE).replays);
     for session in sessions.into_keys() {
         open(s, &session);

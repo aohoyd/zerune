@@ -12,7 +12,11 @@ The agent picker lists the access modes supported by the selected harness. Choos
 
 The context indicator shows how much of this conversation’s context window is in use. **Week** shows the percentage of the signed-in CLI account’s weekly allowance remaining. **Usage unavailable** means the harness supplied no weekly figure.
 
-While Codex or Claude Code is working, follow-up prompts appear above the composer and run in submission order. **Stop** interrupts the active turn and pauses the queue. Select **Send** on the first waiting prompt to resume. Pending prompts and their paused state survive a sidecar restart and reappear when the desktop reconnects.
+For local Codex chats, **Context** shows the measured token total for the latest request and how much input Codex read from cache. Rune uses `o200k_base` to estimate category counts from the saved context since the last compaction. Open **Raw** to inspect saved text. Export is unavailable for Codex chats. If Rune can’t read the saved history, the header still shows the measured total.
+
+While Codex or Claude Code is working, follow-up prompts appear above the composer and run in submission order. If a prompt has no text, the queue previews a quote, note or file comment when available. Counts show the remaining comments and attachments.
+
+**Stop** interrupts the active turn and pauses the queue. Select **Send** on the first waiting prompt to resume. Pending prompts and their paused state survive a sidecar restart and reappear when the desktop reconnects.
 
 Attach a file, an image, a selection, or a review comment to a local chat. In **Review**, select text or lines and press `c` to focus the comment field. Press `Esc` to close it. Type a comment and press `Enter` to save it locally. Press `Enter` with the field empty or `a` with the diff focused to attach the selection to your draft.
 

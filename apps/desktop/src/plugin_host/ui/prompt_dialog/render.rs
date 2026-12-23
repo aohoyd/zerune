@@ -115,8 +115,9 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
                         );
                     }
                 }
-                let mut item = with_u64_key("plugin-prompt-opt-", idx as u64, |k| col().key(k))
+                let mut item = with_u64_key(super::OPTION_PREFIX, idx as u64, |k| col().key(k))
                     .role("option")
+                    .checked(Some(idx) == active_idx)
                     .label(opt.label.clone())
                     .w_full()
                     .px(10.0)
@@ -135,7 +136,7 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
                 }
                 list = list.child(item);
             }
-            let scroll = session_view::scroller::scroller("plugin-prompt-select-scroll")
+            let scroll = session_view::scroller::scroller(super::SELECT_SCROLL_KEY)
                 .build::<App>(p, col().w_full().max_h(220.0).px(12.0), list);
             let cancel = cancel_btn(opencode_i18n::t!("common.cancel").to_owned(), k);
             let ok = opencode_i18n::t!("common.ok").to_owned();
@@ -167,6 +168,7 @@ pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
                             _ => None,
                         }
                     })
+                    .on_change(|s: &mut App, tx| dispatch(s, PromptDialogEvent::FilterChanged, Some(tx)))
                     .on_key(|s: &mut App, ev, tx| key(s, ev, tx))
                     .on_submit(|s: &mut App, tx: &mut Tx| dispatch(s, PromptDialogEvent::Accept, Some(tx)))
                     .build(k)

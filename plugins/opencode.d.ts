@@ -13770,7 +13770,7 @@ interface TimelineService {
     readonly ActiveMessageChanged: Signal<[string | undefined]>;
 }
 
-/** Inline draft line comments unified with the host's code and diff comment store. The window half only: `ctx.GetService("Comments")`. */
+/** Inline draft line comments unified with the host's code and diff comment store. Remote plugins can access comments and reviews only while their server is active and any displayed session belongs to that server. The window half only: `ctx.GetService("Comments")`. */
 interface CommentsService {
     /** Only change-request may read the current request viewport or the return bookmark for the displayed chat, encoded as JSON. */
     ReviewBookmark(sessionId?: string): string | null;
@@ -14061,7 +14061,7 @@ interface WindowServices {
      */
     readonly Timeline: TimelineService;
     /**
-     * Inline draft line comments unified with the host's code and diff comment store.
+     * Inline draft line comments unified with the host's code and diff comment store. Remote plugins can access comments and reviews only while their server is active and any displayed session belongs to that server.
      * @since 1.15
      */
     readonly Comments: CommentsService;

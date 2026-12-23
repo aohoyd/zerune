@@ -375,10 +375,11 @@ fn wrap_button_face(agent_title: &'static str, current: &str, p: &Pal, kind: Kin
     if open_here && kind != Kind::Model {
         button = button.fill(p.pressed).hover(Color::TRANSPARENT);
     }
-    // Official wraps toolbar pickers in `<Tooltip placement="top">` with their shortcut keycaps,
-    // inactive while the menu is open or in narrow/touch drawers (`editor.tsx:498-524,1158-1166`).
-    if !open_here && !uses_drawer {
-        button = button.help(title).help_above();
+    // packages/desktop/crates/opencode-pickers/src/view.rs keeps the model
+    // path available to pointer users even when the picker opens in a drawer.
+    if !open_here && (!uses_drawer || kind == Kind::Model) {
+        let help = if kind == Kind::Model { current } else { title };
+        button = button.help(help).help_above();
         if let Some(bind) = match kind {
             Kind::Agent => Some(opencode_ui::keymap::Bind::Agent),
             Kind::Model => Some(opencode_ui::keymap::Bind::Model),

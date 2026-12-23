@@ -1,14 +1,13 @@
 //! A transcript finding is identified by its owning message and source offset. The review
 //! store's insert-if-absent operation also preserves later edits across windows and retries.
-use super::{Change, InputPlacement, LINE_COMMENTS, local, review};
+use super::{Change, InputPlacement, LINE_COMMENTS, local, review, scope};
 use crate::plugin_host::{
     cx::{self, Dep, Request},
     services::with_app,
     vm::Vmx,
 };
 use opencode_plugin_runtime::js::{
-    HostCtx, JsError, JsResult, Val, arg_decode, arg_i64, arg_str, async_method, json_to_val,
-    method,
+    HostCtx, JsError, JsResult, Val, arg_decode, arg_i64, arg_str, json_to_val,
 };
 use sha1::{Digest, Sha1};
 use std::rc::Rc;
@@ -21,7 +20,7 @@ fn prefix(reference: &str, message: &str) -> String {
 }
 
 pub(super) fn install(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
-    method(ctx, obj, "ReviewPromotions", |ctx, args| {
+    scope::method(ctx, vmx, obj, "ReviewPromotions", |ctx, args| {
         let sid = arg_str(ctx, args, 0)?;
         let message = arg_str(ctx, args, 1)?;
         with_app("Comments.ReviewPromotions", |app| {
@@ -49,7 +48,7 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResul
         })
     });
     let plugin = vmx.half.id.clone();
-    async_method(ctx, obj, "ReviewPromoteAsync", move |ctx, args, done| {
+    scope::async_method(ctx, vmx, obj, "ReviewPromoteAsync", move |ctx, args, done| {
         let sid = arg_str(ctx, args, 0)?;
         let reference = arg_str(ctx, args, 1)?;
         let message = arg_str(ctx, args, 2)?;

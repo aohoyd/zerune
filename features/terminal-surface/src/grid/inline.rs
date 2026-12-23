@@ -54,6 +54,8 @@ pub fn screen(
                         .size(cw, ch)
                         .a11y_hidden()
                         .ime_cursor()
+                        // Same input purpose as packages/desktop/features/terminal-surface/src/grid/shell.rs.
+                        .ime_purpose(rune::ImePurpose::Terminal)
                         .ime_option_as_alt(host.terminal_option_meta()),
                 )
                 .children(preedit.map(|ime| {

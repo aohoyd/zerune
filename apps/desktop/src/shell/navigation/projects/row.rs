@@ -150,21 +150,15 @@ pub(crate) fn content(
             .child(corner)
             .child(button.pin(None, None, Some(0.0), None));
     }
-    let branch = n.branch.as_deref().map(str::to_owned);
+    let branch = n.branch.as_deref();
     #[cfg(not(target_arch = "wasm32"))]
-    let branch = if here && matches!(&*s.source,crate::Source::Live{server,..} if server.is_local()) {
-        let watches = s
-            .kernel
-            .slots
-            .get(&crate::session::inbox::branches::requests::WATCHES)
-            .borrow();
-        watches.label(&n.directory).map(str::to_owned).or(branch)
-    } else {
-        branch
-    };
+    let watches = (here && matches!(&*s.source, crate::Source::Live { server, .. } if server.is_local()))
+        .then(|| s.kernel.slots.get(&crate::session::inbox::branches::requests::WATCHES).borrow());
+    #[cfg(not(target_arch = "wasm32"))]
+    let branch = watches.as_ref().and_then(|w| w.label(&n.directory)).or(branch);
     let worktree = n.worktree.is_some();
     let meta = |label: &str| {
-        text(label.to_owned())
+        text(label)
             .font(SUB_META)
             .color(p.faint)
             .shrink()
@@ -212,7 +206,7 @@ pub(crate) fn content(
                         .children(badge.take());
                 }
                 RowItem::Branch => {
-                    if let Some(label) = branch.as_deref() {
+                    if let Some(label) = branch {
                         let glyph = if layout.is_none() && worktree {
                             &ic::OUTLINE_WORKTREE
                         } else {

@@ -1,6 +1,6 @@
 //! Extra grouping rules applied before upstream computes line geometry and keyboard order.
 use super::super::{model::*, view_model::Zone};
-use rustc_hash::FxHashMap;
+use std::collections::HashMap;
 use std::rc::Rc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -138,22 +138,20 @@ fn page(sec: &mut Section, input: &ViewInput) {
 }
 
 pub(crate) fn arrange(input: &ViewInput, sections: &mut Vec<Rc<Section>>) {
-    let mut drafts: FxHashMap<String, Vec<Row>> = FxHashMap::default();
+    let mut drafts = HashMap::<usize, Vec<Row>>::new();
+    let mut projects = HashMap::new();
     if let Some(at) = sections.iter().position(|s| s.kind == SectionKind::Drafts) {
+        // Borrow the same (server, project) keys as packages/desktop/apps/desktop/src/
+        // shell/navigation/view_model.rs. Unknown projects stay in the loose section.
+        projects.extend(input.projects.iter().enumerate().map(|(i, p)| ((p.server.as_str(), p.id.as_ref()), i)));
         let mut loose = sections.remove(at);
         let mut remaining = Vec::new();
         for row in Rc::make_mut(&mut loose).rows.drain(..) {
             if let Row::Draft(d) = &row
                 && let Some(pid) = &d.draft.project_id
-                && input
-                    .projects
-                    .iter()
-                    .any(|p| p.server == d.draft.server && *p.id == **pid)
+                && let Some(&project) = projects.get(&(d.draft.server.as_str(), pid.as_ref()))
             {
-                drafts
-                    .entry(format!("project:{}\0{pid}", d.draft.server.as_str()))
-                    .or_default()
-                    .push(row);
+                drafts.entry(project).or_default().push(row);
             } else {
                 remaining.push(row);
             }
@@ -166,11 +164,12 @@ pub(crate) fn arrange(input: &ViewInput, sections: &mut Vec<Rc<Section>>) {
     }
     for sec in sections.iter_mut() {
         let sec = Rc::make_mut(sec);
-        if matches!(sec.heading, Some(SectionHeading::Project { .. })) {
-            if let Some(rows) = drafts.remove(&sec.id) {
-                if let Some(SectionHeading::Project { shelf, .. }) = &mut sec.heading {
-                    *shelf = None;
-                }
+        if let Some(SectionHeading::Project { server, project_id, shelf, .. }) = &mut sec.heading {
+            if let (Some(server), Some(pid)) = (server, project_id)
+                && let Some(project) = projects.get(&(server.as_str(), pid.as_str()))
+                && let Some(rows) = drafts.remove(project)
+            {
+                *shelf = None;
                 sec.rows.splice(..0, rows);
             }
             page(sec, input);

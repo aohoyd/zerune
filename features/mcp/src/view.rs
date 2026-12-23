@@ -77,7 +77,11 @@ pub fn list_key(host: &mut dyn McpHost, ev: &KeyEvent, tx: &mut Tx) -> bool {
                 return false;
             }
             let at = open.active.as_deref().and_then(|a| matches.iter().position(|m| m.name.as_str() == a));
-            matches[opencode_ui::popover::cycle(matches.len(), at, step)].name.clone()
+            let index = opencode_ui::popover::cycle(matches.len(), at, step);
+            let name = &matches[index].name;
+            // packages/ui/src/forms/search-list/search-list.tsx reveals keyboard moves only.
+            with_prefixed_key("mcp-row-", name, |key| tx.scroll_into_view_in("mcp-scroll", key));
+            name.clone()
         };
         if let Some(open) = host.mcp_mut().open.as_mut() {
             open.active = Some(next);
@@ -156,7 +160,10 @@ fn list<H: McpHost + PopupHost + 'static>(s: &H, p: &Pal, open: &Dialog, tall: b
     );
     let search_input = if servers.is_empty() { search_input.described_by("mcp-empty") } else { search_input }
         .on_edit_opt(|s: &mut H| s.mcp_mut().search_mut())
-        .on_input_change(|s: &mut H, tx: &mut Tx| crate::clear_active(s, tx))
+        .on_input_change(|s: &mut H, tx: &mut Tx| {
+            crate::clear_active(s, tx);
+            tx.scroll_to_y("mcp-scroll", 0.0);
+        })
         .on_input_key(|s: &mut H, ev, tx| crate::key(s, ev, tx));
     let count = servers.len();
     let row_els: Vec<El> = servers

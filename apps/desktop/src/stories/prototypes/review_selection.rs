@@ -1,4 +1,5 @@
 //! Review selection studies. The sample patch and comment stay local to the playground.
+mod cursor;
 mod interactive;
 mod stripe;
 use crate::{
@@ -16,7 +17,7 @@ rune_register::register!(crate::stories::STORY_LIST: Story = [
         scene: |s| { setup(s); stage(s, view); },
         knobs: &[],
         keys: &[replay(|s, _| setup(s))],
-        variants: &[("Comment", 0), ("Hunk", 1), ("Gutter glow", 2)],
+        variants: &[("Comment", 0), ("Hunk", 1), ("Gutter glow", 2), ("Cursor position", 3)],
     },
 ]);
 
@@ -41,6 +42,9 @@ fn step(state: &mut State, event: Event) {
 }
 fn setup(s: &mut App) {
     let v = *s.fixture_run.variant;
+    if v == 3 {
+        cursor::reset(s);
+    }
     step(s.kernel.slots.get_or_default(&TARGET), Event::Reset(v));
 }
 fn select(node: El, target: State) -> El {
@@ -258,13 +262,22 @@ impl Style {
 
 fn view(s: &App, p: &Pal) -> El {
     let target = *s.kernel.slots.get(&TARGET);
+    let comparing = *s.fixture_run.variant == 3;
     let mut bar = row()
         .w_full()
         .center_y()
         .gap(4.)
         .px(16.)
         .py(10.)
-        .child(text("Selection").font(LABEL).color(p.text))
+        .child(if comparing {
+            text("Click a line, then use ↑ or ↓ to move both cursors.")
+                .font(SMALL)
+                .color(p.muted)
+                .shrink()
+                .wrap()
+        } else {
+            text("Selection").font(LABEL).color(p.text)
+        })
         .child(spacer());
     for (name, t) in [("Hunk", State::Hunk), ("Comment", State::Comment)] {
         let button = row()
@@ -287,7 +300,9 @@ fn view(s: &App, p: &Pal) -> El {
         .flex_wrap()
         .gap(25.)
         .padding(20.);
-    if *s.fixture_run.variant == 2 {
+    if comparing {
+        grid = cursor::compare(grid, s, p, target);
+    } else if *s.fixture_run.variant == 2 {
         grid = stripe::compare(grid, p, target);
     } else {
         for style in [Style::Rail, Style::Frame, Style::Ice, Style::Lamp] {
@@ -299,10 +314,15 @@ fn view(s: &App, p: &Pal) -> El {
         col().w_full().grow(1.).min_h(0.),
         col().w_full().center().child(grid),
     );
-    col()
+    let stage = col()
         .w_full()
         .h_full()
         .fill(p.bg_base)
         .child(bar)
-        .child(viewport)
+        .child(viewport);
+    if comparing {
+        stage.on_key(cursor::key)
+    } else {
+        stage
+    }
 }

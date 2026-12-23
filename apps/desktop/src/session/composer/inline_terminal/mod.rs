@@ -406,6 +406,14 @@ fn restore(app: &mut App, i: usize, tx: &mut Tx) {
     tx.instant();
 }
 
+pub(crate) fn clear_held_keys(app: &App) {
+    if let Some(entries) = app.kernel.slots.try_untracked(&TERMINALS) {
+        for t in entries {
+            if let State::Attached(pty, _) = &t.state { pty.clear_held_keys(); }
+        }
+    }
+}
+
 fn poll(app: &mut App, tx: &mut Tx) -> bool {
     review::prune(app);
     let mut changed = false;
@@ -438,6 +446,9 @@ fn poll(app: &mut App, tx: &mut Tx) -> bool {
                 Err(TryRecvError::Empty) => None,
             },
             State::Attached(pty, _) => {
+                if !current || tx.focused() != Some(FOCUS) {
+                    pty.clear_held_keys();
+                }
                 let s = pty.session();
                 drop(s.drain_events());
                 let generation = s.generation();

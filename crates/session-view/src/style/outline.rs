@@ -744,7 +744,12 @@ pub(super) fn markdown_styled_wrap_split_inner(p: &Pal, a: WrapSplitArgs<'_>) ->
             Some(m) if has_link => (md, Some(m.store)),
             _ => (md, None),
         };
-        finish_markdown_el(p, md, md_src, animate, fade, tentative, favicons_only)
+        let (md, column) = super::chat_font::align_reply_tables(p, md, split_opts.reply_width);
+        let el = finish_markdown_el(p, md, md_src, animate, fade, tentative, favicons_only);
+        match column {
+            Some(width) => el.max_w(width).self_center(),
+            None => el,
+        }
     };
     if hints.is_some_and(|h| !h.has_pipe) {
         build(&crate::table_fmt::EnhancedView::borrowed(raw_src))

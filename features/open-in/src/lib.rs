@@ -13,6 +13,8 @@
 #![cfg_attr(not(target_os = "windows"), forbid(unsafe_code))]
 
 pub mod drag;
+#[cfg(target_os = "macos")]
+pub mod editor;
 mod icons;
 #[cfg(target_os = "linux")]
 pub mod linux;
@@ -58,6 +60,7 @@ pub const APPS: &[OpenApp] = &[
     app("cursor", opencode_i18n::key!("plugin.file.open.app.cursor"), "cursor", "com.todesktop.230313mzl4w4u92"),
     app("zed", opencode_i18n::key!("plugin.file.open.app.zed"), "zed", "dev.zed.Zed"),
     app("zed-preview", opencode_i18n::key!("rune.openIn.zedPreview"), "zed", "dev.zed.Zed-Preview"),
+    app("winc", opencode_i18n::key!("rune.openIn.winc"), "winc", "com.deeix.winc"),
     app("textmate", opencode_i18n::key!("plugin.file.open.app.textmate"), "textmate", "com.macromates.TextMate"),
     app("antigravity", opencode_i18n::key!("plugin.file.open.app.antigravity"), "antigravity", "com.google.antigravity"),
     app("terminal", opencode_i18n::key!("plugin.file.open.app.terminal"), "terminal", "com.apple.Terminal"),
@@ -119,8 +122,8 @@ pub fn file_manager_label() -> &'static str {
 }
 
 /// Result of background installed-app detection: installed `OpenApp::open_with` keys plus any
-/// resolved platform bundle paths (keyed by `OpenApp::icon`, including [`FINDER`]) for native
-/// icon rasterization.
+/// resolved platform bundle paths (keyed by app ID, including [`FINDER`]) for native
+/// icons and editor command-line tools.
 #[derive(Clone, Debug, Default)]
 pub struct Detected {
     pub apps: Vec<&'static str>,
@@ -139,6 +142,10 @@ pub trait Launcher: Send + Sync + 'static {
     /// Opens `path` in the app found by `app`, or in its default app (a folder in the file manager).
     /// With `root`, an editor opens that folder as its project and focuses `path` inside it.
     fn open(&self, path: &str, root: Option<&str>, app: Option<&str>) -> Result<(), String>;
+    #[cfg(target_os = "macos")]
+    fn open_review(&self, file: editor::ReviewFile) -> Result<(), String> {
+        self.open(&file.path, Some(&file.root), Some(file.app.open_with))
+    }
     /// Shows `path` selected in the file manager.
     fn reveal(&self, path: &str) -> Result<(), String>;
 }
@@ -161,6 +168,11 @@ pub(crate) fn run(cmd: &mut std::process::Command) -> Result<String, String> {
 
 #[cfg(not(any(target_os = "windows", target_os = "linux")))]
 impl Launcher for Mac {
+    #[cfg(target_os = "macos")]
+    fn open_review(&self, file: editor::ReviewFile) -> Result<(), String> {
+        file.open()
+    }
+
     fn installed(&self, bundles: &[&'static str]) -> Vec<&'static str> {
         self.detect_apps(bundles).apps
     }
@@ -235,7 +247,7 @@ impl Launcher for Mac {
 /// Editors that open a folder as their project and a file inside it in the same window
 /// (`zed <folder> <file>`, `code <folder> <file>`), so a file opens with its project's file tree.
 fn opens_project(app: &str) -> bool {
-    matches!(app, "vscode" | "cursor" | "zed")
+    matches!(app, "vscode" | "cursor" | "zed" | "winc")
 }
 
 /// `root` verified as a local folder holding the verified `path`, for [`Launcher::open`]; any
@@ -481,17 +493,19 @@ impl OpenIn {
         if browser_policy::is_unc_or_device_path(&path) {
             return;
         }
-        if self.launch == LaunchState::Launching {
-            return;
-        }
-        self.launch = LaunchState::Launching;
-        let launcher = self.launcher.clone();
         let open_with = APPS.iter().find(|a| a.id == app).map(|a| a.open_with);
-        self.done.request((), move |()| match open_with {
+        self.start_launch(move |launcher| match open_with {
             None if reveal => launcher.reveal(&path),
             None => launcher.open(&path, None, None),
             Some(b) => launcher.open(&path, root.as_deref(), Some(b)),
         });
+    }
+
+    fn start_launch(&mut self, work: impl FnOnce(&dyn Launcher) -> Result<(), String> + Send + 'static) {
+        if self.busy() { return; }
+        self.launch = LaunchState::Launching;
+        let launcher = self.launcher.clone();
+        self.done.request((), move |()| work(launcher.as_ref()));
     }
 }
 

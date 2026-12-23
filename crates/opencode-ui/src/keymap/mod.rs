@@ -136,9 +136,10 @@ pub enum Bind {
     SettingsSearch,
     PromptModeToggle,
     GroupTabs,
-    ReviewFocusPanel, ReviewFocusChat, ReviewUp, ReviewDown, ReviewPrevious, ReviewNext,
-    ReviewPrevFile, ReviewNextFile, ReviewPrevUnread, ReviewNextUnread, ReviewOld, ReviewNew,
-    ReviewFirst, ReviewLast, ReviewVisual, ReviewClear,
+    #[cfg(target_os = "macos")]
+    SessionOpenIn,
+    ReviewFocusPanel, ReviewFocusChat, ReviewUp, ReviewDown, ReviewPrevious, ReviewNext, ReviewPrevFile, ReviewNextFile,
+    ReviewPrevUnread, ReviewNextUnread, ReviewOld, ReviewNew, ReviewFirst, ReviewLast, ReviewVisual, ReviewClear,
     ReviewComments, ReviewSplit, ReviewReading, ReviewContext, ReviewFold, ReviewFoldAll,
     ReviewFilter, ReviewBase, ReviewSource, ReviewViewed, ReviewUnviewed,
     ReviewComment, ReviewCommentContext, ReviewAttach, ReviewOpen, ReviewDiscuss, ReviewReply,
@@ -555,10 +556,9 @@ impl Bind {
     pub const fn scope(self) -> KeyScope {
         use KeyScope as S;
         match self {
-            Self::SideToggle
-            | Self::MaximizePanel
-            | Self::AutoAccept
-            | Self::JumpToMessage
+            #[cfg(target_os = "macos")]
+            Self::SessionOpenIn => S::Session,
+            Self::SideToggle | Self::MaximizePanel | Self::AutoAccept | Self::JumpToMessage
             | Self::MessagePrev
             | Self::MessageNext
             | Self::Find

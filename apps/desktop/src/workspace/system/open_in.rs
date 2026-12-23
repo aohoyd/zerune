@@ -7,6 +7,9 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub use opencode_feature_open_in::*;
 
+#[cfg(target_os = "macos")]
+pub(crate) mod shortcut;
+
 #[cfg(not(target_arch = "wasm32"))]
 use opencode_kernel::{Feature, KernelBuilder, Slot};
 #[cfg(not(target_arch = "wasm32"))]
@@ -487,7 +490,7 @@ pub fn button(s: &App, p: &Pal, key: &'static str, rel: &str) -> Option<El> {
             popup::open(s, menu(s, true).align(Align::End), anchor.clone(), tx, move |s: &mut App, picked, tx| {
                 tx.instant();
                 if let Some(id) = picked {
-                    pick(s, &rel, id, false, tx);
+                    crate::plugin_host::native::open_in::pick_toolbar(s, &rel, id, tx);
                 }
             });
         })
@@ -530,7 +533,7 @@ impl Feature<App> for OpenInFeature {
         });
         // Precaution: shares `App::toast` with `inbox.sends`.
         builder
-            .schedule(crate::tick::stage::INGEST_PAGES, "open_in.poll", |s, _, _| poll(s))
+            .schedule(crate::tick::stage::INGEST_PAGES, "open_in.poll", crate::plugin_host::native::open_in::poll)
             .after("inbox.sends");
     }
 }

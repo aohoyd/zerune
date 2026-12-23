@@ -11,12 +11,12 @@ use opencode_i18n::t;
 pub(crate) fn session_has_draft(s: &App, server: &ServerKey, session_id: &str, active: bool) -> bool {
     if active || session_id.starts_with("draft_") { return false; }
     let r = s.kernel.slots.untracked(&crate::restore::RESTORE);
-    let active_server = s.checkout.active_untracked();
-    if r.shown.as_deref() == Some(session_id) && r.shown_server().map_or(server == active_server, |sv| sv == server) {
-        return s.settings_open() && !rune::Tracked::untracked(&s.composer).text.trim().is_empty();
-    }
-    if r.draft_first_line(session_id).is_none() { return false; }
-    r.draft_owner(session_id).map_or(server == active_server, |owner| owner == server)
+    super::project_panel::with_composer_key(server, session_id, |key| {
+        if r.shown.as_deref() == Some(key) {
+            return s.settings_open() && !rune::Tracked::untracked(&s.composer).text.trim().is_empty();
+        }
+        r.draft_first_line(key).is_some()
+    })
 }
 
 pub(crate) fn draft_mark(p: &Pal) -> El {

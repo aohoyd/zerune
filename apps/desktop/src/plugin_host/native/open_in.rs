@@ -10,6 +10,37 @@ use super::p;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::plugin_host::icons::intern;
 
+// These nested view.Memo keys track the file and layout, but the selected
+// application is native state that the plugin cannot include in its key.
+#[cfg(not(target_arch = "wasm32"))]
+fn refresh(tx: &mut rune::Tx) {
+    crate::plugin_host::bump_scope(crate::plugin_host::SurfaceScope::Panels);
+    tx.invalidate_memos_by_prefix("js:review:review-toolbar-slot");
+    tx.invalidate_memos_by_prefix("js:file:files-sidebar-header-slot");
+    tx.invalidate_memos_by_prefix("js:file:files-shut-toolbar-slot");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn pick_toolbar(app: &mut crate::App, rel: &str, id: &str, tx: &mut rune::Tx) {
+    let changed = id.strip_prefix("app:").is_some_and(|id| {
+        id != app.kernel.slots.untracked(&crate::open_in::OPEN_IN).current()
+    });
+    crate::open_in::pick(app, rel, id, false, tx);
+    // A missing file can change the choice without starting a launch.
+    if changed && !app.kernel.slots.untracked(&crate::open_in::OPEN_IN).busy() {
+        refresh(tx);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn poll(app: &mut crate::App, _: f64, tx: &mut rune::Tx) -> bool {
+    let changed = crate::open_in::poll(app);
+    if changed && !app.kernel.slots.untracked(&crate::open_in::OPEN_IN).busy() {
+        refresh(tx);
+    }
+    changed
+}
+
 #[cfg(target_arch = "wasm32")]
 pub fn view(_a: &mut NodeArgs) -> Result<El, String> {
     Ok(rune::el())

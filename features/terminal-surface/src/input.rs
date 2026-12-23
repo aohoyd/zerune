@@ -194,11 +194,19 @@ pub fn dispatch_key(
     dispatch_session_key(&tab.session, Some(tab), fixture, ev, ctx, tx)
 }
 
-/// Inline terminals own a session without a tab or a held-key registry.
 pub fn dispatch_session_key(
     session: &TabSession, tab: Option<&TerminalTab>, fixture: Option<(&StreamHandle, &str)>,
     ev: &KeyEvent, ctx: DispatchCtx, tx: &mut Tx,
 ) -> KeyOutcome {
+    dispatch_with_keys((session, tab.map(|t| &t.retained.held_keys)), fixture, ev, ctx, tx)
+}
+
+type KeyTarget<'a> = (&'a TabSession, Option<&'a std::cell::RefCell<HeldKeys>>);
+
+pub(crate) fn dispatch_with_keys(
+    target: KeyTarget<'_>, fixture: Option<(&StreamHandle, &str)>, ev: &KeyEvent, ctx: DispatchCtx, tx: &mut Tx,
+) -> KeyOutcome {
+    let session = target.0;
     let DispatchCtx { viewport_rows, option_meta, plugin_takes_chord, mode, ctrl_latched } = ctx;
     let platform = tx.key_platform();
     let action = if tx.key_repeat() { KeyAction::Repeat } else { KeyAction::Press };
@@ -219,9 +227,9 @@ pub fn dispatch_session_key(
                 if latched.mods.ctrl && !ctrl_held_on(ev.mods, platform) { flags |= MOD_FORCE_CTRL; }
                 if ev.mods.shift && !latched.mods.shift { flags |= MOD_STRIP_SHIFT; }
                 if latched.mods.shift && !ev.mods.shift { flags |= MOD_FORCE_SHIFT; }
-                send_to_terminal((session, tab), fixture, &latched, platform, action, physical, flags)
+                send_to_terminal(target, fixture, &latched, platform, action, physical, flags)
             }
-            CtrlLatchKey::PassThroughConsume => send_to_terminal((session, tab), fixture, ev, platform, action, physical, 0),
+            CtrlLatchKey::PassThroughConsume => send_to_terminal(target, fixture, ev, platform, action, physical, 0),
         };
         if out == KeyOutcome::ConsumedResetBlink {
             return KeyOutcome::ConsumedCtrlLatch;
@@ -229,7 +237,7 @@ pub fn dispatch_session_key(
     }
 
     if mode == DispatchMode::ForceTerminal {
-        return send_to_terminal((session, tab), fixture, ev, platform, action, physical, 0);
+        return send_to_terminal(target, fixture, ev, platform, action, physical, 0);
     }
 
     let m = ev.mods;
@@ -243,7 +251,7 @@ pub fn dispatch_session_key(
             return KeyOutcome::Ignored;
         }
         let ki = KeyInput { action, ..KeyInput::press(GhosttyKey::F6) };
-        record_held_key(tab, action, physical, ki.key, ki.unshifted_codepoint, strip_dropped_mods(m, platform));
+        record_held_key(target, action, physical, ki.key, ki.unshifted_codepoint, strip_dropped_mods(m, platform));
         session.send_key(ki);
         return KeyOutcome::ConsumedResetBlink;
     }
@@ -281,7 +289,7 @@ pub fn dispatch_session_key(
             unshifted_codepoint: Some(base),
             ..KeyInput::press(key)
         };
-        record_held_key(tab, action, physical, ki.key, ki.unshifted_codepoint, strip_dropped_mods(m, platform));
+        record_held_key(target, action, physical, ki.key, ki.unshifted_codepoint, strip_dropped_mods(m, platform));
         session.send_key(ki);
         if let Some((st, dir)) = fixture {
             echo_fixture_key(st, &KeyEvent { key: ev.key.clone(), mods: rune::Mods::default() }, dir_name(dir));
@@ -415,23 +423,23 @@ pub fn dispatch_session_key(
         return KeyOutcome::ConsumedResetBlink;
     }
 
-    send_to_terminal((session, tab), fixture, ev, platform, action, physical, 0)
+    send_to_terminal(target, fixture, ev, platform, action, physical, 0)
 }
 
 fn kitty_reports_events(session: &TabSession) -> bool {
     session.is_attached() && (session.peek().kitty_keyboard_flags & KITTY_REPORT_EVENTS) != 0
 }
 
-fn record_held_key(tab: Option<&TerminalTab>, action: KeyAction, physical: Option<PhysicalKeyCode>, key: GhosttyKey, unshifted: Option<u32>, mod_flags: u8) {
-    let Some(tab) = tab else { return };
-    if !kitty_reports_events(&tab.session) {
-        if !tab.retained.held_keys_empty() {
-            tab.retained.clear_held_keys();
+fn record_held_key((session, keys): KeyTarget<'_>, action: KeyAction, physical: Option<PhysicalKeyCode>, key: GhosttyKey, unshifted: Option<u32>, mod_flags: u8) {
+    let Some(keys) = keys else { return };
+    if !kitty_reports_events(session) {
+        if !keys.borrow().is_empty() {
+            keys.borrow_mut().clear();
         }
         return;
     }
     if action == KeyAction::Press {
-        tab.retained.held_keys.borrow_mut().upsert(HeldKey::new(physical, key, unshifted, mod_flags));
+        keys.borrow_mut().upsert(HeldKey::new(physical, key, unshifted, mod_flags));
     }
 }
 
@@ -439,16 +447,20 @@ fn record_held_key(tab: Option<&TerminalTab>, action: KeyAction, physical: Optio
 /// payload (always `text: None`). Returns `None` when unowned or Kitty `report_event_types`
 /// is inactive, clearing any stale held entries before matching in the latter case.
 pub(crate) fn take_release_key(tab: &TerminalTab, ev: &KeyEvent, option_meta: bool, platform: KeyPlatform, tx: &Tx) -> Option<KeyInput> {
-    if tab.retained.held_keys_empty() {
-        return None;
-    }
-    if !kitty_reports_events(&tab.session) {
-        tab.retained.clear_held_keys();
+    take_session_release(&tab.session, &tab.retained.held_keys, ev, option_meta, platform, tx)
+}
+
+pub(crate) fn take_session_release(
+    session: &TabSession, keys: &std::cell::RefCell<HeldKeys>, ev: &KeyEvent, option_meta: bool, platform: KeyPlatform, tx: &Tx,
+) -> Option<KeyInput> {
+    if keys.borrow().is_empty() { return None; }
+    if !kitty_reports_events(session) {
+        keys.borrow_mut().clear();
         return None;
     }
     let physical = tx.physical_key();
     let (held, need_logical) = {
-        let mut held_keys = tab.retained.held_keys.borrow_mut();
+        let mut held_keys = keys.borrow_mut();
         match physical.and_then(|code| held_keys.take_physical(code)) {
             Some(entry) => (Some(entry), false),
             None => (None, physical.is_none() || held_keys.has_unkeyed()),
@@ -459,7 +471,7 @@ pub(crate) fn take_release_key(tab: &TerminalTab, ev: &KeyEvent, option_meta: bo
         None if need_logical => {
             let meta = meta_key(ev, option_meta, tx);
             let mapped = map_key_event(meta.as_ref().unwrap_or(ev), platform, KeyAction::Release)?;
-            tab.retained.held_keys.borrow_mut().take_logical(physical, mapped.key, mapped.unshifted_codepoint)?
+            keys.borrow_mut().take_logical(physical, mapped.key, mapped.unshifted_codepoint)?
         }
         None => return None,
     };
@@ -477,7 +489,7 @@ pub(crate) fn take_release_key(tab: &TerminalTab, ev: &KeyEvent, option_meta: bo
 }
 
 fn send_to_terminal(
-    (session, tab): (&TabSession, Option<&TerminalTab>),
+    target: KeyTarget<'_>,
     fixture: Option<(&StreamHandle, &str)>,
     ev: &KeyEvent,
     platform: KeyPlatform,
@@ -486,8 +498,9 @@ fn send_to_terminal(
     mod_flags: u8,
 ) -> KeyOutcome {
     let Some(ki) = map_key_event(ev, platform, action) else { return KeyOutcome::Ignored };
+    let session = target.0;
     reset_view(session);
-    record_held_key(tab, action, physical, ki.key, ki.unshifted_codepoint, mod_flags);
+    record_held_key(target, action, physical, ki.key, ki.unshifted_codepoint, mod_flags);
     session.send_key(ki);
     if let Some((st, dir)) = fixture {
         echo_fixture_key(st, ev, dir_name(dir));

@@ -117,6 +117,9 @@ module.exports = plugin.defineWindow((ctx) => {
             fallback: true,
             mobile: { title: I18n.T("tab.title"), order: 40, kind: "menu", icon: "status" },
             render: (view, props) => ensureTab().panel(env, view, props),
+            onClose: (props) => {
+                if (_tab && env.state) _tab.closePanel(env, props.sessionId);
+            },
             label: (view, props) => indicator.label(env, view, props),
         });
     }

@@ -442,6 +442,7 @@ mod ops {
                 &[], crate::copied::empty(), || None, || None, &[], None, None,
                 CodeWrap::scoped(args.part_scope), args.hints, args.stream_key,
                 SplitMarkdownOpts {
+                    reply_width: None,
                     table_key,
                     code_index_offset: 0, diff_index_offset: 0,
                     heading_level_offset: heading_offset,
@@ -664,6 +665,7 @@ fn try_render_reasoning_split(
                 },
                 None,
                 SplitMarkdownOpts {
+                    reply_width: None,
                     table_key: Some(crate::table_fmt::TableCacheKey::new(
                         table_doc_key,
                         crate::table_fmt::StreamRole::Prefix,
@@ -698,6 +700,7 @@ fn try_render_reasoning_split(
             },
             info.tail_dir,
             SplitMarkdownOpts {
+                reply_width: None,
                 table_key: Some(crate::table_fmt::TableCacheKey::new(
                     table_doc_key,
                     crate::table_fmt::StreamRole::Tail,

@@ -572,7 +572,7 @@ pub(super) fn bleed_style_for(
             let bleed_w = avail_w.min(col_w.max(1120.0));
             let style = markdown_style(p, p.text, bleed_w)
                 .prose_width(measure)
-                .prose_center(true)
+                .prose_center(measure == col_w)
                 .diagram_max_width(col_w);
             Some((style, false, bleed_w, 0.0))
         }

@@ -3,6 +3,23 @@ use super::{App, REVIEW, REVIEW_KEY, Tx};
 use super::{ReviewHost, branch};
 
 impl App {
+    /// Rune delivers OS warnings separately from ordinary idle cleanup.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn trim_hidden_reviews(&mut self, _: &mut Tx) -> bool {
+        if !self.kernel.slots.try_untracked(&REVIEW).is_some_and(super::ReviewPane::has_retained_state) {
+            return false;
+        }
+        let visible = self.visible_diff_sessions();
+        let active = self.active_session_id().filter(|_| self.builtin_review_visible()).map(str::to_owned);
+        let ids: Vec<_> = visible.iter().map(String::as_str).collect();
+        self.kernel.slots.get_mut(&REVIEW).release_on_memory_warning(super::ReviewSweepContext {
+            active_session: active.as_deref(),
+            visible_sessions: &ids,
+            ..Default::default()
+        });
+        false
+    }
+
     pub(super) fn supports_checkout_review(&self, sid: &str) -> bool {
         #[cfg(not(target_arch = "wasm32"))]
         {

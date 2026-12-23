@@ -41,6 +41,8 @@ pub fn view(app: &App, p: &crate::palette::Pal, cx: &rune::Cx<App>) -> Vec<rune:
 pub const OVERLAY_ID: &str = "plugin.prompt_dialog";
 const PROMPT_INPUT_KEY: &str = "plugin-prompt-input";
 const SELECT_FILTER_KEY: &str = "plugin-prompt-filter";
+const SELECT_SCROLL_KEY: &str = "plugin-prompt-select-scroll";
+const OPTION_PREFIX: &str = "plugin-prompt-opt-";
 const CANCEL_BTN_KEY: &str = "plugin-prompt-cancel";
 
 pub(crate) static PROMPT_DIALOG: opencode_kernel::Slot<PromptDialogSlot> = opencode_kernel::Slot::new();
@@ -117,6 +119,16 @@ fn run_effects(app: &mut App, effects: Vec<PromptDialogEffect>, mut tx: Option<&
     let changed = !effects.is_empty();
     for effect in effects {
         match effect {
+            PromptDialogEffect::RevealOption(idx) => {
+                if let Some(t) = tx.as_deref_mut() {
+                    // packages/ui/src/components/list.tsx centers the keyboard highlight.
+                    // Centering also clamps to the top on wrap. An explicit scroll_to_y
+                    // would override later arrow keys delivered in the same frame.
+                    opencode_ui::virtual_key::with_u64_key(OPTION_PREFIX, idx as u64, |key| {
+                        t.scroll_center_in(SELECT_SCROLL_KEY, key);
+                    });
+                }
+            }
             PromptDialogEffect::Resolve { done, value } => done.complete(value),
             PromptDialogEffect::OverlayOpened { return_focus, focus_key } => {
                 app.composer.focused = false;
@@ -189,7 +201,7 @@ fn key_impl(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
         ActivePromptDialogKind::Select { spec, filter, .. } => {
             if !filter.as_deref().is_some_and(TextEdit::is_composing) {
                 if let Some(step) = opencode_ui::popover::nav_step_tx(ev, false, tx) {
-                    dispatch(app, PromptDialogEvent::MoveSelection(step as i32), Some(tx));
+                    dispatch(app, PromptDialogEvent::MoveSelection(step), Some(tx));
                     return true;
                 }
                 if unmodified && ev.key == Key::Enter && !on_cancel {

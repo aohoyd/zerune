@@ -79,10 +79,30 @@ impl Drop for Remote {
 pub struct Attached {
     pub input: crate::TabSession,
     pub shell: Box<str>,
+    held: std::cell::RefCell<crate::input::HeldKeys>,
     _remote: Option<Box<Remote>>,
 }
 
 impl Attached {
+    // As in packages/desktop/features/terminal-surface/src/side_ops.rs, only
+    // the PTY that received the press may forward a Kitty key release.
+    pub fn key(&self, ev: &rune::KeyEvent, ctx: crate::input::DispatchCtx, tx: &mut rune::Tx) -> crate::input::KeyOutcome {
+        crate::input::dispatch_with_keys((&self.input, Some(&self.held)), None, ev, ctx, tx)
+    }
+
+    pub fn key_up(&self, ev: &rune::KeyEvent, option_meta: bool, tx: &mut rune::Tx) -> bool {
+        let Some(key) = crate::input::take_session_release(
+            &self.input, &self.held, ev, option_meta, tx.key_platform(), tx,
+        ) else { return false };
+        self.input.send_key(key);
+        tx.live_only();
+        true
+    }
+
+    pub fn clear_held_keys(&self) {
+        self.held.borrow_mut().clear();
+    }
+
     pub fn session(&self) -> &TerminalSession {
         let crate::TabSession::Attached(session) = &self.input else {
             unreachable!("inline terminals never detach")
@@ -108,6 +128,7 @@ pub fn local(
     let session = TerminalSession::spawn_local(&program, &args, cwd.as_ref(), config, waker)?;
     Ok(Attached {
         input: crate::TabSession::attached(session),
+        held: Default::default(),
         shell: program.into(),
         _remote: None,
     })
@@ -171,6 +192,7 @@ pub async fn remote(
     let session = TerminalSession::spawn_captured_pty(server, info.id, config, waker)?;
     Ok(Attached {
         input: crate::TabSession::attached(session),
+        held: Default::default(),
         shell: info.command.into(),
         _remote: Some(remote),
     })

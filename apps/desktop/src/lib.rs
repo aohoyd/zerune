@@ -780,6 +780,7 @@ pub fn run_native() {
             scheduler.run_close(s);
             s.save_on_close();
         })
+        .on_memory_warning(App::trim_hidden_reviews)
         .on_rest(App::rest);
     app.run();
     appearance::disarm_gpu_probe_on_quit();

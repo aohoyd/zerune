@@ -1,11 +1,11 @@
 //! Local findings belong to a session's repository across branch/base changes. Original
 //! coordinates are durable. Only the displayed projection follows the selected comparison.
-use super::{InputPlacement, LINE_COMMENTS, review, server, with_app};
+use super::{InputPlacement, LINE_COMMENTS, Vmx, review, scope, server, with_app};
 use crate::{
     App,
     plugin_host::cx::{self, Dep},
 };
-use opencode_plugin_runtime::js::{HostCtx, Val, arg_str, json_to_val, method};
+use opencode_plugin_runtime::js::{HostCtx, Val, arg_str, json_to_val};
 use rune_kit::diff::{DiffMode, FileDiff, Side, SplitRow};
 use serde_json::{Value, json};
 use sha1::{Digest, Sha1};
@@ -312,8 +312,8 @@ pub(super) fn display_rows(app: &App, sid: &str, records: &mut [Value]) {
     }
 }
 
-pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
-    method(ctx, obj, "ReviewLocalContext", |ctx, args| {
+pub(super) fn install(ctx: &mut HostCtx<'_>, vmx: &Vmx, obj: Val) {
+    scope::method(ctx, vmx, obj, "ReviewLocalContext", |ctx, args| {
         let sid = arg_str(ctx, args, 0)?;
         with_app("Comments.ReviewLocalContext", |app| {
             cx::read(Dep::Routed);
@@ -327,7 +327,7 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
             ))
         })
     });
-    method(ctx, obj, "ReviewLocalSelection", |ctx, args| {
+    scope::method(ctx, vmx, obj, "ReviewLocalSelection", |ctx, args| {
         let sid = arg_str(ctx, args, 0)?;
         let path = arg_str(ctx, args, 1)?;
         with_app("Comments.ReviewLocalSelection", |app| {
@@ -352,7 +352,7 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
         })
     });
     // Keep diff dependencies out of Comments.List for consumers outside Review.
-    method(ctx, obj, "ReviewLocalDrafts", |ctx, args| {
+    scope::method(ctx, vmx, obj, "ReviewLocalDrafts", |ctx, args| {
         let sid = arg_str(ctx, args, 0)?;
         let id = opencode_plugin_runtime::js::arg_opt_str(ctx, args, 1)?;
         with_app("Comments.ReviewLocalDrafts", |app| {
@@ -385,7 +385,7 @@ pub(super) fn install(ctx: &mut HostCtx<'_>, obj: Val) {
             Ok(json_to_val(ctx, &Value::Array(rows)))
         })
     });
-    method(ctx, obj, "ReviewLocalList", |ctx, args| {
+    scope::method(ctx, vmx, obj, "ReviewLocalList", |ctx, args| {
         let sid = arg_str(ctx, args, 0)?;
         let id = opencode_plugin_runtime::js::arg_opt_str(ctx, args, 1)?;
         let context = opencode_plugin_runtime::js::arg_opt_bool(args, 2)?.unwrap_or(false);

@@ -1,7 +1,21 @@
 //! Provider and forge artwork shared by Projects and the tab strip.
 use super::*;
+use opencode_kit::servers::{ServerKey, TabKey};
 use std::collections::HashMap;
 pub(crate) mod badge;
+
+/// Match RestoreRoute::draft_key. The bare ID used by the upstream sidebar
+/// (packages/desktop/apps/desktop/src/shell/view/sidebar/pins.rs) can refer
+/// to text that this server's composer never loads.
+pub(super) fn with_composer_key(server: &ServerKey, id: &str, read: impl FnOnce(&str) -> bool) -> bool {
+    // Reuse the local prefix so drawing the sidebar doesn't allocate per row.
+    if server.is_sidecar() {
+        static PREFIX: std::sync::LazyLock<String> =
+            std::sync::LazyLock::new(|| TabKey::session(ServerKey::sidecar(), "").composer_key());
+        return opencode_ui::virtual_key::with_prefixed_key(&PREFIX, id, read);
+    }
+    read(&TabKey::session(server.clone(), id).composer_key())
+}
 
 /// Native model metadata uses harness IDs for picker routing. Keep the provider
 /// mark stable when SessionStarted fills in the model after the row first appears.

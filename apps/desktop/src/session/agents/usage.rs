@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use opencode_kernel::Slot;
 use opencode_kit::model::SessionInfo;
-use rune::Tx;
+use rune::{Tx, WakeKey};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -120,7 +120,7 @@ pub(crate) fn load_fixture(app: &mut App, allowances: &serde_json::Value) {
     store.clear();
     for harness in ["codex", "claude-code"] {
         if let Some(value) = allowances.get(harness)
-            && let Ok(windows) = serde_json::from_value(value.clone())
+            && let Ok(windows) = Vec::<Window>::deserialize(value)
         {
             store.insert(harness, windows);
         }
@@ -194,13 +194,16 @@ pub(super) fn poll(app: &mut App, tx: &mut Tx) -> bool {
         .filter(|id| owns(app, id))
         .and_then(|id| {
             let harness = Harness::parse(&app.session(id)?.agent)?;
-            (harness != Harness::OpenCode).then(|| (id.to_owned(), harness.id()))
+            (harness != Harness::OpenCode).then(|| (id, harness.id()))
         });
-    let refresh = app.kernel.slots.get(&STATE).usage_session != session;
+    let previous = app.kernel.slots.untracked(&STATE).usage_session.as_ref();
+    let refresh = previous.map(|(id, harness)| (id.as_str(), *harness)) != session;
+    let harness = session.map(|(_, harness)| harness);
     if refresh {
-        app.kernel.slots.get_mut(&STATE).usage_session = session.clone();
+        let next = session.map(|(id, h)| (id.to_owned(), h));
+        app.kernel.slots.get_mut(&STATE).usage_session = next;
     }
-    let Some((_, harness)) = session else {
+    let Some(harness) = harness else {
         return false;
     };
     request(app, tx, harness, refresh)
@@ -223,17 +226,11 @@ fn request(app: &mut App, tx: &mut Tx, harness: &'static str, refresh: bool) -> 
         now,
         wake: (*app.waker).clone(),
     });
-    let windows = match probe {
-        Probe::Ready(windows, until) => {
-            tx.wake_after(until.saturating_duration_since(now));
-            windows.as_slice()
-        }
-        Probe::Reading { windows, .. } => windows.as_slice(),
-        Probe::Backoff(wait) => {
-            tx.wake_after(wait.until.saturating_duration_since(now));
-            &[]
-        }
-        _ => &[],
+    let (windows, deadline): (&[Window], _) = match probe {
+        Probe::Ready(windows, until) => (windows, Some(*until)),
+        Probe::Reading { windows, .. } => (windows, None),
+        Probe::Backoff(wait) => (&[], Some(wait.until)),
+        Probe::Idle => (&[], None),
     };
     let changed = app
         .kernel
@@ -250,8 +247,27 @@ fn request(app: &mut App, tx: &mut Tx, harness: &'static str, refresh: bool) -> 
             .insert(harness, windows.to_vec());
     }
     drop(probes);
+    // A background completion can refresh the other provider independently.
+    let key = match harness {
+        "codex" => WakeKey::new(u64::from_be_bytes(*b"ag-codex")),
+        _ => WakeKey::new(u64::from_be_bytes(*b"ag-clau0")),
+    };
+    if let Some(at) = deadline {
+        tx.wake_at_key(key, tx.clock() + at.saturating_duration_since(now).as_secs_f64());
+    } else if matches!(effect, Effect::Start(_)) {
+        tx.cancel_wake(key);
+    }
     if let Effect::Start(blocked) = effect {
         std::thread::spawn(move || read(harness, blocked));
     }
     changed
+}
+
+pub(crate) fn codex_context(id: &str, part: &str, current: &dyn Fn() -> bool) -> Option<Value> {
+    let path = connection::database()?;
+    connection::query_while(
+        &["codex-context".as_ref(), path.as_os_str(), id.as_ref(), part.as_ref()],
+        Duration::from_secs(8),
+        current,
+    )
 }

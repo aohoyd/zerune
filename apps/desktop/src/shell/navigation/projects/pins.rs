@@ -5,15 +5,14 @@ use super::super::{
     row::{Shown, render_row},
 };
 use crate::{App, tabs::pins::PinRef};
-use opencode_ui::palette::Pal;
+use opencode_ui::{palette::Pal, virtual_key::with_stack_key_parts};
 use rune::{El, col};
-use rustc_hash::FxHashMap;
-use std::rc::Rc;
+use std::{collections::HashMap, ops::Range, rc::Rc};
 
 pub(crate) struct Pins {
     input: Rc<ViewInput>,
     list: Rc<ListView>,
-    roots: FxHashMap<Rc<str>, usize>,
+    roots: HashMap<Rc<str>, Range<usize>>,
     section: usize,
 }
 
@@ -24,15 +23,19 @@ impl Pins {
         }
         let (input, list) = cached_view(s);
         let section = list.sections.iter().position(|sec| sec.kind == SectionKind::Pinned)?;
-        let roots = list.sections[section]
-            .rows
-            .iter()
-            .enumerate()
-            .filter_map(|(i, r)| match r {
-                Row::Session(sr) if sr.depth == 0 => Some((sr.session.uid.clone(), i)),
-                _ => None,
-            })
-            .collect();
+        // Index each root and its contiguous descendants together. Measure, hash,
+        // draw and nesting all consult the same immutable navigation view.
+        let rows = &list.sections[section].rows;
+        let mut roots = HashMap::new();
+        let mut end = rows.len();
+        for (i, row) in rows.iter().enumerate().rev() {
+            match row {
+                Row::Session(sr) if sr.depth > 0 => continue,
+                Row::Session(sr) => { roots.insert(Rc::clone(&sr.session.key), i..end); }
+                Row::Draft(_) => {}
+            }
+            end = i;
+        }
         Some(Self {
             input,
             list,
@@ -42,13 +45,12 @@ impl Pins {
     }
 
     fn rows(&self, r: &PinRef) -> Option<&[Row]> {
-        let at = *self.roots.get(r.uid().as_str())?;
-        let rows = &self.list.sections[self.section].rows[at..];
-        let count = rows[1..]
-            .iter()
-            .take_while(|r| matches!(r,Row::Session(sr) if sr.depth>0))
-            .count();
-        Some(&rows[..=count])
+        // Use the full navigation key, including the server, as in
+        // packages/desktop/apps/desktop/src/shell/navigation/mod.rs::nav_key_in.
+        with_stack_key_parts(&[r.server.as_str(), "\0", &r.session_id], |key| {
+            let range = self.roots.get(key)?;
+            self.list.sections[self.section].rows.get(range.clone())
+        })
     }
 
     pub(crate) fn root(&self, r: &PinRef) -> Option<&SessionRow> {

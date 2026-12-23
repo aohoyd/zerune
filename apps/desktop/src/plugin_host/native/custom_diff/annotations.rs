@@ -58,7 +58,7 @@ pub(in crate::plugin_host::native) fn decorate_selection(
         let active = navigation::focused(app);
         selection::gutter(p, meta, selected.as_ref(), cursor, active, code);
         if let Some(selection::Row::Hunk(hunk)) = selected {
-            return selection::outline(p, sr, meta, hunk, active, row);
+            return selection::outline(p, sr, hunk, active, row);
         }
     }
     row

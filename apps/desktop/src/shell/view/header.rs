@@ -709,7 +709,8 @@ fn header_title(s: &App, p: &Pal, info: &SessionInfo, launch: bool, beat: usize)
     let dots_target = target.clone();
     let marked = s.kernel.slots.get(&crate::session_menu::MENUS).on.as_ref() == Some(&target);
     if info.parent.is_some() {
-        let title = text(title_of(info)).key("title").role("heading").level(1).font(CRUMB).color(p.text).truncate_fade().px(4.0).py(6.0).shrink().min_w(0.0).dir(rune::Direction::Auto);
+        // Keep the heading landmark from packages/desktop/apps/desktop/src/shell/view/header.rs.
+        let title = text(title_of(info)).key("title").role("heading").level(1).focusable(true).tab_index(-1).no_focus_ring().landmark_entry().font(CRUMB).color(p.text).truncate_fade().px(4.0).py(6.0).shrink().min_w(0.0).dir(rune::Direction::Auto);
         let mut parts = vec![title];
         if crate::session_menu::finished::available(s, &info.id) {
             parts.push(header_dots(p, target, marked, launch, beat));

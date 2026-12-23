@@ -98,7 +98,7 @@ pub fn recover<'a>(rows: impl Iterator<Item = &'a mut Value>) {
     }
 }
 
-fn thread_db() -> Option<Connection> {
+pub(crate) fn thread_db() -> Option<Connection> {
     let home = std::env::var_os("CODEX_SQLITE_HOME")
         .filter(|s| !s.is_empty())
         .or_else(|| std::env::var_os("CODEX_HOME").filter(|s| !s.is_empty()))

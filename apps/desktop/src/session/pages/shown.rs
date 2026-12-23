@@ -297,7 +297,9 @@ impl crate::App {
         tx: &mut rune::Tx,
     ) {
         #[cfg(not(target_arch = "wasm32"))]
-        if crate::session::agents::open_session(self, id, tx) { return; }
+        if crate::session::agents::prepare_journal_open(self, id) {
+            return self.open_now_mode_with_focus(id, mode, keep_tablist_focus, tx);
+        }
         self.close_picker(false);
         crate::pill_menu::dismiss(self);
         let from = self.opening.as_ref().filter(|o| !o.loading()).map_or_else(|| (*self.route).clone(), |o| o.from.clone());
@@ -392,6 +394,8 @@ impl crate::App {
             return false;
         }
         let id = id.clone();
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.read_shown_journal(&id) { return false; }
         if rune::Tracked::untracked(&self.pages).has_loaded(&id) {
             let active_srv = crate::servers::runtime::active(self).clone();
             crate::restore::clear_boot_preview(self, &active_srv, &id);

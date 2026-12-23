@@ -1,10 +1,10 @@
 //! PR/MR comments are owned by the session and checked against its selected diff snapshot.
-use opencode_plugin_runtime::js::{Completer, DirectArgs, HostCtx, JsError, JsResult, Val, async_method, arg_str, arg_opt_str, arg_opt_decode, arg_decode, json_to_val};
+use opencode_plugin_runtime::js::{Completer, DirectArgs, HostCtx, JsError, JsResult, Val, arg_str, arg_opt_str, arg_opt_decode, arg_decode, json_to_val};
 use rune::Tx;
 use serde_json::json;
 use std::rc::Rc;
 
-use super::{ServerKey, active_target_ref, same_server_context, super::{method, with_app}};
+use super::{ServerKey, active_target_ref, same_server_context, super::with_app};
 use crate::line_comments::{
     LINE_COMMENTS,
     review::{
@@ -19,6 +19,7 @@ use crate::plugin_host::{
 use crate::{App, Route};
 
 pub(crate) mod local;
+pub(super) mod scope;
 mod forge;
 pub(super) mod drafts;
 mod publication;
@@ -319,12 +320,13 @@ fn read_comment(ctx: &HostCtx<'_>, args: DirectArgs<'_>, reference: Option<Strin
 
 pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     publication::build(ctx, vmx, obj)?;
-    local::install(ctx, obj);
+    local::install(ctx, vmx, obj);
     forge::install(ctx, vmx, obj)?;
     promotions::install(ctx, vmx, obj)?;
     let plugin = vmx.half.id.clone();
-    method(
+    scope::method(
         ctx,
+        vmx,
         obj,
         "ReviewSelect",
         move |ctx, args| {
@@ -345,7 +347,7 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
             })
         },
     );
-    method(ctx, obj, "ReviewContext", |ctx, args| {
+    scope::method(ctx, vmx, obj, "ReviewContext", |ctx, args| {
         let sid = arg_str(ctx, args, 0)?;
         with_app("Comments:ReviewContext", |app| {
             cx::read(Dep::Comments(sid.clone()));
@@ -359,7 +361,7 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
             ))
         })
     });
-    method(ctx, obj, "ReviewList", |ctx, args| {
+    scope::method(ctx, vmx, obj, "ReviewList", |ctx, args| {
         let sid = arg_str(ctx, args, 0)?;
         let url = arg_str(ctx, args, 1)?;
         with_app("Comments:ReviewList", |app| {
@@ -382,14 +384,14 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
         })
     });
     let plugin = vmx.half.id.clone();
-    method(ctx, obj, "ReviewAdd", move |ctx, args| {
+    scope::method(ctx, vmx, obj, "ReviewAdd", move |ctx, args| {
         let c = read_comment(ctx, args, Some(arg_str(ctx, args, 1)?))?;
         let id = ctx.new_str(&c.id);
         cx::ask(&plugin, Request::ReviewChange(Box::new(Change::Insert(c))));
         Ok(id)
     });
     let plugin = vmx.half.id.clone();
-    async_method(ctx, obj, "ReviewAddAsync", move |ctx, args, done| {
+    scope::async_method(ctx, vmx, obj, "ReviewAddAsync", move |ctx, args, done| {
         with_app("Comments.ReviewAddAsync", |app| {
             if !app.persists() || !crate::line_comments::saved::loaded(app.kernel.slots.get(&LINE_COMMENTS)) {
                 return Err(JsError::runtime("Review storage is not ready"));
@@ -402,8 +404,9 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
         Ok(())
     })?;
     let plugin = vmx.half.id.clone();
-    method(
+    scope::method(
         ctx,
+        vmx,
         obj,
         "ReviewAction",
         move |ctx, args| {

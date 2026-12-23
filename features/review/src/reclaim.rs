@@ -12,7 +12,7 @@ use rune_kit::{FileNode, TreeModel};
 
 use crate::{
     CachedReview, CachedVcs, ChangeMode, DiffPayloadsEvent, REVIEW_CACHE_CAP, REVIEW_CACHE_MAX_BYTES,
-    REVIEW_CACHE_MAX_LINES, REVIEW_SESSIONS_CAP, ReviewCacheKey,
+    REVIEW_CACHE_MAX_LINES, ReviewCacheKey,
     ReviewPane, SessionReview, dir_key, folders::Listing, meta_lines,
 };
 
@@ -187,6 +187,7 @@ impl ReviewPane {
     ) -> bool {
         self.waiting.iter().any(|sid| !self.sessions.contains_key(sid))
             || self.has_extra_cache(ctx, mode)
+            || self.excess_session(ctx).is_some()
             || self.over_budget(&|id| self.is_heavy_pinned(id, ctx, mode))
     }
 
@@ -214,7 +215,7 @@ impl ReviewPane {
 
     /// Whether session `id` is pinned against full session removal (active routing, visible
     /// plugin `ui.diffView`, or in-flight work).
-    fn is_session_pinned(&self, id: &str, ctx: ReviewSweepContext<'_>) -> bool {
+    pub(crate) fn is_session_pinned(&self, id: &str, ctx: ReviewSweepContext<'_>) -> bool {
         ctx.active_session == Some(id)
             || ctx.visible_sessions.contains(&id)
             || self.is_session_in_flight(id)
@@ -335,6 +336,7 @@ impl ReviewPane {
             .keys()
             .any(|id| !kept_ids.contains(id.as_str()) && !self.is_session_pinned(id, ctx));
         self.contexts.cold(ctx, mode) || closed_removable || self.has_extra_cache(ctx, mode)
+            || self.excess_session(ctx).is_some()
             || self.over_budget(&|id| self.is_heavy_pinned(id, ctx, mode))
     }
 
@@ -405,19 +407,17 @@ impl ReviewPane {
         }
         let pinned: Vec<_> = self.sessions.keys().filter(|id| self.is_heavy_pinned(id, ctx, mode)).cloned().collect();
         self.trim_suspended(&|id| pinned.iter().any(|p| p == id));
+        self.trim_session_counts(ctx);
         if self.cache.capacity() > self.cache.len().max(REVIEW_CACHE_CAP) * 2 {
             self.cache.shrink_to(self.cache.len());
         }
-        if self.sessions.capacity() > self.sessions.len().max(REVIEW_SESSIONS_CAP) * 2 {
-            self.sessions.shrink_to(self.sessions.len());
-        }
+        self.shrink_sessions();
     }
 
     pub(crate) fn evict_inactive_sessions(host: &mut dyn crate::ReviewHost, keep: &str) {
         // Only walk mounted plugin surfaces when there is pressure to evict.
         let review = host.review();
-        let active = host.active_session_id();
-        if review.sessions.len() <= REVIEW_SESSIONS_CAP
+        if review.excess_session(ReviewSweepContext::default()).is_none()
             && !review.over_budget(&|id| review.sessions[id].retention.foreground())
         {
             return;
@@ -431,21 +431,12 @@ impl ReviewPane {
             .collect();
         let mut ids: Vec<_> = visible.iter().map(String::as_str).collect();
         ids.push(keep);
-        let ctx = ReviewSweepContext { active_session: active, visible_sessions: &ids, ..Default::default() };
-        let pins: Vec<_> = review.sessions.keys().filter(|id| review.is_session_pinned(id, ctx)).cloned().collect();
-        let pinned = |id: &str| pins.iter().any(|p| p == id);
+        let active = host.active_session_id().map(str::to_owned);
+        let ctx = ReviewSweepContext { active_session: active.as_deref(), visible_sessions: &ids, ..Default::default() };
         let review = host.review_mut();
-        while review.sessions.len() > REVIEW_SESSIONS_CAP {
-            let asked = review.asked.as_ref().map(|(sid, ..)| sid);
-            let oldest = review.sessions.iter()
-                .filter(|(id, _)| !pinned(id) && asked != Some(*id))
-                .min_by_key(|(_, sr)| sr.last_used)
-                .map(|(id, _)| id.clone());
-            let Some(id) = oldest else { break };
-            if let Some(evicted) = review.sessions.remove(&id) { evicted.drop_heavy_off_ui(); }
-        }
         review.trim_suspended(&|id| mounted.iter().any(|p| p == id));
-        if review.sessions.capacity() > REVIEW_SESSIONS_CAP * 2 { review.sessions.shrink_to(REVIEW_SESSIONS_CAP); }
+        review.trim_session_counts(ctx);
+        review.shrink_sessions();
     }
 
     pub(crate) fn store_cache(&mut self, key: ReviewCacheKey, mut entry: CachedReview) {
@@ -486,7 +477,7 @@ impl ReviewPane {
         }
         if self.cache.capacity() > self.cache.len().max(REVIEW_CACHE_CAP) * 2 { self.cache.shrink_to(self.cache.len()); }
         if self.vcs_cache.capacity() > self.vcs_cache.len().max(8) * 2 { self.vcs_cache.shrink_to(self.vcs_cache.len()); }
-        if self.sessions.capacity() > self.sessions.len().max(REVIEW_SESSIONS_CAP) * 2 { self.sessions.shrink_to(self.sessions.len()); }
+        self.shrink_sessions();
     }
 }
 

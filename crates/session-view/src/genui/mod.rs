@@ -304,6 +304,7 @@ mod reply_ops {
                 crate::copied::shared(self), || None, || Some(crate::images::md_media(self, a.session)),
                 a.chips, None, links, CodeWrap::of(self, a.seg_scope), None, None,
                 SplitMarkdownOpts {
+                    reply_width: None,
                     table_key: None,
                     code_index_offset: 0, diff_index_offset: 0,
                     heading_level_offset: a.heading_offset,

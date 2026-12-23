@@ -7,6 +7,8 @@ pub(super) static LINK: opencode_kernel::Slot<std::cell::RefCell<Link>> = openco
 use rune::Tx;
 use std::{path::Path, time::Duration};
 
+const RETRY: rune::WakeKey = rune::WakeKey::new(u64::from_be_bytes(*b"ag-watch"));
+
 pub(crate) fn local_tab(s: &App, server: &opencode_kit::servers::ServerKey) -> bool {
     let Source::Live {server: active, ..} = &*s.source else { return false };
     if server == crate::servers::runtime::active(s) {
@@ -42,17 +44,18 @@ pub(super) fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
     let mut cell = s.kernel.slots.get(&LINK).borrow_mut();
     let link = &mut *cell;
     if subscriptions.is_empty() {
-        *link = Link::Initial;
+        if matches!(link, Link::RetryAt(_)) { tx.cancel_wake(RETRY); }
+        link.step(LinkEvent::Idle);
     } else {
         match link.poll(now) {
             LinkEffect::Probe => match connection::watch((*s.waker).clone()) {
                 Ok(c) => link.step(LinkEvent::Connected(c)),
                 Err(_) => {
                     link.step(LinkEvent::Retry(now + 5.0));
-                    tx.wake_after(Duration::from_secs(5));
+                    tx.wake_at_key(RETRY, now + 5.0);
                 }
             },
-            LinkEffect::Wait(at) => tx.wake_after(Duration::from_secs_f64(at - now)),
+            LinkEffect::Wait(at) => tx.wake_at_key(RETRY, at),
             LinkEffect::None => {}
         }
         if let Link::Online(c) = link {
@@ -62,16 +65,17 @@ pub(super) fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
 
     let mut changed = false;
     if let Link::Online(c) = link {
-        for msg in c.events.try_iter().take(512) {
+        const BATCH: usize = 512;
+        for (index, msg) in c.events.try_iter().take(BATCH).enumerate() {
             if msg["disconnected"] == true {
                 watches.disconnected();
                 link.step(LinkEvent::Retry(now + 1.0));
-                tx.wake_after(Duration::from_secs(1));
+                tx.wake_at_key(RETRY, now + 1.0);
                 changed = true;
                 break;
             }
             changed |= watches.received(&msg["checkoutSnapshot"]);
-            tx.wake_after(Duration::ZERO);
+            if index + 1 == BATCH { tx.wake_after(Duration::ZERO); }
         }
     }
     changed |= watches.poll(s);

@@ -109,6 +109,7 @@ impl binding::Service for CommentsHost {
     }
 
     fn review_local_version(&self, _: &mut HostCtx<'_>, session_id: String) -> JsResult<f64> {
+        reviews::scope::require_server(self.server.as_deref(), "Comments.ReviewLocalVersion")?;
         cx::read(Dep::Comments(session_id));
         with_app("Comments.ReviewLocalVersion", |app| {
             Ok(app.kernel.slots.get(&LINE_COMMENTS).reviews.generation as f64)

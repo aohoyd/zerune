@@ -7,8 +7,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 pub use opencode_plugin_runtime::js::encode_uri;
 use opencode_plugin_runtime::js::{
-    Resource, approx_fetched_bytes, evict_resources_lru, next_resource_tick, resource_value,
-    split_items, version_hash,
+    Resource, approx_fetched_bytes, evict_resources_lru, next_resource_tick, resource_value, split_items, version_hash,
 };
 use opencode_plugin_runtime::bindings::{
     Encoded, HostHandle, TypedCompleter, TypedVal, TypedVec,
@@ -22,8 +21,7 @@ pub use super::session_peer::{model_version, models_version};
 pub(super) use super::session_peer::session_status_for;
 use super::session_peer::{build_models, build_servers, build_theme, distinct_other_listed_keys, peer_session_value, push_peer_sessions};
 use super::{
-    Data, HostCtx, JsError, JsResult, JsVal, Val, arg_str, arg_val, call_fn_val,
-    lazy_signals, method, spec_half, with_app,
+    Data, HostCtx, JsError, JsResult, JsVal, Val, arg_str, arg_val, call_fn_val, lazy_signals, method, spec_half, with_app,
 };
 use crate::App;
 use crate::plugin_host::cx::{self, Dep};
@@ -137,6 +135,8 @@ impl sessions_binding::Service for SessionsHost {
 fn sessions(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
     let window = vmx.half.kind == crate::plugin_host::plugin::Kind::Window;
     sessions_binding::register(ctx, obj, spec_half(vmx.half.kind), Rc::new(SessionsHost { window, vmx: vmx.clone() }))?;
+    #[cfg(not(target_arch = "wasm32"))]
+    native_usage::attach_context(ctx, obj, vmx, window)?;
     lazy_signals(ctx, vmx, obj, sessions_binding::SERVICE, sessions_binding::SIGNALS)
 }
 

@@ -64,6 +64,7 @@ pub(super) enum Link {
 pub(super) enum LinkEvent {
     Connected(Connection),
     Retry(f64),
+    Idle,
 }
 
 pub(super) enum LinkEffect {
@@ -77,6 +78,7 @@ impl Link {
         *self = match event {
             LinkEvent::Connected(connection) => Self::Online(connection),
             LinkEvent::Retry(at) => Self::RetryAt(at),
+            LinkEvent::Idle => Self::Initial,
         };
     }
 
@@ -114,8 +116,17 @@ pub(super) fn executable() -> Option<PathBuf> {
 /// Cold journal reads run on workers. Drain stdout as the child writes so a large
 /// ownership snapshot can fill a pipe without delaying the deadline or exit.
 pub(super) fn query(args: &[&std::ffi::OsStr], timeout: std::time::Duration) -> Option<Value> {
+    query_while(args, timeout, &|| true)
+}
+
+pub(super) fn query_while(
+    args: &[&std::ffi::OsStr],
+    timeout: std::time::Duration,
+    current: &dyn Fn() -> bool,
+) -> Option<Value> {
     use std::io::Read;
     let mut command = Command::new(executable()?);
+    if !current() { return None; }
     #[cfg(windows)]
     std::os::windows::process::CommandExt::creation_flags(&mut command, 0x08000000);
     let mut child = command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).spawn().ok()?;
@@ -129,7 +140,7 @@ pub(super) fn query(args: &[&std::ffi::OsStr], timeout: std::time::Duration) -> 
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return status.success().then(|| output.join().ok().flatten()).flatten(),
-            Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(10)),
+            Ok(None) if current() && std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(10)),
             _ => {
                 let _ = child.kill();
                 let _ = child.wait();

@@ -5,6 +5,7 @@
 const ui = require("@opencode/ui");
 const palette = require("./palette");
 const analyze = require("./analyze");
+const codex = require("./codex");
 const views = require("./raw_modal_views");
 
 let S = null;
@@ -74,29 +75,18 @@ function findMatchingRawPart(items, target) {
 
 function buildRailEntries(allItems, filter) {
     const visible = allItems.filter((it) => filter === "all" || it.slot === filter);
-    const slotCount = { system: 0, tools: 0, messages: 0 };
-    const slotTok = { system: 0, tools: 0, messages: 0 };
-    for (const it of allItems) {
-        if (slotCount[it.slot] !== undefined) {
-            slotCount[it.slot] += 1;
-            slotTok[it.slot] += it.estTok || 0;
-        }
-    }
+    // packages/desktop/plugins/context/raw_modal.js assumes contiguous slots.
+    // Interleaved instructions otherwise repeat both the key and the whole slot total.
     const entries = [];
-    let lastSlot = null;
-    for (let i = 0; i < visible.length; i++) {
-        const it = visible[i];
-        if (it.slot !== lastSlot) {
-            lastSlot = it.slot;
-            entries.push({
-                kind: "header",
-                key: `rr-h-${it.slot}`,
-                slot: it.slot,
-                first: i === 0,
-                count: slotCount[it.slot] || 0,
-                tokens: slotTok[it.slot] || 0,
-            });
+    let header = null;
+    for (const it of visible) {
+        if (!header || header.slot !== it.slot) {
+            header = { kind: "header", key: `rr-h-${it.slot}-${it.idx}`, slot: it.slot,
+                first: entries.length === 0, count: 0, tokens: 0 };
+            entries.push(header);
         }
+        header.count++;
+        header.tokens += it.estTok || 0;
         entries.push({ kind: "item", key: `rr-i-${it.idx}`, item: it });
     }
     return entries;
@@ -234,6 +224,7 @@ function loadRawPart(env, rm, part, scrollIntoView) {
     const pSeq = (rm.partSeq = (rm.partSeq || 0) + 1);
     const cached = rm.partCache[part.idx];
     if (cached && !cached.hasImgs) {
+        if (rm.data.source === "codex" && env.Sessions.CancelCodexContext) env.Sessions.CancelCodexContext("preview");
         releaseRawPreviews(env, rm);
         rm.partRev = (rm.partRev || 0) + 1;
         rm.partState = { idx: part.idx, status: "ready", text: cached.text, sections: cached.sections, toolView: cached.toolView, meta: cached.meta, chars: cached.chars, images: [] };
@@ -244,6 +235,7 @@ function loadRawPart(env, rm, part, scrollIntoView) {
     rm.partLoading = true;
     S.bump(env);
     task.spawn(async () => {
+        if (env.state.rawModal !== rm || rm.partSeq !== pSeq) return;
         const res = await analyze.fetchItemText(env, rm.sid, part, rm.data && rm.data.throughSeq);
         if (env.state.rawModal !== rm || rm.partSeq !== pSeq) return;
         rm.partLoading = false;
@@ -292,6 +284,7 @@ function openRawModal(env, sid, targetItem) {
     env.state.rawOpening = seq;
     S.bump(env);
     task.spawn(async () => {
+        if (env.state.rawOpening !== seq) return;
         const idxRes = await analyze.fetchRawIndex(env, sid);
         if (env.state.rawOpening !== seq) return;
         if (!idxRes || !idxRes.ok) {
@@ -307,6 +300,11 @@ function openRawModal(env, sid, targetItem) {
         const picked = items.length > 0 ? (targetItem ? findMatchingRawPart(items, targetItem) : items[0]) : null;
         const partRes = picked ? await analyze.fetchItemText(env, sid, picked, idxRes.throughSeq) : null;
         if (env.state.rawOpening !== seq) return;
+        if (idxRes.source === "codex" && !codex.canOpen(env, sid, idxRes)) {
+            env.state.rawOpening = 0;
+            S.bump(env);
+            return;
+        }
         if (env.state.rawModal) {
             S.clearHover(env.state.rawModal);
             releaseRawPreviews(env, env.state.rawModal);
@@ -345,6 +343,7 @@ function openRawModal(env, sid, targetItem) {
 
 function closeRawModal(env) {
     if (env.state.rawModal) {
+        if (env.state.rawModal.data.source === "codex" && env.Sessions.CancelCodexContext) env.Sessions.CancelCodexContext("preview");
         S.clearHover(env.state.rawModal);
         releaseRawPreviews(env, env.state.rawModal);
         env.state.rawModal = null;
@@ -360,6 +359,7 @@ function rawDialog(env, view) {
             ui.text(env.I18n.T("rawModal.noSession"), { ...S.SUB, color: "text-faint" }),
         ]);
     }
+    if (rm.data.source === "codex" && !codex.rawRouted(env, rm, closeRawModal)) return ui.box({});
     const pal = palette.resolve(env.Theme);
     const data = rm.data;
     const allItems = Array.isArray(data.items) ? data.items : [];

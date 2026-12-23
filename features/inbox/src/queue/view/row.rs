@@ -2,6 +2,8 @@
 
 mod parts;
 mod preview;
+#[cfg(not(target_arch = "wasm32"))]
+mod summary;
 
 use std::cell::RefCell;
 use std::marker::PhantomData;

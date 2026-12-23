@@ -270,8 +270,6 @@ pub(crate) const REVIEW_CACHE_MAX_BYTES: usize = 4 * 1024 * 1024;
 pub(crate) const REVIEW_CACHE_MAX_BYTES: usize = 2 * 1024 * 1024;
 /// Maximum cached `/api/vcs` records kept hot while active across worktrees and servers.
 pub(crate) const VCS_CACHE_CAP: usize = 64;
-/// Resident `SessionReview` entries kept hot; older inactive sessions drop off the UI thread.
-pub(crate) const REVIEW_SESSIONS_CAP: usize = 4;
 pub(crate) fn meta_lines(meta: &[Arc<ReviewFileMeta>]) -> usize {
     meta.iter().fold(0usize, |acc, m| acc.saturating_add(m.additions as usize).saturating_add(m.deletions as usize))
 }

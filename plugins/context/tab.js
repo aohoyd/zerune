@@ -8,6 +8,7 @@ const ui = require("@opencode/ui");
 const palette = require("./palette");
 const sprites = require("./sprites");
 const analyze = require("./analyze");
+const codex = require("./codex");
 const shared = require("./tab_shared");
 const charts = require("./tab_charts");
 const ledger = require("./tab_ledger");
@@ -228,6 +229,7 @@ function buildCacheBtn(env, view, snap, cacheActive, cacheLow, compactRow) {
 function panel(env, view, props) {
     const sid = props.sessionId || "";
     if (env.state.lastSid !== sid) {
+        codex.leave(env, env.state.lastSid);
         env.state.lastSid = sid;
         clearHover(env.state);
         env.state.rawOpening = 0;
@@ -321,8 +323,8 @@ function panel(env, view, props) {
                         inlineCache && warnTag && hGap(4),
                         inlineCache && warnTag,
                     ])),
-                    ui.row({ gap: 2, align: "center", shrink: false }, [
-                        ui.row(
+                    ui.row({ gap: 2, align: "center", shrink: false }, compact([
+                        (!codex.local(session) || snap.hasRaw) && ui.row(
                             {
                                 key: "ctx-raw-toggle",
                                 role: "button",
@@ -337,7 +339,7 @@ function panel(env, view, props) {
                             },
                             [ui.text(env.I18n.T("tab.raw"), { size: 11, color: rawOpen ? "text-chrome" : "text-faint", opacity: rawOpening ? 0.45 : 1, noWrap: true })]
                         ),
-                        ui.row(
+                        !codex.local(session) && ui.row(
                             {
                                 key: "ctx-export",
                                 role: "button",
@@ -353,7 +355,7 @@ function panel(env, view, props) {
                             },
                             [ui.icon("download", { size: 13, color: "icon-weak", opacity: sid === "" ? 0.45 : 1 })]
                         ),
-                    ]),
+                    ])),
                 ]);
             }
         );
@@ -458,6 +460,9 @@ function panel(env, view, props) {
                 ui.text(env.I18n.T("tab.empty.description"), { ...SUB, color: "text-muted" }),
             ]));
         } else {
+            if (snap.source === "codex" && snap.estTotal > 0) {
+                body.push(ui.text("Codex · o200k_base · " + env.I18n.T("rawModal.approxTokens", { tokens: fmtNum(env, snap.estTotal) }), { ...MICRO, color: "text-muted", wrap: true, w: "full" }));
+            }
             if (refreshErr) {
                 body.push(
                     view.Memo("ctx-refresh-err", `${pal.key}:${localeId}:${refreshErr}`, () => {
@@ -531,6 +536,7 @@ function panel(env, view, props) {
 module.exports = {
     newState,
     panel,
+    closePanel: codex.leave,
     rawDialog: (env, view) => getRawModal().rawDialog(env, view),
     closeRawModal: (env) => {
         if (_rawModal !== null) {

@@ -3,13 +3,14 @@
 //   - GET /api/experimental/session/:id/context/raw?includePrompt=true
 //   - GET /api/session/:id/message/:mid (lazy single-part text & on-demand media)
 //
-// Pure HTTP client: when an older server returns 404/501, shows an upgrade prompt.
+// Local Codex sessions read the native journal instead of calling the OpenCode server.
+const codex = require("./codex");
 
 const UPGRADE_SERVER_ERR = "error.upgradeServer";
 const ERR_PREVIEW_UNAVAILABLE = "error.previewUnavailable";
 const ERR_VERBATIM_UNAVAILABLE = "error.verbatimUnavailable";
 const ERR_TOOLS_UNAVAILABLE = "error.toolsUnavailable";
-const ERROR_KEYS = new Set([UPGRADE_SERVER_ERR, ERR_PREVIEW_UNAVAILABLE, ERR_VERBATIM_UNAVAILABLE, ERR_TOOLS_UNAVAILABLE]);
+const ERROR_KEYS = new Set(["usage.unavailable", UPGRADE_SERVER_ERR, ERR_PREVIEW_UNAVAILABLE, ERR_VERBATIM_UNAVAILABLE, ERR_TOOLS_UNAVAILABLE]);
 const CATS = ["compaction", "codemode", "files", "shell", "agents", "media", "skills", "agents_global", "agents_local", "mcp", "cm_catalog", "baseline", "reasoning", "chat", "notices"];
 const CAT_SET = new Set(CATS);
 const MAX_TEXT = 120000;
@@ -284,10 +285,10 @@ function computeContentSig(o, limit, compactionTrigger, reconcile, unattributedT
     return parts.join(";");
 }
 
-function finalizeSnapshot(o, win, limit, prevSnap) {
+function finalizeSnapshot(o, win, limit, prevSnap, estimateTrigger = true) {
     const srvTrig = win ? num(win.compactionTrigger, 0) : 0;
     const srvRes = win ? num(win.reserve, 0) : 0;
-    const compactionTrigger = srvTrig > 0 ? srvTrig : limit ? Math.max(1, limit - (srvRes > 0 ? srvRes : Math.max(16000, Math.round(limit * 0.15)))) : null;
+    const compactionTrigger = srvTrig > 0 ? srvTrig : estimateTrigger && limit ? Math.max(1, limit - (srvRes > 0 ? srvRes : Math.max(16000, Math.round(limit * 0.15)))) : null;
 
     const { measured, estTotal } = o;
     const { reconcile, scale, unattributedTok } = computeReconcile(measured, estTotal);
@@ -446,13 +447,13 @@ function snapshotFromServer(sid, srv, limit, prevSnap) {
     }, w, limit, prevSnap);
 }
 
-function emptySnapshot(sid, source, note, lastIn, lastRead, lastWrite, limit) {
+function emptySnapshot(sid, source, note, lastIn, lastRead, lastWrite, limit, estimateTrigger) {
     return finalizeSnapshot({
         sid, source, note, measured: lastIn + lastRead + lastWrite, estTotal: 0, rawBuckets: [], steps: [],
         media: { count: 0, bytes: 0, sampleDims: [], mimes: [] },
         lastIn, lastRead, lastWrite, sessIn: lastIn, sessRead: lastRead, sessWrite: lastWrite,
         cacheMissCount: 0, cacheStepCount: 0, compacted: false,
-    }, null, limit);
+    }, null, limit, null, estimateTrigger);
 }
 
 async function tryServerGet(env, path, timeout) {
@@ -597,20 +598,21 @@ let lastEmptyKey = "";
 let lastEmptySnap = null;
 
 function cachedEmptySnapshot(sid, source, note, session, models) {
-    const su = session && session.usage;
+    const su = codex.local(session) ? { input: session.contextTokens } : session && session.usage;
     const lastIn = su ? num(su.input, 0) : 0;
     const lastRead = su ? num(su.cacheRead, 0) : 0;
     const lastWrite = su ? num(su.cacheWrite, 0) : 0;
-    const limit = resolveLimit(null, session, models);
+    const limit = codex.local(session) ? session.contextWindow : resolveLimit(null, session, models);
     const eKey = `${sid}:${source}:${note || ""}:${lastIn}:${lastRead}:${lastWrite}:${limit || 0}`;
     if (lastEmptySnap && lastEmptyKey === eKey) return lastEmptySnap;
     lastEmptyKey = eKey;
-    lastEmptySnap = emptySnapshot(sid, source, note, lastIn, lastRead, lastWrite, limit);
+    lastEmptySnap = emptySnapshot(sid, source, note, lastIn, lastRead, lastWrite, limit, !codex.local(session));
     return lastEmptySnap;
 }
 
 function load(env, dbStates, sid, session) {
     touchDbSession(dbStates, sid);
+    if (codex.local(session)) return codex.load(env, dbStates, session, finalizeSnapshot, cachedEmptySnapshot);
     const key = `${sid}:${session ? session.messagesVersion : 0}`;
     const busy = !!(session && session.busy);
     const usageSig = usageSigOf(session);
@@ -667,6 +669,10 @@ function retry(dbStates, sid) {
 }
 
 async function fetchRawIndex(env, sid) {
+    const state = env.state.db[sid];
+    const entry = state && (state.kind === "ready" ? state : state.prev);
+    if (entry && entry.parts) return codex.raw(entry);
+    if (state && state.key.startsWith("codex:")) return { ok: false, error: "usage.unavailable" };
     const srvRaw = await tryServerGet(env, `/api/experimental/session/${sid}/context/raw?includePrompt=true`, 8);
     if (srvRaw && Array.isArray(srvRaw.parts)) {
         if (srvRaw.throughSeq != null && isRetainedSession(sid)) recordSeq(sid, srvRaw.throughSeq);
@@ -790,6 +796,8 @@ async function fetchItemText(env, sid, item, throughSeq) {
     if (item && typeof item.inlineText === "string") return { ok: true, meta: item.meta || "live server", ...truncateText(item.inlineText) };
     if (!item || !item.ref) return { ok: false, error: ERR_PREVIEW_UNAVAILABLE };
     const ref = item.ref;
+
+    if (ref.kind === "codex") return codex.preview(env, sid, item, TRUNCATED_MARK, ERR_PREVIEW_UNAVAILABLE);
 
     // 1. Prompt-backed refs (`system`, `instruction`, `tools`).
     if (ref.kind === "system") {

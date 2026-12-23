@@ -565,7 +565,8 @@ fn markdown_view_outlined(
                        style: rune_kit::MarkdownStyle,
                        bool_code_ov: bool,
                        highlights: &[MdHighlight<'_>],
-                       whole: bool| {
+                       reply_width: Option<f32>| {
+        let whole = reply_width.is_some();
         let wrap = s
             .code_wrap_of(scope)
             .with_overflow_frame(bool_code_ov.then(|| s.column_frame_key(session)).flatten())
@@ -610,6 +611,7 @@ fn markdown_view_outlined(
                 hints: if whole { hints } else { None },
                 stream_key: whole_stream_key,
                 opts: crate::style::SplitMarkdownOpts {
+                    reply_width,
                     table_key,
                     code_index_offset: 0, diff_index_offset: 0,
                     heading_level_offset,
@@ -649,7 +651,7 @@ fn markdown_view_outlined(
             markdown_style(p, p.text, width),
             bool_code_ov,
             &highlights,
-            false,
+            None,
         )
     };
     let seg_reply = SegReplyArgs { session, row_key, src, streaming, media_skip, message, col_w };
@@ -741,7 +743,7 @@ fn markdown_view_outlined(
             // how its prefix parses. Its remounted paragraphs are already on screen.
             let eff_fade = whole_fade();
             let highlights = s.find_markdown_highlights(p, row_key);
-            let el = styled_wrap(row_key, src, eff_fade, style, bool_code_ov, &highlights, true);
+            let el = styled_wrap(row_key, src, eff_fade, style, bool_code_ov, &highlights, Some(row_max_w));
             (el, row_max_w, row_pl)
         },
         |v| (v, col_w, 0.0),

@@ -117,7 +117,7 @@ pub(crate) fn row_label(item: &InboxItem) -> RowLabel {
     RowLabel { text, preview, quotes: extra_quotes, file_comments: extra_file_comments, files, comments: comments.len() }
 }
 
-fn queue_preview(comments: &[PromptComment]) -> Option<Preview> {
+pub(super) fn queue_preview(comments: &[PromptComment]) -> Option<Preview> {
     for c in comments {
         if let PromptComment::Quote(q) = c {
             let quoted = collapse_ws(&q.text);

@@ -528,6 +528,22 @@ fn open_path(app: &App, sid: &str, owner: Owner<&str>, sr: &SessionReview) -> Op
     valid_path(relative).then(|| relative.to_owned())
 }
 
+#[cfg(target_os = "macos")]
+fn cursor_line(sr: &SessionReview) -> Option<u32> {
+    let doc = sr.display();
+    let cursor = if sr.selected_comment().is_some() {
+        comment_anchor(sr)?
+    } else {
+        doc.cursor()?
+    };
+    if doc.files().get(cursor.file)?.path() != current(sr)? || doc.collapsed(cursor.file) {
+        return None;
+    }
+    let row = doc.row_of_line(cursor.file, cursor.at.side, cursor.at.line)?;
+    // Editors show the working file. An unpaired deletion has only its original number.
+    Some(doc.row_meta(row)?.new_line.unwrap_or(cursor.at.line))
+}
+
 pub(in crate::plugin_host::native) fn route(
     app: &mut App,
     sid: &str,
@@ -558,6 +574,11 @@ pub(in crate::plugin_host::native) fn route(
     let sr = continuous::review(app, &owned);
     if sr.is_some_and(|s| s.display().find_open() && s.display().find.input.focused) {
         return None;
+    }
+    #[cfg(target_os = "macos")]
+    if SessionOpenIn.matches_tx(ev, tx) && app.active_session_id() == Some(sid) {
+        let file = sr.and_then(|sr| Some((open_path(app, sid, owner, sr)?, cursor_line(sr))));
+        return Some(crate::open_in::shortcut::open(app, tx, file));
     }
     let Some(action) = bindings()
         .find(|b| b.bind.matches_tx(ev, tx))

@@ -45,9 +45,11 @@ The reference is the final **Prototypes/Review glow** playground. The story is l
 | Changed line in selected hunk | 3 pt stripe in `p.diff.add_text` or `p.diff.del_text`. Use that ink for the corresponding number. |
 | Line referenced by selected comment | 3 pt blue stripe and blue number, regardless of change kind or card color. |
 | Strong stripe | Glow in the stripe color at 70%, blur 9, spread 1. Stop at the code band before a card. |
-| Current keyboard line | A blue gutter edge replaces the line outline. Keep the existing background. |
+| Current line | Clicks and keyboard movement show the same 2 pt cyan cursor between the line numbers and the code. Keep the existing background and omit the line outline. |
 | Quiet stripe | Only when a comment is selected, show a 1 pt blue marker at 22% on other rows of its enclosing hunk. No glow. |
 | Selected card | Radius 8. Draw the header ink from back to front at 48% with blur 20 and spread 1, then 68% with blur 7 and spread 1, then a solid edge with spread 1.25. |
+
+Use **Prototypes/Review selection → Cursor position → B** as the reference. Align the cursor's right edge with the end of the last number column, leaving 12 pt before the code, even when that column is empty on a deletion. In split view, show it only on the active side. The brighter cyan glow falls toward the code and spans the full wrapped line. Keep the cursor, change stripes and their glows inside the hunk outline. The cursor never interrupts the red, green or blue stripe or changes the line number.
 
 The glow is steady. Use ordinary layered shadows. Keep layout, hit areas and scroll height unchanged. Round only the true outer corners. Clip row fills inside the corners and leave room for the halo outside. Never draw a box per row or round a viewport cut. Keep the outline continuous past wrapped lines and comment cards. Never paint over sticky headers or the adjacent file.
 

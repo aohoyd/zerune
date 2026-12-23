@@ -685,7 +685,7 @@ pub(in crate::shell::view) fn composer_dock_with(
         Route::Session { id, .. } if !missing => Some(rune::region_with("queue-room", queue_stamp, || {
             let room = col().transition(Transition::none()).w_full().items_center();
             #[cfg(not(target_arch = "wasm32"))]
-            if crate::session::agents::owns(s, id) {
+            if crate::session::agents::queue::owns_panel(s, id) {
                 return room.children(crate::session::agents::queue::panel(s, p, id));
             }
             room.child(crate::queue::panel(s, p, id, has_queue && s.busy(id)))

@@ -1,23 +1,42 @@
 //! External-harness queue above the composer. As in packages/app/src/session/composer/
 //! queue-panel.tsx, a stopped queue resumes from the Send action on its first row.
 use crate::App;
+use opencode_feature_inbox::queue::view::{Preview, Row, collapse_ws};
 use opencode_kernel::Slot;
+use opencode_kit::model::PromptComment;
 use opencode_ui::{palette::Pal, style::dock_w};
-use rune::{El, Icon, col, icon, row, text};
+use rune::{El, Icon, col, icon, row};
 use rune_theme_opencode::icons as ic;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
+use std::rc::Rc;
 
 #[derive(Deserialize)]
-pub(crate) struct Prompt {
+#[serde(rename_all = "camelCase")]
+struct WirePrompt<'a> {
     session: String,
     message: String,
-    text: String,
+    text: &'a str,
+    parked: bool,
+    #[serde(default)]
+    attachments_only: bool,
+    #[serde(default)]
+    quotes: usize,
+    #[serde(default)]
+    file_comments: usize,
+    #[serde(default)]
+    files: usize,
+}
+
+pub(crate) struct Prompt {
+    row: Row,
     parked: bool,
 }
 
-pub(crate) static QUEUES: Slot<HashMap<String, Vec<Prompt>>> = Slot::new();
+pub(crate) static QUEUES: Slot<HashMap<String, Rc<[Prompt]>>> = Slot::new();
+const ROW_HEIGHT: f32 = 32.0;
+const MAX_HEIGHT: f32 = 148.0;
 
 // Keep the acknowledgement with the session showing the queue, like
 // packages/desktop/apps/desktop/src/session/events/react.rs.
@@ -75,11 +94,20 @@ pub(super) fn poll_notice(s: &mut App, _: f64, _: &mut rune::Tx) -> bool {
     true
 }
 
+// Scenes reuse session IDs, so only this window's queue can claim a fixture.
+pub(crate) fn owns_panel(s: &App, id: &str) -> bool {
+    if matches!(*s.source, crate::Source::Fixture) {
+        s.kernel.slots.untracked(&QUEUES).contains_key(id)
+    } else {
+        super::owns(s, id)
+    }
+}
+
 // Match the per-session rows in packages/desktop/features/inbox/src/queue/edit.rs.
 // Switching chats can change the panel without changing the engine's queue snapshot.
 pub(crate) fn panel_stamp<'a>(s: &App, session: Option<&'a str>) -> Option<(&'a str, u64)> {
     let id = session?;
-    (s.kernel.slots.untracked(&QUEUES).contains_key(id) && super::owns(s, id))
+    (s.kernel.slots.untracked(&QUEUES).contains_key(id) && owns_panel(s, id))
         .then(|| (id, s.kernel.slots.version(&QUEUES)))
 }
 
@@ -87,96 +115,71 @@ pub(super) fn receive(s: &mut App, update: &Value) -> bool {
     let Some(snapshot) = update.get("promptQueue") else {
         return false;
     };
-    let Ok(items) = Vec::<Prompt>::deserialize(snapshot) else {
-        return true;
-    };
+    let Some(items) = snapshot.as_array() else { return true };
     let mut queues = HashMap::<_, Vec<_>>::new();
-    for mut prompt in items {
-        // Match packages/desktop/features/inbox/src/queue/view/mod.rs::row_label.
-        prompt.text = opencode_feature_inbox::queue::view::collapse_ws(&prompt.text);
-        queues
-            .entry(prompt.session.clone())
-            .or_default()
-            .push(prompt);
+    for item in items {
+        let Ok(wire) = WirePrompt::deserialize(item) else { return true };
+        let preview = item.get("preview").and_then(PromptComment::parse)
+            .and_then(|comment| Preview::from_comment(&comment));
+        // The text field remains a usable fallback for older engines and clients.
+        let row = Row {
+            id: wire.message,
+            text: if preview.is_some() || wire.attachments_only { String::new() } else { collapse_ws(wire.text) },
+            quotes: wire.quotes.saturating_sub(usize::from(matches!(preview, Some(Preview::Quote { .. } | Preview::Note { .. })))),
+            file_comments: wire.file_comments.saturating_sub(usize::from(matches!(preview, Some(Preview::File { .. })))),
+            files: wire.files,
+            comments: wire.quotes.saturating_add(wire.file_comments),
+            pending: false,
+            preview,
+        };
+        queues.entry(wire.session).or_default().push(Prompt { row, parked: wire.parked });
     }
-    *s.kernel.slots.get_mut(&QUEUES) = queues;
+    *s.kernel.slots.get_mut(&QUEUES) = queues.into_iter().map(|(session, rows)| (session, rows.into())).collect();
     true
 }
 
+// Keep the journal-owned route and the parked queue actions visible offline.
+rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
+    ("local-agent-queue", |s| {
+        crate::scenes::open_settled(s);
+        let sid = crate::stories::sid(s);
+        receive(s, &json!({"promptQueue":[
+            {"session":sid, "message":"quote", "text":"Quote", "parked":true, "quotes":2,
+             "preview":{"type":"quote","text":"Keep the last selected branch when the project reopens.","comment":"Include worktrees."}},
+            {"session":sid, "message":"file", "text":"File", "parked":true, "fileComments":1,
+             "preview":{"type":"file","path":"src/tabs.rs","selection":{"startLine":8,"endLine":14},"comment":"Preserve focus here."}},
+            {"session":sid, "message":"note", "text":"Note", "parked":true, "quotes":1,
+             "preview":{"type":"note","origin":"browser","subject":"","label":"Project settings","comment":"Check the default."}},
+            {"session":sid, "message":"plain", "text":"Summarize the changes", "parked":true},
+            {"session":sid, "message":"files", "text":"notes.md", "parked":true, "files":2, "attachmentsOnly":true},
+            {"session":sid, "message":"end", "text":"List remaining follow-ups", "parked":true}
+        ]}));
+    }),
+]);
+
 pub(crate) fn panel(s: &App, p: &Pal, session: &str) -> Option<El> {
     let prompts = s.kernel.slots.get(&QUEUES).get(session)?;
-    let mut list = col()
-        .w_full()
-        .role("list")
-        .label_static(opencode_i18n::t!("rune.queue.label"));
-    for (index, prompt) in prompts.iter().enumerate() {
-        let mut item = row()
-            .key(prompt.message.clone())
-            .w_full()
-            .h(32.0)
-            .center_y()
-            .gap(6.0)
-            .child(
-                text(prompt.text.clone())
-                    .grow(1.0)
-                    .min_w(0.0)
-                    .truncate_fade()
-                    .color(p.muted),
-            );
-        // Match the per-prompt actions in packages/app/src/session/composer/queue-panel.tsx.
-        let action = |op: &'static str, label: &'static str, glyph: &'static Icon| {
-            let (session, message) = (session.to_owned(), prompt.message.clone());
-            row()
-                .key(op)
-                .role("button")
-                .label(label)
-                .help(label)
-                .help_above()
-                .size(24.0, 24.0)
-                .center()
-                .radius(4.0)
-                .hover(p.hover)
-                .press(p.pressed)
-                .on_press(move |s: &mut App| {
-                    let cmd = json!({"op":op,"id":op,"session":session,"message":message});
-                    if let Err(error) = super::command(s, cmd) {
-                        crate::status_toast::fail(s, label, error);
-                    }
-                })
-                .child(icon(glyph, 16.0).color(p.icon_muted))
-        };
-        if prompt.parked {
-            if index == 0 {
-                item = item.child(action(
-                    "resumeQueue",
-                    opencode_i18n::t!("session.queue.send"),
-                    &ic::ARROW_UP,
-                ));
-            }
-        } else {
-            item = item.child(action(
-                "steerQueued",
-                opencode_i18n::t!("session.queue.steer"),
-                &ic::ARROW_UP,
-            ));
+    let width = rune::memo::layout_with("agent-queue", |r| r[2].floor())
+        .filter(|&w| w > 0.0).unwrap_or_else(dock_w);
+    let mut list = col().key("agent-queue-list").w_full();
+    let height = ROW_HEIGHT * prompts.len() as f32;
+    if height > MAX_HEIGHT {
+        // As in packages/desktop/features/inbox/src/queue/view/mod.rs, keep a
+        // stable message key as earlier prompts leave the scrolled queue.
+        let (keys, rows) = (Rc::clone(prompts), Rc::clone(prompts));
+        let (session, pal) = (session.to_owned(), *p);
+        list = list.growth(rune::GrowthSpec::default()).virtual_rows_key_with(
+            rows.len(), ROW_HEIGHT,
+            move |_: &App, i, emit| emit(&keys[i].row.id),
+            move |_: &App, i| prompt_row(&rows[i], &pal, &session, i, width),
+        ).whole_rows();
+    } else {
+        for (i, prompt) in prompts.iter().enumerate() {
+            list = list.child(prompt_row(prompt, p, session, i, width));
         }
-        item = item.child(action(
-            "removeQueued",
-            opencode_i18n::t!("session.queue.remove"),
-            &ic::XMARK_SMALL,
-        ));
-        list = list.child(item);
     }
-    if prompts.len() > 4 {
-        list = col()
-            .key("queue-scroll")
-            .w_full()
-            .h(148.0)
-            .scroll(rune::ScrollSpec {
-                stick_bottom: false,
-            })
-            .child(list);
-    }
+    let viewport = col().key("queue-scroll").w_full().h(height.min(MAX_HEIGHT))
+        .scroll(rune::ScrollSpec { stick_bottom: false });
     Some(
         col()
             .key("agent-queue")
@@ -187,6 +190,58 @@ pub(crate) fn panel(s: &App, p: &Pal, session: &str) -> Option<El> {
             .radius(10.0)
             .fill(p.bg_base)
             .box_shadow(Pal::ring_in(p.border))
-            .child(list),
+            .role("list")
+            .label_static(opencode_i18n::t!("rune.queue.label"))
+            .child(viewport.child(list)),
     )
+}
+
+fn prompt_row(prompt: &Prompt, p: &Pal, session: &str, index: usize, width: f32) -> El {
+    let actions = if prompt.parked && index != 0 { 1.0 } else { 2.0 };
+    let mut item = row()
+        .key(prompt.row.id.as_str())
+        .role("listitem")
+        .w_full()
+        .h(ROW_HEIGHT)
+        .center_y()
+        .gap(6.0)
+        .child(prompt.row.summary(p, width - 24.0 - actions * (24.0 + 6.0)));
+    // Match the per-prompt actions in packages/app/src/session/composer/queue-panel.tsx.
+    let action = |op: &'static str, label: &'static str, glyph: &'static Icon| {
+        let (session, message) = (session.to_owned(), prompt.row.id.clone());
+        row()
+            .key(op)
+            .role("button")
+            .label(label)
+            .help(label)
+            .help_above()
+            .size(24.0, 24.0)
+            .center()
+            .radius(4.0)
+            .hover(p.hover)
+            .press(p.pressed)
+            .on_press(move |s: &mut App| {
+                let cmd = json!({"op":op,"id":op,"session":session,"message":message});
+                if let Err(error) = super::command(s, cmd) {
+                    crate::status_toast::fail(s, label, error);
+                }
+            })
+            .child(icon(glyph, 16.0).color(p.icon_muted))
+    };
+    if prompt.parked {
+        if index == 0 {
+            item = item.child(action(
+                "resumeQueue",
+                opencode_i18n::t!("session.queue.send"),
+                &ic::ARROW_UP,
+            ));
+        }
+    } else {
+        item = item.child(action(
+            "steerQueued",
+            opencode_i18n::t!("session.queue.steer"),
+            &ic::ARROW_UP,
+        ));
+    }
+    item.child(action("removeQueued", opencode_i18n::t!("session.queue.remove"), &ic::XMARK_SMALL))
 }

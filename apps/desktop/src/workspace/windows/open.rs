@@ -772,6 +772,7 @@ fn window_with_boot(mut w: Window, frame: Option<Frame>, boot: BootHandoff) -> W
                 s.window.quit_closed = true;
             }
         })
+        .on_memory_warning(crate::App::trim_hidden_reviews)
         .on_rest(crate::App::rest);
     let mut spec = WindowSpec::from_app(format!("window-{id}"), app)
         .ambient_fps(crate::AMBIENT_FPS)
