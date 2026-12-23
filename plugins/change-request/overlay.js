@@ -119,8 +119,8 @@ function attach(ctx, publish, reviewingGit) {
     }
     const reset = () => dispatch({ kind: "release" });
     const post = require("./publish_comment").attach(ctx);
-    const {dropPost, ...publication} = require("./branch_publication").attach(ctx, publish, reviewingGit);
-    const {dropChecklist, ...checklist} = require("./branch_checklist").attach(ctx, publish, reviewingGit);
+    const {dropPost, preparedPost, ...publication} = require("./branch_publication").attach(ctx, publish, reviewingGit);
+    const {dropChecklist, ...checklist} = require("./branch_checklist").attach(ctx, publish, reviewingGit, preparedPost);
     sessions.RoutedChanged.Connect(reset);
     ctx.Disposing.Connect(reset);
     return {
@@ -137,9 +137,10 @@ function attach(ctx, publish, reviewingGit) {
             post(sid, { origin, parent, request, fixture: snapshot || { files: [] }, active: () => sessions.Routed()?.id === sid });
             return true;
         },
-        publishLocal(sid, origin, expected) {
+        publishLocal(sid, origin, expected, preview) {
             const session = sessions.Routed();
-            if (!server.IsLocal() || session?.id !== sid || origin.threadId || !expected.url?.startsWith("https://"))
+            if (!server.IsLocal() || session?.id !== sid || origin.threadId || !expected.url?.startsWith("https://") ||
+                !preview?.account || preview.request?.url !== expected.url)
                 return false;
             const active = () => {
                 const now = sessions.Routed();
@@ -147,7 +148,7 @@ function attach(ctx, publish, reviewingGit) {
                     server.IsLocal() && reviewingGit(sid);
             };
             if (!active()) return false;
-            post(sid, { kind: "local", origin, expected, active,
+            post(sid, { origin, expected, active, request: preview.request, account: preview.account,
                 posted() {
                     if (active() && state.kind === "visible" && state.job.sid === sid && state.request.url === expected.url)
                         dispatch({ kind: "posted" });

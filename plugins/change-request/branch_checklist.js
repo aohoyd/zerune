@@ -4,14 +4,9 @@ const publication = require("./branch_publication");
 const delivery = require("./branch_delivery");
 const batch = require("./branch_batch");
 
-function pin(request) {
-    const {url, base, head, start, mergeRequestId, source} = request;
-    return {url, base, head, start, mergeRequestId, source};
-}
-
 function sameDestination(preview, view) {
     return publication.sameAccount(preview.account, view.account) &&
-        JSON.stringify(preview.request) === JSON.stringify(pin(view.request));
+        preview.request.url === view.request.url && publication.sameRevision(preview.request, view.request);
 }
 
 function sessionSource(id) {
@@ -23,13 +18,15 @@ function display(sourceId, kind, body, p, message) {
     return {sourceId, kind, body, path, side: p.side, first: p.startLine, last: p.endLine, message};
 }
 
-// The fixture has neither a forge-side patch nor a provider account to authorize
-// writes. Simulated line locations are never accepted as publication inputs.
-function fixturePlacement(p) {
-    return p.startLine ? {...p, kind: "inline"} : p;
+// An unplaced item can only reach confirming after explicit general consent.
+// Re-check the original placement before converting it for delivery.
+function outgoing(item) {
+    if (item.placement.kind !== "unplaced") return item;
+    const placement = {kind: "general"};
+    return {...item, placement, input: placement};
 }
 
-async function prepare(ctx, job, displayed, check) {
+async function prepare(ctx, job, displayed, check, selection, preparedPost) {
     const {sid, active, fixture} = job;
     const comments = ctx.GetService("Comments");
     const view = await publication.open(ctx, job, displayed);
@@ -37,47 +34,44 @@ async function prepare(ctx, job, displayed, check) {
     const saved = check ? await delivery.recover(ctx, job, view) : await batch.status(ctx, job, view);
     if (!active()) throw new Error(job.tr("changed"));
     const pending = new Map(saved.map(row => [row.sourceId, row.kind]));
-    const items = [], rows = [], sources = new Map();
-    for (const draft of comments.ReviewLocalDrafts(sid)) {
-        sources.set(draft.id, {body: draft.comment, placement: {kind: "file", path: draft.file,
-            startLine: draft.startLine, endLine: draft.stopLine, side: draft.side}});
-    }
-    for (const c of comments.ReviewLocalList(sid)) {
-        if (c.resolution === "open" && c.author.kind === "user" && c.placement.kind !== "reply") sources.set(c.id, c);
-        else sources.delete(c.id);
-    }
-    // Use the originally submitted text for locked items even after a local edit.
+    const items = [], rows = [];
+    const wanted = new Set(check || selection.map(ref => ref.sourceId));
     for (const record of comments.ReviewList(sid, view.request.url)) {
         const {sourceId, placement, body} = record;
-        if (!sessionSource(sourceId) || record.author.kind !== "user" || placement.kind === "reply") continue;
+        if (!wanted.delete(sourceId)) continue;
         const prior = record.publication.kind;
         const kind = prior === "posted" ? prior : pending.get(sourceId) ||
-            (["uncertain", "submitting"].includes(prior) && "uncertain");
+            (["uncertain", "submitting"].includes(prior) ? "uncertain" : check && "failed");
         if (!kind) continue;
-        sources.delete(sourceId);
-        if (kind !== "posted" || check?.includes(sourceId)) rows.push(display(sourceId, kind, body, placement));
+        pending.set(sourceId, kind);
+        const row = display(sourceId, kind, body, placement);
+        if (kind === "failed" && sourceId.startsWith("forge-new-") && placement.kind === "general")
+            row.retryDraft = true;
+        rows.push(row);
     }
-    for (const [sourceId, c] of sources) {
-        if (!sessionSource(sourceId) || !c.body.trim()) continue;
-        if (!active()) throw new Error(job.tr("changed"));
-        const savedKind = pending.get(sourceId);
-        if (savedKind) {
-            if (savedKind !== "posted") rows.push(display(sourceId, savedKind, c.body, c.placement));
+    // Submission can stop before creating a hosted record. A journal entry
+    // still takes precedence if the native projection hasn't caught up.
+    if (check) for (const sourceId of wanted) {
+        const local = comments.ReviewLocalList(sid, sourceId)[0];
+        const draft = !local && comments.ReviewLocalDrafts(sid, sourceId)[0];
+        rows.push(display(sourceId, pending.get(sourceId) || "failed", local?.body || draft?.comment || sourceId,
+            local?.placement || {path: draft?.file, side: draft?.side, startLine: draft?.startLine, endLine: draft?.stopLine}));
+    }
+    for (const ref of selection || []) {
+        const {sourceId} = ref;
+        const prepared = preparedPost(job, ref);
+        const {item} = prepared;
+        if (pending.has(sourceId)) {
+            if (!rows.some(row => row.sourceId === sourceId))
+                rows.push(display(sourceId, pending.get(sourceId), item.body, outgoing(item).placement));
             continue;
         }
-        try {
-            const item = await publication.prepareItem(ctx, job, view, sourceId);
-            const p = fixture ? fixturePlacement(item.local.placement) : item.placement;
-            if (p.kind === "inline" || p.kind === "general") {
-                items.push(item);
-                rows.push(display(sourceId, "eligible", item.body, p));
-            } else rows.push(display(sourceId, "unplaced", item.body, item.local.placement));
-        } catch (error) {
-            if (!active()) throw error;
-            rows.push(display(sourceId, "invalid", c.body, c.placement, String(error.message || error).slice(0, 1200)));
-        }
+        if (prepared.request.url !== view.request.url || (!fixture && !sameDestination(prepared, view)) ||
+            !publication.unchanged(comments, sid, item.local, job.tr)) throw publication.stale(job.tr);
+        items.push(item);
+        rows.push(display(sourceId, "eligible", item.body, outgoing(item).placement));
     }
-    const preview = {action, request: pin(view.request), account: view.account, rows, fixture: !!fixture,
+    const preview = {action, request: publication.pin(view.request), account: view.account, rows, fixture: !!fixture,
         operation: ctx.GetService("System").RandomId()};
     return {preview, items};
 }
@@ -91,10 +85,9 @@ async function validate(ctx, job, prepared, ids) {
     if (selected.length !== ids.length) throw new Error(job.tr("reselect"));
     for (const item of selected) {
         const fresh = await publication.prepareItem(ctx, job, view, item.sourceId);
-        if (!publication.sameItem(item, fresh) || fresh.placement.kind === "unplaced")
-            throw new Error(job.tr("reselect"));
+        if (!publication.sameItem(item, fresh)) throw new Error(job.tr("reselect"));
     }
-    return {view, selected};
+    return {view, selected: selected.map(outgoing)};
 }
 
 const idle = {kind: "idle"};
@@ -124,7 +117,7 @@ function step(state, event) {
     return [state];
 }
 
-function attach(ctx, publish, reviewingGit) {
+function attach(ctx, publish, reviewingGit, preparedPost) {
     const sessions = ctx.GetService("Sessions"), server = ctx.GetService("Server");
     const comments = ctx.GetService("Comments"), system = ctx.GetService("System");
     const tr = key => ctx.GetService("I18n").T("publish." + key);
@@ -138,7 +131,7 @@ function attach(ctx, publish, reviewingGit) {
             try {
                 if (!job.active()) throw new Error(tr("changed"));
                 if (effect === "prepare") {
-                    const prepared = await prepare(ctx, job, event.displayed, event.check);
+                    const prepared = await prepare(ctx, job, event.displayed, event.check, event.selection, preparedPost);
                     return dispatch({kind: "ready", job, ticket, prepared});
                 }
                 if (effect === "validate") {
@@ -150,7 +143,8 @@ function attach(ctx, publish, reviewingGit) {
                     system.OpenExternal(event.view.request.url);
                 dispatch({kind: "result", job, ticket, result: {kind: "outcomes", outcomes}});
             } catch (error) {
-                const kind = effect === "validate" ? "reselect" : effect === "send" ? "interrupted" : "failed";
+                const kind = effect === "send" ? "interrupted" :
+                    effect === "validate" || (event.selection && error.reselect) ? "reselect" : "failed";
                 dispatch({kind: "result", job, ticket, result: {kind, message: String(error.message || error).slice(0, 1200)}});
             }
         });
@@ -161,7 +155,12 @@ function attach(ctx, publish, reviewingGit) {
     ctx.Disposing.Connect(reset);
     return {
         dropChecklist(sid) { if (state.job?.sid === sid) reset(); },
-        prepareReview(sid, ticket, origin, expected, displayed, check) {
+        prepareReview(sid, ticket, origin, expected, displayed, check, selection) {
+            if (check) {
+                if (!Array.isArray(check) || selection) return false;
+            } else if (!Array.isArray(selection) || !selection.length || selection.length > 100 ||
+                selection.some(ref => !sessionSource(ref?.sourceId)) ||
+                new Set(selection.map(ref => ref.sourceId)).size !== selection.length) return false;
             const session = sessions.Routed();
             if (!ticket || origin?.sourceId || origin?.threadId || !expected?.url?.startsWith("https://") ||
                 session?.id !== sid || !reviewingGit(sid)) return false;
@@ -176,7 +175,7 @@ function attach(ctx, publish, reviewingGit) {
                         comments.ReviewLocalContext(sid)?.reference === origin.reference;
                 },
             };
-            return dispatch({kind: "begin", job, displayed, check});
+            return dispatch({kind: "begin", job, displayed, check, selection});
         },
         reviewResult(ticket) {
             if (!ticket || state.job?.ticket !== ticket) return null;

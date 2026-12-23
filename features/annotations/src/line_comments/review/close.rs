@@ -2,11 +2,30 @@
 //! releases the composer card. Resolution only closes the comment in viewers.
 use super::{Comment, LocalOwner, Resolution, Snapshot};
 use crate::line_comments::{LineCommentsHost, Spot, focus, machine};
+use opencode_kit::servers::ServerKey;
+use rune::Tx;
 use std::collections::BTreeMap;
 
 pub enum Close {
     Resolve,
     Remove,
+}
+
+// Drafts in packages/desktop/features/annotations/src/line_comments/cards.rs
+// only have an open list. Retire the row but keep any pending prompt attachment.
+pub fn resolve_draft(host: &mut dyn LineCommentsHost, server: &ServerKey, sid: &str, id: &str, tx: &mut Tx) {
+    if host.active_session_id() != Some(sid) || !host.same_peer_key(server, &host.active_server()) {
+        return;
+    }
+    let lc = host.line_comments();
+    if lc.reviews.get(id).is_some() || !lc.session_matching(server, sid, |a, b| host.same_peer_key(a, b))
+        .is_some_and(|s| s.list().iter().any(|c| c.id == id))
+    {
+        return;
+    }
+    super::super::cards::close_draft(host, server, sid, id, Close::Resolve);
+    clear_views(host, server, sid, id);
+    tx.instant();
 }
 
 pub fn close(host: &mut dyn LineCommentsHost, id: &str, action: Close) {
@@ -55,10 +74,13 @@ fn closed(host: &mut dyn LineCommentsHost, owner: &LocalOwner, id: &str, action:
     if matches!(action, Close::Remove) {
         host.detach_review_card(owner, id);
     }
-    let server = opencode_kit::servers::ServerKey::new(&owner.server);
-    let bucket = super::super::resolve_bucket(host, &server);
+    clear_views(host, &ServerKey::new(&owner.server), &owner.session, id);
+}
+
+fn clear_views(host: &mut dyn LineCommentsHost, server: &ServerKey, sid: &str, id: &str) {
+    let bucket = super::super::resolve_bucket(host, server);
     let lc = host.line_comments_mut();
-    let Some(session) = lc.by_server.get_mut(&bucket).and_then(|m| m.get_mut(&owner.session)) else {
+    let Some(session) = lc.by_server.get_mut(&bucket).and_then(|m| m.get_mut(sid)) else {
         return;
     };
     if let Some(target) = session
@@ -82,7 +104,7 @@ fn closed(host: &mut dyn LineCommentsHost, owner: &LocalOwner, id: &str, action:
             }
             let spot = Spot {
                 server: server.clone(),
-                session: owner.session.clone(),
+                session: sid.to_owned(),
                 surface,
                 path: path.clone(),
             };

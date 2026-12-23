@@ -3,7 +3,7 @@
 pub mod context;
 mod close;
 pub(super) use close::adopt;
-pub use close::{Close, close};
+pub use close::{Close, close, resolve_draft};
 pub mod location;
 mod memory;
 

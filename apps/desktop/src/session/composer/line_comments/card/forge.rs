@@ -1,9 +1,12 @@
 //! Branch Review adds a provider action beside Discuss. The plugin owns the
 //! operation and hands the native card only the current display and press target.
 use super::{El, Icon, Pal, button, el, icon, icons, over, text, you_ink};
-use crate::App;
-use rune::Tx;
-use std::rc::Rc;
+
+static REQUEST: Icon = Icon {
+    name: "review-choose-request",
+    view: 16.,
+    body: r#"<g fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="3" cy="3" r="1.75"/><circle cx="3" cy="13" r="1.75"/><circle cx="13" cy="13" r="1.75"/><path d="M3 5v6M13 11V6q0-3-3-3H8m2-2L8 3l2 2"/></g>"#,
+};
 
 static GITLAB: Icon = Icon {
     name: "review-gitlab",
@@ -41,9 +44,11 @@ pub(crate) struct Control {
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum State {
     Ready,
+    Choose,
     Busy,
     Confirming {
         ticket: String,
+        disabled: bool,
         help: String,
         caption: String,
         cancel: String,
@@ -51,12 +56,9 @@ enum State {
     Posted,
 }
 
-pub(crate) type Interrupt = Rc<dyn Fn(&mut App, &mut Tx)>;
-
 pub(crate) trait Controls {
     fn control(&self, id: &str) -> Option<&Control>;
     fn bind(&self, button: El, id: &str, action: &str) -> El;
-    fn interrupt(&self) -> Option<Interrupt>;
 }
 
 impl Control {
@@ -67,24 +69,23 @@ impl Control {
         }
     }
 
-    pub(crate) fn pending(&self) -> bool {
-        matches!(self.state, State::Confirming { .. } | State::Busy)
-    }
-
-    pub(crate) fn card(
+    fn actions(
         &self,
         p: &Pal,
         id: &str,
         controls: &dyn Controls,
         resolve: Option<El>,
-        discuss: El,
-        menu: El,
     ) -> El {
-        let key = format!("line-comment-{id}");
         let post = format!("review-post-{id}");
         let ink = you_ink(p);
         let mut tools = super::tools();
-        if let State::Confirming { cancel, help, .. } = &self.state {
+        if let State::Confirming {
+            cancel,
+            help,
+            disabled,
+            ..
+        } = &self.state
+        {
             let close = button(
                 p,
                 format!("review-cancel-{id}"),
@@ -100,16 +101,19 @@ impl Control {
                 .focusable(true)
                 .label(self.label.clone())
                 .help(help.clone())
+                .opacity(if *disabled { 0.5 } else { 1. })
                 .fill(over(p.layer1, ink, 0.2))
                 .hover(over(p.layer1, ink, 0.32))
                 .child(icon(&CHECK, 16.).color(ink));
             tools = tools
                 .child(controls.bind(close, id, "cancel"))
-                .child(controls.bind(check, id, "confirm"));
+                .child(controls.bind(check, id, "confirm").disabled(*disabled));
         } else {
             tools = tools.children(resolve);
             if !matches!(self.state, State::Posted) {
-                let mark = if self.forge == "gitlab" {
+                let mark = if matches!(self.state, State::Choose) {
+                    &REQUEST
+                } else if self.forge == "gitlab" {
                     &GITLAB_ACTION
                 } else {
                     &icons::GITHUB
@@ -118,13 +122,55 @@ impl Control {
                 tools = tools.child(if matches!(self.state, State::Busy) {
                     send.disabled(true)
                 } else {
-                    controls.bind(send, id, "post")
+                    controls.bind(
+                        send,
+                        id,
+                        if matches!(self.state, State::Choose) {
+                            "choose"
+                        } else {
+                            "post"
+                        },
+                    )
                 });
             }
         }
+        tools
+    }
+
+    pub(crate) fn finding_actions(
+        &self,
+        p: &Pal,
+        id: &str,
+        controls: &dyn Controls,
+        resolve: Option<El>,
+    ) -> El {
+        let actions = self.actions(p, id, controls, resolve);
+        match &self.state {
+            State::Ready | State::Choose => actions,
+            State::Confirming { caption, help, .. } => super::tools()
+                .child(super::meta(p, caption).help(help.clone()))
+                .child(actions),
+            _ => super::tools()
+                .child(super::meta(p, &self.label))
+                .child(actions),
+        }
+    }
+
+    pub(crate) fn card(
+        &self,
+        p: &Pal,
+        id: &str,
+        controls: &dyn Controls,
+        resolve: El,
+        discuss: El,
+        menu: El,
+    ) -> El {
+        let key = format!("line-comment-{id}");
+        let ink = you_ink(p);
+        let tools = self.actions(p, id, controls, Some(resolve));
         let tools = tools.child(discuss).child(menu);
         let details = match &self.state {
-            State::Ready => return super::local(p, key, tools),
+            State::Ready | State::Choose => return super::local(p, key, tools),
             State::Confirming { caption, help, .. } => text(caption.clone())
                 .font(super::META)
                 .color(ink)

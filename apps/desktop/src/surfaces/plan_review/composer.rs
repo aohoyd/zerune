@@ -21,7 +21,7 @@ fn reviewing(app: &App) -> bool {
 pub(crate) fn send_ready(app: &App) -> Option<bool> {
     let (owner, review) = active(app)?;
     reviewing(app).then(|| {
-        matches!(review.phase, Phase::Reading | Phase::Failed(_))
+        review.editable()
             && !crate::queue::QueueHost::queue_ops(app)
                 .get(&owner.1)
                 .is_some_and(|q| q.undoing())
@@ -35,7 +35,7 @@ pub(crate) fn hint(app: &App) -> Option<&'static str> {
     }
     Some(match &review.phase {
         Phase::Sending => t!("rune.composer.planReview.sending"),
-        Phase::Editing { .. } => t!("rune.composer.planReview.editing"),
+        Phase::Editing(_) => t!("rune.composer.planReview.editing"),
         _ if !review.notes.is_empty() => t!("rune.composer.planReview.feedback"),
         _ => t!("rune.composer.planReview.implement"),
     })
@@ -48,7 +48,7 @@ pub(crate) fn submit_composer(app: &mut App, tx: &mut Tx) -> bool {
     if !reviewing(app) {
         return false;
     }
-    if !matches!(review.phase, Phase::Reading | Phase::Failed(_)) {
+    if !review.editable() {
         return true;
     }
     let proposal = review.id.clone();
@@ -101,11 +101,17 @@ pub(crate) fn cards(app: &App, p: &Pal) -> Vec<El> {
     let Some((owner, review)) = active(app) else {
         return vec![];
     };
+    let target = (review.editable() && !review.notes.is_empty())
+        .then(|| super::view::Target::new(owner, &review.id));
     review
         .notes
         .iter()
-        .map(|(&line, body)| {
-            let label = t!("rune.composer.planReview.line", line = line + 1);
+        .map(|(&note, body)| {
+            let label = if note.range.first == note.range.last {
+                t!("rune.composer.planReview.line", line = note.range.first + 1)
+            } else {
+                t!("rune.composer.planReview.lines", lines = note.range.label())
+            };
             let card = session_view::composer::attachments::context_card(
                 p,
                 body,
@@ -114,12 +120,30 @@ pub(crate) fn cards(app: &App, p: &Pal) -> Vec<El> {
             )
             .help(body.clone());
             let mut chip = el()
-                .key(format!("plan-note-{}-{line}", review.id))
+                .key(format!("plan-note-{}-{}", review.id, note.key()))
                 .hover_group()
                 .child(card);
-            if matches!(review.phase, Phase::Reading | Phase::Failed(_)) {
-                let owner = owner.clone();
-                let proposal = review.id.clone();
+            if let Some(target) = &target {
+                let owner = target.owner.clone();
+                let proposal = target.proposal.clone();
+                let target = target.clone();
+                chip = chip.on_press(move |app: &mut App, tx: &mut Tx| {
+                    if !shown(app, &target.owner) {
+                        return;
+                    }
+                    if app.narrow() {
+                        app.select_narrow_view(&target.owner.1, super::TAB, tx);
+                    } else {
+                        app.open_side_tab_for_session(
+                            &target.owner.1,
+                            super::TAB,
+                            None,
+                            false,
+                            false,
+                        );
+                    }
+                    target.act(app, Action::Navigate(super::Selection::Comment(note)), tx);
+                });
                 chip = chip.child(session_view::composer::attachments::remove_button(
                     p,
                     &label,
@@ -130,10 +154,10 @@ pub(crate) fn cards(app: &App, p: &Pal) -> Vec<El> {
                             .slots
                             .get_mut(&REVIEWS)
                             .sessions
-                            .get_mut(&owner)
-                            .filter(|r| r.id == proposal)
+                            .get_mut(&*owner)
+                            .filter(|r| r.id == proposal.as_ref())
                         {
-                            review.step(Event::Act(Action::Remove(line)));
+                            review.step(Event::Act(Action::Remove(note)));
                         }
                     },
                 ));

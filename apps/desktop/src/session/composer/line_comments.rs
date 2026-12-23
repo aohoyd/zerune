@@ -202,6 +202,10 @@ pub(super) fn selection_resync_stamp_impl(s: &App) -> u64 {
 }
 
 impl LineCommentsHost for App {
+    fn draft_resolve_button(&self, p: &crate::palette::Pal, spot: &Spot, id: &str) -> Option<El> {
+        Some(projection::draft_resolve(p, spot, id))
+    }
+
     fn review_range(&self, spot: &Spot, id: &str) -> Option<Range> {
         projection::range(self, spot, id)
     }

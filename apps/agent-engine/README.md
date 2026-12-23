@@ -34,7 +34,11 @@ For a hosted PR or MR, pass the selected snapshot’s exact `review` reference. 
 
 Agents can use `open_diff` with a repository-relative path, an old or new side, and a one-based line range. Pass the review attachment’s `comparison` reference to verify its location. The result reports `exact`, `stale`, or `unavailable`.
 
-In plan mode, proposals open in the session’s **Plan Review** tab. Select a line, write a note, and press Enter in the line editor to save it. In the session composer, press Enter or click **Send** with an empty draft and no saved notes to start implementation. Typed feedback or saved notes ask the planner for a revision. Send ordinary attachments separately. A planning command can also open a saved Markdown file with the session’s `review_plan` MCP tool. Approving a saved file returns the decision to that command.
+In plan mode, proposals open in the session’s **Plan Review** tab. Click a line number in the gutter to add a note, or select text across lines and press `Enter`. Type your note and press `Enter` to save it. Each saved note appears in the composer. Click its chip to return to the note.
+
+Use `↑` and `↓` or `k` and `j` to move through lines and notes. Press `v` and move to select a range. Press `c` to comment on the current line or selection. Use `Shift+C` for the whole plan or, with a note selected, to add a follow-up. Press `e` to edit the selected note.
+
+In the session composer, press `Enter` or click **Send** with an empty draft and no saved notes to start implementation. If you type feedback or save any notes, sending submits them together as one revision request. Send ordinary attachments separately. A planning command can also open a saved Markdown file with the session’s `review_plan` MCP tool. Approving a saved file returns the decision to that command.
 
 When Codex or Claude Code spawns a native subagent, select it in the **Running** popover above the composer or in the timeline to open its read-only transcript.
 

@@ -342,6 +342,12 @@ pub fn set_focused_comment(host: &mut dyn LineCommentsHost, server: &ServerKey, 
 
 /// `comment.remove` and `composer.detach`.
 pub fn remove_line_comment(host: &mut dyn LineCommentsHost, server: &ServerKey, sid: &str, id: &str) {
+    close_draft(host, server, sid, id, super::review::Close::Remove);
+}
+
+pub(super) fn close_draft(
+    host: &mut dyn LineCommentsHost, server: &ServerKey, sid: &str, id: &str, action: super::review::Close,
+) {
     let active = is_active_composer(host, server, sid);
     let removed_card = active
         .then(|| {
@@ -374,7 +380,7 @@ pub fn remove_line_comment(host: &mut dyn LineCommentsHost, server: &ServerKey, 
             lc.saved.push_deleted_comment(server, sid, id);
         }
     }
-    if active {
+    if active && matches!(action, super::review::Close::Remove) {
         host.quotes_mut().items.retain(|q| q.comment.file().is_none_or(|f| f.id.as_deref() != Some(id)));
     }
 }

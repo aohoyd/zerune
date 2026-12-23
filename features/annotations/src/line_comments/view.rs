@@ -299,10 +299,15 @@ fn menu_button(host: &dyn LineCommentsHost, p: &Pal, spot: &Spot, c: &LineCommen
     } else {
         comment_menu()
     };
+    let resolve = host.draft_resolve_button(p, &spot, &id);
     let on_pick: CommentMenuPick = Rc::new(move |host, picked, tx| {
         on_menu_pick(host, &spot, &id, range, &saved, picked, tx);
     });
-    host.wrap_comment_menu_button(trigger, anchor, menu, on_pick)
+    let menu = host.wrap_comment_menu_button(trigger, anchor, menu, on_pick);
+    match resolve {
+        Some(resolve) => row().center_y().gap(3.).child(resolve).child(menu),
+        None => menu,
+    }
 }
 
 pub fn overflow_button(p: &Pal, anchor: &str) -> El {

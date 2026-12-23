@@ -128,7 +128,8 @@ In the diff, press `?` for the current bindings. Change them under **Settings �
 | `⌥B`, `⌥T`, `o` | Choose the base, choose the review source or open the file. |
 | `d`, `r`, `e`, `x`, `p` | Discuss, reply, edit, resolve or pin the selected comment where supported. Discuss keeps focus in Review. |
 | `Enter`, `⇧R` | Open comment actions or refresh remote comments. |
-| `⇧P`, `⇧S` | Preview a post or open **Review & send**. Publishing requires confirmation. |
+| `⇧P` | In **Git changes**, prepare the focused local comment or agent finding for posting. |
+| `⇧S` | In **Git changes**, preview all prepared comments in **Review & send**, even if you prepared only one. This shortcut never sends them. |
 
 ### Review a chat turn
 
@@ -160,31 +161,28 @@ Click the comment button in the **Review** header to see remote threads alongsid
 
 Blue **You** marks your local comments and any published comments or replies Zerune can match to your signed-in account. Hover over **You** on a published comment to see the username. Choose **Refresh comments** to load the latest discussion.
 
-#### Post a saved comment from the diff
+#### Post comments from the diff
 
-Click the gutter `+` beside a line or select text, type a comment and press Enter. **Local** identifies the session copy. Click the comment text to edit it. **Discuss** adds it to the chat composer without sending or publishing it.
+Click the gutter `+` beside a line or select text, type a comment and press Enter. For a general comment, click **Add general comment** beside **Show comments**. Saving and attaching a comment to chat keep it private.
 
-After you submit a comment, the card shows **Staged in GitLab** for a private GitLab draft or **Delivery unconfirmed** if the write may have succeeded. If delivery details haven’t loaded, the card can still say **Local**. Check **Review & send** before retrying.
+1. Click the GitHub or GitLab logo on a local comment or agent finding to prepare it. If no request matches the base, use the request picker on the card first. You can prepare comments even when remote discussions are hidden.
+2. Check the request number. Hover over the blue checkmark to see the account and location. Click **×** to deselect just that comment. You can edit your comments and move between files without losing the selection. Switching sessions or accounts, choosing another PR or MR, or changing the base or head revision clears the selection.
+3. Click the checkmark on any prepared comment. **One comment posts immediately** using its latest saved text. Findings post as displayed under your forge account. With several comments selected, **Review & send** opens a preview.
 
-1. Click the GitHub or GitLab logo beside **Discuss**, or choose **Post to PR** or **Post to MR** from **…**. Zerune uses the current request even when discussions are hidden or failed to load. If the base doesn’t match a request, use **… → Choose PR or MR…** first.
-2. Check the request number. Hover over the blue checkmark to see the account and location. Click the checkmark to publish the saved text, or click **×** to cancel. Editing the comment or switching tabs also cancels confirmation.
+If Zerune can’t match the saved lines to a unique location in both your checkout and the published diff, cancel or explicitly choose **Preview general comment**. Anyone who can read the request can see a published comment.
 
-If Zerune can’t match the saved lines to a unique location in both your checkout and the published diff, cancel or choose **Preview general comment**. The blue checkmark then posts to the general discussion. Anyone who can read the request can see the post.
+#### Review a batch
 
-To post an agent finding or start a general discussion, choose **Post to PR** or **Post to MR** above the diff, then select the finding or **New comment**. Use **Reply** on a supported thread. Check the text before choosing **Post comment** or **Post reply**.
-
-Look for **Posted** on the opening comment. Expand the discussion to check replies. If the local card is still visible, choose **… → View posted comment** to open the published copy. Edits to the local draft stay private.
-
-#### Send selected comments from this session
-
-Choose **Review & send** beside the PR or MR badge to see open, unsent comments grouped by file. Check the account, request, revision, locations and text. All boxes start unchecked. **Select all** covers only eligible comments. Select up to 100 at a time, then choose **Submit review** when available. Unchecked comments stay private. **Cancel** returns to the diff without uploading anything.
-
-Comments marked **Needs a new location** stay out of the review. Add a comment on the current lines or use the individual posting option to make a general comment. Findings, replies and drafts from the standalone request page have separate posting controls.
+Prepare up to 100 comments. The preview groups only those comments by file and starts with all eligible comments checked. Check the account, request, revision, locations and text. Uncheck any comments you want to keep private, then choose **Submit review**. **Cancel** returns to the diff with your original selection intact.
 
 - **GitHub** groups inline comments in one review and posts each general comment separately. If you already have a pending review on GitHub, finish it there before submitting another inline review.
 - **GitLab** publishes the selection as one review when Zerune can verify a stable GitLab release of 19.7 or later. Otherwise, **Stage in GitLab** uploads only the selected comments as private drafts and opens the MR. **Check all pending drafts before submitting in GitLab.** GitLab may publish other drafts on the MR too.
 
-After an interruption or partial submission, reopen **Review & send**. Choose **Check delivery** if available to check pending comments without resending them. **Staged in GitLab** and **Delivery unconfirmed** comments stay locked until Zerune can verify delivery. **Posted** means delivery is confirmed. Reselect only the comments that were marked **Not sent**.
+After an interruption or partial submission, choose **Check delivery** in Review to check pending comments without resending them. **Staged in GitLab** and **Delivery unconfirmed** comments stay locked until Zerune can verify delivery. **Posted** means delivery is confirmed.
+
+Reselect only comments marked **Not sent**. For older general drafts, **Check delivery** may offer **Retry publication**. Choose it to review the saved text, then confirm with **Post comment**.
+
+Use **Reply** on a supported thread to post a reply. If the local card is still visible, choose **… → View posted comment** to open the published copy. Later edits to the local draft stay private.
 
 #### Review a request on its own page
 

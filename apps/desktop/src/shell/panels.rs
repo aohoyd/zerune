@@ -100,7 +100,7 @@ impl PanelsHost for App {
         dispatch::list(self, ctx)
     }
     fn panel_render(&self, p: &Pal, ctx: &PanelViewCtx<'_>) -> El {
-        if ctx.plugin == plan_review::PLUGIN { return plan_review::render(self, p, ctx.session_id) }
+        if ctx.plugin == plan_review::PLUGIN { return plan_review::render(self, p, ctx) }
         dispatch::render(self, p, ctx)
     }
     crate::kernel::forward_self_to!(dispatch =>
@@ -119,8 +119,10 @@ impl PanelsHost for App {
     );
     crate::kernel::forward_self_to!(crate::plugin_host::native =>
         fn handle_panel_ime(&mut self, ime: &Ime) -> bool = on_ime;
-        fn handle_panel_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool = on_key;
     );
+    fn handle_panel_key(&mut self, ev: &KeyEvent, tx: &mut Tx) -> bool {
+        plan_review::handle_key(self, ev, tx) || crate::plugin_host::native::on_key(self, ev, tx)
+    }
 
     fn panel_focused(&mut self, plugin: &str, session: &str, tab: &str, restored: bool) {
         focus::on_panel_focused(self, plugin, session, tab, restored);

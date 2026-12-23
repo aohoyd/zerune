@@ -131,7 +131,6 @@ struct Notes {
     notices: super::request::Notices,
     annotations: Vec<Annotation>,
     controls: HashMap<String, Box<chrome::forge::Control>>,
-    interrupt: Option<chrome::forge::Interrupt>,
     focused_draft: Option<String>,
     stamp: u64,
     press: Press,
@@ -169,12 +168,6 @@ pub(in crate::plugin_host::native) fn from_props(
             !a.legacy
         });
     }
-    let interrupt = controls.values().any(|c| c.pending()).then(|| {
-        let press = press.clone();
-        Rc::new(move |app: &mut App, tx: &mut Tx| {
-            press.run(app, tx, vec![("action", Data::String("cancel".into()))]);
-        }) as chrome::forge::Interrupt
-    });
     let notices = match &document {
         #[cfg(not(target_arch = "wasm32"))]
         Origin::Custom(id) => super::super::diff::turns::notices(*id),
@@ -189,7 +182,6 @@ pub(in crate::plugin_host::native) fn from_props(
         notices,
         annotations,
         controls,
-        interrupt,
         focused_draft,
         stamp,
         is_bundled_review,
@@ -250,14 +242,10 @@ impl chrome::forge::Controls for Notes {
         if self.is_bundled_review {
             args.push(("action", Data::String(action.into())));
         }
-        if action == "confirm" && let Some(ticket) = self.control(id).and_then(|c| c.ticket()) {
+        if matches!(action, "confirm" | "cancel") && let Some(ticket) = self.control(id).and_then(|c| c.ticket()) {
             args.push(("ticket", Data::String(ticket.into())));
         }
         self.press.attach(button, args)
-    }
-
-    fn interrupt(&self) -> Option<chrome::forge::Interrupt> {
-        self.interrupt.clone()
     }
 }
 
@@ -575,21 +563,26 @@ impl LineNotes<App> for Notes {
                         }
                         context
                     });
-                    let action = match &self.document {
+                    let actions = match &self.document {
                         Origin::Session(sid, _) if app.active_session_id() == Some(sid) && a.id.starts_with("forge:") => {
-                            Some(self.press.attach(
-                                crate::line_comments::projection::attach_label(p, &a.id),
+                            chrome::tools().child(self.press.attach(
+                                projection::attach_label(p, &a.id),
                                 vec![("value", Data::String(a.id.clone())), ("action", Data::String("attach".into()))],
                             ))
                         }
                         Origin::Session(sid, _) if app.active_session_id() == Some(sid) => {
-                            Some(crate::line_comments::projection::attach_button(p, &a.id))
+                            let resolve = projection::finding_resolve(app, p, sid, &a.id);
+                            let actions = match self.controls.get(&a.id) {
+                                Some(post) => post.finding_actions(p, &a.id, self, resolve),
+                                None => chrome::tools().children(resolve),
+                            };
+                            actions.child(projection::attach_button(p, &a.id))
                         }
-                        _ => None,
+                        _ => chrome::tools(),
                     };
                     let menu = chrome::button(p, format!("review-menu-{}", a.id),
                         opencode_i18n::t!("common.moreOptions"), &rune_theme_opencode::icons::OUTLINE_DOTS);
-                    let actions = chrome::tools().children(action).child(self.press.attach(
+                    let actions = actions.child(self.press.attach(
                         menu, vec![("value", Data::String(a.id.clone()))],
                     ));
                     let (card, ink) = chrome::finding_with_ink(p, &a.id, &a.heading, a.severity.as_deref(), context, a.body.clone(), actions);

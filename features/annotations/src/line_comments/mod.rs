@@ -164,6 +164,8 @@ pub trait LineCommentsHost: QuoteHost + opencode_kernel::AppEnv {
     /// Resolve a durable attachment in the document this view is displaying.
     fn review_range(&self, _spot: &Spot, _id: &str) -> Option<Range> { None }
 
+    fn draft_resolve_button(&self, _p: &session_view::palette::Pal, _spot: &Spot, _id: &str) -> Option<El> { None }
+
     /// A renamed file can have different paths on the card and in the current document.
     fn review_card_path(&self, _sid: &str, _id: &str, _origin: Option<CommentOrigin>) -> Option<String> { None }
 

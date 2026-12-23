@@ -473,8 +473,8 @@ function sidebar(env, view, sid, doc, cur, active, status, totals, side, compact
         }
     );
     const children = [header];
-    const review = base?.review?.(threads);
-    if (review) children.push(ui.row({px: 8, pb: 8}, [review]));
+    const recovery = base?.recovery?.(threads);
+    if (recovery) children.push(ui.row({px: 8, pb: 8}, [recovery]));
     children.push(filter, list);
     if (env.footer) children.push(env.footer);
     return ui.col({ w: "full", h: "full" }, children);
@@ -679,8 +679,8 @@ panel.wide = function (env, view, props) {
     const stacked = !!env.request && diffWidth < (bar.opened ? 460 : 720);
     const comments = continuous.navigation(env, sid, doc, order, active, threads);
     const main = [toolbar(env, view, sid, doc, order, active, bar.opened, cur.treeVersion, bar.side, compact, count, comments, base, stacked)];
-    const review = !bar.opened && base?.review?.(threads);
-    if (review) main.push(ui.row({px: 12, py: 6}, [review]));
+    const recovery = !bar.opened && base?.recovery?.(threads);
+    if (recovery) main.push(ui.row({px: 12, py: 6}, [recovery]));
     const totals = doc.Totals();
     if (env.notice) main.push(ui.text(env.notice, { px: 16, wrap: true, color: "text-weak" }));
     if (env.request) {
@@ -745,8 +745,8 @@ panel.mobile = function (env, view, props) {
         ...[continuous.retry(env, doc, order)].filter(Boolean),
         continuous.control(env, sid, count),
     ]);
-    const review = base?.review?.(threads);
-    const title = base?.status || review ? ui.col({ minW: 0, shrink: true }, [controls, review, base.status].filter(Boolean)) : controls;
+    const recovery = base?.recovery?.(threads);
+    const title = base?.status || recovery ? ui.col({ minW: 0, shrink: true }, [controls, recovery, base.status].filter(Boolean)) : controls;
     if (all) return ui.col({ w: "full", h: "full" }, [
         title, continuousBody(env, view, sid, doc, threads, order), env.localFooter(sid, doc, threads, order),
     ]);

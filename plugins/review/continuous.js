@@ -27,7 +27,6 @@ function step(current, event) {
 }
 
 function update(env, sid, event) {
-    if (!env.request) env.forge?.post.cancel();
     const patch = step(state(env, sid), event);
     if (patch) env.reading.Set(sid, {...env.reading.Get(sid), ...patch});
 }
@@ -72,7 +71,13 @@ function control(env, sid, count) {
         hover: "surface-hover", press: "surface-press", hoverTransition: "instant",
         onPress: () => update(env, sid, "toggle"),
     }, content);
-    return ui.row({align: "center", gap: 8}, [comments, mode]);
+    const items = [comments, mode];
+    if (!env.request && env.threads.available(sid)) {
+        const label = env.I18n.T("comments.general");
+        items.unshift(ui.iconButton({key: "review-add-general", icon: "plus", label, help: label,
+            size: "small", variant: "ghost-muted", onPress: () => env.threads.addGeneral(sid)}));
+    }
+    return ui.row({align: "center", gap: 8}, items);
 }
 
 // Keep the document mounted on refresh failure, as in packages/desktop/plugins/review/panel.js.

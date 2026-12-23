@@ -6,6 +6,7 @@ use rune::{Color, El, Icon, TextStyle, col, el, icon, row, text};
 use rune_theme_opencode::icons;
 
 pub(crate) mod forge;
+pub(crate) mod highlight;
 
 pub(super) fn label(key: &str, fallback: &'static str) -> &'static str {
     crate::plugin_host::sources::builtin_message("review", opencode_i18n::locale().id(), key)

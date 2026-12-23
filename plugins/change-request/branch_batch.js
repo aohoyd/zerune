@@ -241,7 +241,7 @@ async function status(ctx, job, view) {
 async function submit(ctx, job, view, items, action, send) {
     if (job.fixture || !job.active() || !items.length || items.length > 100 ||
         new Set(items.map(item => item.sourceId)).size !== items.length ||
-        items.some(item => item.local.author.kind !== "user" ||
+        items.some(item => !["user", "agent"].includes(item.local.author.kind) ||
             !["inline", "general"].includes(item.placement.kind) ||
             /^forge-(new|reply)-/.test(item.sourceId))) throw new Error(job.tr("changed"));
     const comments = ctx.GetService("Comments");
@@ -258,6 +258,7 @@ async function submit(ctx, job, view, items, action, send) {
         for (let i = 0; i < rows.length; i++) {
             const record = rows[i], item = items[i], snapshot = record.snapshot;
             if (record.sourceId !== item.sourceId || record.body !== item.body ||
+                record.author.kind !== item.local.author.kind ||
                 snapshot.review.url !== view.request.url || snapshot.head !== view.request.head ||
                 snapshot.base !== view.request.base || !samePlacement(record.placement, item.placement) ||
                 !unchanged(comments, job.sid, item.local, job.tr)) throw new Error(job.tr("changed"));

@@ -137,8 +137,12 @@ function attach(ctx, env, redraw) {
             else next.pending = event.result?.pending || old.pending;
         }
         state = next;
-        post.sync(next.owner, null, next.data);
-        batch.sync(next.owner);
+        if (event.result?.kind === "failed" && event.result.data === null) {
+            post.reset();
+            batch.sync(null);
+        }
+        const invalidated = post.sync(next.owner, null, next.data);
+        batch.sync(invalidated ? null : next.owner, next.data);
         if (effect === "wait") {
             task.delay(Math.min(0.1 * (1 << next.attempt), 1), () => {
                 if (state === next && current(next.owner.sid, next.owner.doc)) dispatch({ kind: "timeout", ticket: next.ticket });
@@ -245,7 +249,6 @@ function attach(ctx, env, redraw) {
     });
     function act(kind, sid, doc, key) {
         if (!current(sid, doc) || state.owner.key !== key) return;
-        post.cancel(false);
         dispatch({ kind, ticket: system.RandomId() });
         redraw();
     }
@@ -273,9 +276,13 @@ function attach(ctx, env, redraw) {
     function canPublish(data) {
         return !!(data?.fixture || (data?.request.head && data.request.base));
     }
-    function rows(sid, doc, changed, local) {
+    function rows(sid, doc, changed, local, pendingIds) {
         const data = current(sid, doc) && state.data;
-        if (!destination(sid, doc) || (!data?.records && !local?.size)) return [];
+        if (!destination(sid, doc)) return [];
+        if (!data?.records && !local?.size && !pendingIds) {
+            post.sync(state.owner, local);
+            return [];
+        }
         const request = state.owner.request;
         // A marker in the remote text is untrusted. Only a receipt for this
         // session and destination can identify a local copy of a root or reply.
@@ -288,6 +295,8 @@ function attach(ctx, env, redraw) {
             if (!c.sourceId) continue;
             const source = local?.get(c.sourceId);
             if (c.publication.kind !== "posted") {
+                // A staged batch can still have a Local native record after a restart.
+                if (c.placement.kind !== "reply") pendingIds?.push(c.sourceId);
                 if (source && !source.delivery && ["submitting", "uncertain"].includes(c.publication.kind))
                     local.set(c.sourceId, {...source, delivery: "uncertain"});
                 continue;
@@ -360,7 +369,6 @@ function attach(ctx, env, redraw) {
     function action(sid, doc, c, kind) {
         const data = current(sid, doc) && state.data;
         if (!data || c.version !== version) return;
-        post.cancel();
         const request = state.owner.request;
         if (kind === "replies" || kind === "original") {
             const record = data.records[c.index];
@@ -373,7 +381,7 @@ function attach(ctx, env, redraw) {
         }
         if (kind === "attach" || kind === "collect") discussion.attachDiscussion(ctx, sid, request, data, c, kind);
         if (kind === "open") system.OpenExternal(c.url || request.url);
-        if (kind === "reply" && c.canReply) publish(sid, doc, "forge-reply-" + system.RandomId(), c.threadId);
+        if (kind === "reply" && c.canReply) reply(sid, doc, c.threadId);
     }
 
     // Keep the verified checkout destination across the menu, even when
@@ -385,29 +393,30 @@ function attach(ctx, env, redraw) {
         return destination(sid, doc) && tr(state.owner.request.forge === "gitlab" ? "postMR" : "postPR");
     }
     function control(sid, doc, c) {
-        if (!c.forge && destination(sid, doc)) return post.control(state.owner, c);
+        if (c.forge || c.placement?.kind === "reply") return;
+        if (destination(sid, doc)) return post.control(state.owner, c);
+        const choice = env.bases.requestChoice(sid, doc);
+        if (choice) return {kind: "choose", forge: "", label: choice.label || choice.status};
     }
 
     function saved(sid, doc, c) {
         if (!destination(sid, doc)) return;
         if (c.receipt) return system.OpenExternal(c.receipt.url);
         if (c.delivery) return;
-        if (c.file || c.author.kind === "user")
-            return post.begin(state.owner, state.data, c.id, c.file ? c.comment : c.body);
-        publish(sid, doc, c.id);
+        if (c.placement?.kind !== "reply" && !batch.active())
+            post.begin(state.owner, state.data, c.id, c.file ? c.comment : c.body);
     }
 
-    function publish(sid, doc, id, threadId) {
-        post.cancel();
+    function reply(sid, doc, threadId) {
         const selected = state;
         const data = visible(sid, doc);
         const key = destination(sid, doc);
-        const local = !canPublish(data);
-        if (!key || (local && (!id || threadId))) return;
+        if (!key || !threadId || !canPublish(data)) return;
+        const id = "forge-reply-" + system.RandomId();
         const { owner: o, ticket } = selected;
         const comments = env.comments;
         const reference = comments.ReviewLocalContext(sid)?.reference;
-        const fresh = () => (local || state === selected) && destination(sid, doc) === key &&
+        const fresh = () => state === selected && destination(sid, doc) === key &&
             comments.ReviewLocalContext(sid)?.reference === reference;
         const toast = ctx.GetService("Toast");
         const label = postLabel(sid, doc);
@@ -415,7 +424,7 @@ function attach(ctx, env, redraw) {
             try {
                 if (!fresh()) return;
                 let sourceId = id;
-                if (threadId && !o.fixture) {
+                if (!o.fixture) {
                     // Reuse an interrupted reply's marker unless the reviewer explicitly starts another.
                     const drafts = comments.ReviewList(sid, o.request.url).filter(c =>
                         c.placement.kind === "reply" && c.placement.threadId === threadId &&
@@ -427,62 +436,15 @@ function attach(ctx, env, redraw) {
                             { value: id, label: tr("newReply") }],
                     });
                     if (!sourceId || !fresh()) return;
-                }
-                if (!sourceId) {
-                    // The native diff owns its draft menus. This picker also reaches file
-                    // comments, general findings and interrupted posts after a restart.
-                    const rows = new Map();
-                    for (const draft of comments.ReviewLocalDrafts(sid))
-                        rows.set(draft.id, { body: draft.comment, placement: { path: draft.file } });
-                    for (const local of comments.ReviewLocalList(sid)) rows.set(local.id, local);
-                    for (const record of comments.ReviewList(sid, o.request.url)) {
-                        if (!record.sourceId) continue;
-                        if (record.sourceId.startsWith("forge-new-") || record.placement.kind === "reply" || rows.has(record.sourceId))
-                            rows.set(record.sourceId, record);
-                    }
-                    const options = [];
-                    for (const [value, row] of rows) {
-                        const p = row.placement;
-                        const who = row.author?.label || env.I18n.T("comments.you");
-                        const group = !row.sourceId ? who :
-                            tr(row.publication.kind === "posted" ? "posted" : "retry");
-                        const path = p.path || (p.side === "old" ? p.oldPath : p.newPath);
-                        const location = p.kind === "reply" ? tr("reply") + " · " :
-                            path ? path + (p.startLine ? ":" + p.startLine : "") + " · " : "";
-                        options.push({ value, group, label: location + row.body.slice(0, 100).replace(/\s+/g, " ") });
-                    }
-                    sourceId = await ctx.GetService("Dialog").SelectAsync({
-                        title: label, body: o.request.url,
-                        options: [{ value: "forge-new-" + system.RandomId(), label: tr("new") }, ...options],
-                    });
-                    threadId = rows.get(sourceId)?.placement.threadId;
-                    if (sourceId && !threadId && !sourceId.startsWith("forge-new-") && fresh()) {
-                        const local = comments.ReviewLocalList(sid, sourceId)[0] || comments.ReviewLocalDrafts(sid, sourceId)[0];
-                        if (!local) return;
-                        const record = rows.get(sourceId);
-                        if (record?.publication?.kind === "posted") return system.OpenExternal(record.publication.url);
-                        if (local.file || local.author.kind === "user") {
-                            if (env.threads.focusThread(sid, sourceId, doc)) saved(sid, doc, local);
-                            return;
-                        }
-                    }
-                }
-                if (!sourceId || !fresh()) return;
-                if (!o.fixture) {
                     const checkout = await doc.CheckoutAsync(true);
                     if (!fresh() || checkout?.requestPending || owner(sid, doc, checkout)?.key !== o.key) throw new Error(tr("changed"));
                 }
-                const origin = { reference, sourceId, branchBase: o.base, revision: o.revision };
-                let parent = null;
-                if (threadId) {
-                    origin.threadId = threadId;
-                    const root = data.records.find(record => record.threadId === threadId);
-                    if (root) parent = root.author.label + " · " + root.body.replace(/\s+/g, " ").slice(0, 120);
-                }
+                const origin = { reference, sourceId, threadId, branchBase: o.base, revision: o.revision };
+                const root = data.records.find(record => record.threadId === threadId);
+                const parent = root && root.author.label + " · " + root.body.replace(/\s+/g, " ").slice(0, 120);
                 const api = live.Get();
                 const started = o.fixture ?
                     api?.previewOverlay?.(sid, origin, data?.request || o.request, data?.snapshot || { files: [] }, parent) :
-                    local ? api?.publishLocal?.(sid, origin, o.request) :
                     api?.publishOverlay?.(sid, ticket, origin, parent);
                 if (!started) toast.Error(label, tr("unavailable"));
             } catch (error) {
@@ -547,8 +509,11 @@ function attach(ctx, env, redraw) {
         }
         return { ...base, button, version: base.version + ":" + version, omitTitle: !!base.spacing,
             status: selected ? status(o, id, base) : null,
-            review: destination(sid, doc) ? threads => (threads?.reviewable || state.pending?.length > 0) &&
-                batch.button(o, state.data) : null };
+            recovery: destination(sid, doc) ? threads => {
+                const ids = new Set(threads?.pending || []);
+                for (const [sourceId] of state.pending || []) ids.add(sourceId);
+                return ids.size ? batch.recovery(o, state.data, [...ids]) : null;
+            } : null };
     }
     function status(o, id, base) {
         const failed = state.kind === "failed" || state.kind === "disconnected" || base.discovery === "failed";
@@ -559,14 +524,6 @@ function attach(ctx, env, redraw) {
             size: 12, color: failed ? "status-danger" : "text-muted", shrink: true, minW: 0, fadeOut: true,
             help: failed ? state.message : undefined,
         })];
-        const selected = state;
-        const post = canPublish(visible(o.sid, o.doc)) && postLabel(o.sid, o.doc);
-        if (post) {
-            items.push(ui.row({ key: "review-forge-post", role: "button", label: post, focusable: true,
-                h: 24, px: 6, radius: 4, align: "center", hover: "surface-hover", press: "surface-press",
-                onPress: () => { if (state === selected) publish(o.sid, o.doc); },
-            }, [ui.text(post, { size: 12, color: "text-base" })]));
-        }
         if (!loading) {
             const label = failed ? env.I18n.T("common.retry") : tr("refresh");
             items.push(ui.iconButton({ key: "review-forge-refresh", icon: "refresh", label, help: label,
@@ -578,12 +535,10 @@ function attach(ctx, env, redraw) {
     }
     return {
         decorate, reset, forget, pendingLabel,
-        review(sid, doc, threads) {
-            if (state.owner && destination(sid, doc) && (threads?.reviewable || state.pending?.length))
-                batch.review(state.owner, state.data);
+        review(sid, doc) {
+            if (destination(sid, doc)) post.preview();
         },
         focus(sid) {
-            post.cancel();
             if (!current(sid, state.owner?.doc)) return;
             const before = state;
             dispatch({ kind: "focus", ticket: system.RandomId() });
@@ -591,7 +546,7 @@ function attach(ctx, env, redraw) {
         },
         select(sid, doc, info) { act("select", sid, doc, owner(sid, doc, info)?.key); },
         refresh(sid, doc) { act("refresh", sid, doc, state.owner?.key); },
-        visible, rows, heading, body, action, publish, postLabel, destination, post, saved, control, batch,
+        visible, rows, heading, body, action, postLabel, destination, post, saved, control, batch,
     };
 }
 module.exports = { attach };

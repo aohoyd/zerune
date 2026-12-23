@@ -354,6 +354,7 @@
   "rune.composer.planReview.feedback": "Send plan comments, or add feedback",
   "rune.composer.planReview.implement": "Enter to implement this plan, or type feedback",
   "rune.composer.planReview.line": "Plan · Line {{line}}",
+  "rune.composer.planReview.lines": "Plan · Lines {{lines}}",
   "rune.composer.planReview.sending": "Sending plan review…",
   "rune.composer.shell.needsServer": "Shell commands need a server",
   "rune.composer.shell.needsSession": "Shell commands run in a session",

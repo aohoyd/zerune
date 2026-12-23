@@ -1,151 +1,104 @@
 use std::rc::Rc;
 
-use crate::line_comments::{external, view as comments};
+use crate::line_comments::{
+    card::{self, highlight},
+    view as comments,
+};
 use opencode_code_view::notes;
 use opencode_i18n::t;
-use opencode_ui::palette::{Pal, kit};
+use opencode_ui::palette::Pal;
 use opencode_ui::style::{CODE, MD, MD_H};
-use opencode_ui::widgets::{BODY, button};
-use rune::{El, Key, Span, TextEdit, Tx, col, el, rich, row, text};
-use rune_kit::{ButtonVariant, ControlSize};
+use opencode_ui::widgets::BODY;
+use rune::{El, Span, Tx, col, el, rich, row, text};
 
 use super::markdown::{Kind, Line};
-use super::{Action, Event, Phase, REVIEWS, Review, Session, dispatch, key};
+use super::{
+    Action, Event, Note, Phase, REVIEWS, Range, Review, Selection, Session, TextSelection,
+    dispatch, key,
+};
 use crate::App;
 
-pub(super) const FIELD: &str = "plan-review-comment-input";
+pub(super) fn viewer(session: &str, proposal: &str) -> String {
+    format!("plan-review-lines-{session}-{proposal}")
+}
 
 #[derive(Clone)]
-struct Target {
-    owner: Rc<Session>,
-    proposal: Rc<str>,
+pub(super) struct Target {
+    pub owner: Rc<Session>,
+    pub proposal: Rc<str>,
 }
 
 impl Target {
-    fn act(&self, app: &mut App, action: Action, tx: &mut Tx) {
+    pub fn new(owner: Session, proposal: &str) -> Self {
+        Self {
+            owner: Rc::new(owner),
+            proposal: Rc::from(proposal),
+        }
+    }
+
+    pub fn act(&self, app: &mut App, action: Action, tx: &mut Tx) {
         dispatch(app, &self.owner, &self.proposal, Event::Act(action), tx);
     }
 
-    fn button(
-        &self,
-        p: &Pal,
-        label: &str,
-        action: Action,
-        variant: ButtonVariant,
-        disabled: bool,
-    ) -> El {
+    fn anchor(&self, note: Note) -> String {
+        format!("plan-comment-menu-{}-{}", self.proposal, note.key())
+    }
+
+    pub fn menu(&self, app: &mut App, note: Note, tx: &mut Tx) {
         let target = self.clone();
-        button(label, variant)
-            .control_size(ControlSize::Small)
-            .disabled(disabled)
-            .on_press(move |app: &mut App, tx: &mut Tx| target.act(app, action, tx))
-            .build(&kit(p))
-    }
-
-    fn field<'a>(&self, app: &'a mut App, line: usize) -> &'a mut TextEdit {
-        let reviews = app.kernel.slots.get_mut(&REVIEWS);
-        if let Some(review) = reviews.sessions.get_mut(&*self.owner)
-            && review.id == self.proposal.as_ref()
-            && let Phase::Editing {
-                line: editing,
-                field,
-            } = &mut review.phase
-            && *editing == line
-        {
-            return field;
-        }
-        &mut reviews.spare
+        opencode_ui::popup::open(
+            app,
+            comments::comment_menu(),
+            self.anchor(note),
+            tx,
+            move |app: &mut App, picked, tx| match picked {
+                Some("edit") => target.act(app, Action::Edit(note), tx),
+                Some("delete") => target.act(app, Action::Remove(note), tx),
+                _ => {}
+            },
+        );
     }
 }
 
-fn editor(app: &App, p: &Pal, target: &Target, field: &TextEdit, line: usize, editing: bool) -> El {
-    let edit_target = target.clone();
-    let key_target = target.clone();
-    let input = opencode_ui::style::field(field, comments::V2_TEXT)
-        .key(FIELD)
-        .label_static(t!("ui.lineComment.add"))
-        .w_full()
-        .h(64.0)
-        .color(p.text)
-        .caret(p.text, p.selection)
-        .selection_style(p.field_selection)
-        .placeholder(t!("ui.lineComment.contextPlaceholder"), p.faint)
-        .spellcheck(app.settings.spellcheck)
-        .on_edit(move |app: &mut App| edit_target.field(app, line))
-        .on_input_key(move |app: &mut App, ev: &rune::KeyEvent, tx: &mut Tx| {
-            if key_target.field(app, line).is_composing() {
-                return false;
-            }
-            let action = match ev.key {
-                Key::Escape => Action::Cancel,
-                Key::Enter if !ev.mods.shift && !ev.mods.alt => Action::Save,
-                _ => return false,
-            };
-            key_target.act(app, action, tx);
-            true
-        });
-    let label = if editing {
-        t!("common.save")
-    } else {
-        t!("ui.lineComment.submit")
-    };
-    let actions = row()
-        .gap(8.0)
-        .center_y()
-        .child(target.button(
-            p,
-            t!("ui.lineComment.cancel"),
-            Action::Cancel,
-            ButtonVariant::Ghost,
-            false,
-        ))
-        .child(target.button(
-            p,
-            label,
-            Action::Save,
-            ButtonVariant::Contrast,
-            field.text.trim().is_empty(),
-        ));
-    comments::editor_frame::<App>(p, "plan-comment-editor".into(), input, actions)
-}
-
-fn bubble(p: &Pal, target: &Target, line: usize, body: &str, editable: bool) -> El {
-    let anchor = format!("plan-comment-menu-{}-{line}", target.proposal);
-    let mut trigger = comments::overflow_button(p, &anchor)
-        .role("button")
-        .label_static(t!("common.moreOptions"))
-        .hover(p.hover)
-        .press(p.pressed);
-    if editable {
+fn bubble(p: &Pal, target: &Target, note: Note, body: &str, review: &Review, active: bool) -> El {
+    let actions = if review.editable() {
+        let anchor = target.anchor(note);
+        let trigger = comments::overflow_button(p, &anchor)
+            .role("button")
+            .label_static(t!("common.moreOptions"))
+            .hover(p.hover)
+            .press(p.pressed);
         let target = target.clone();
-        trigger =
-            opencode_ui::popup::menu_button(trigger, anchor.clone(), move |s: &mut App, tx| {
-                let target = target.clone();
-                opencode_ui::popup::open(
-                    s,
-                    comments::comment_menu(),
-                    anchor.clone(),
-                    tx,
-                    move |s: &mut App, picked, tx| match picked {
-                        Some("edit") => target.act(s, Action::Edit(line), tx),
-                        Some("delete") => target.act(s, Action::Remove(line), tx),
-                        _ => {}
-                    },
-                );
-            });
+        opencode_ui::popup::menu_button(trigger, anchor, move |s: &mut App, tx| {
+            target.act(s, Action::Menu(note), tx);
+        })
+    } else {
+        // Keep the header height stable while the editor owns input.
+        el().size(20., 20.)
+    };
+    let mut card = card::local(p, note.key(), actions).child(card::body(p, body.to_owned()));
+    if review.editable() {
+        let pick = target.clone();
+        let edit = target.clone();
+        card = card::bind_header(card, |header| {
+            header.on_press(move |s: &mut App, tx: &mut Tx| {
+                pick.act(s, Action::Select(Selection::Comment(note)), tx);
+            })
+        })
+        .on_press(move |s: &mut App, tx: &mut Tx| edit.act(s, Action::Edit(note), tx));
     }
-    let card = comments::comment_bubble(p, format!("plan-comment-{line}"), body, trigger);
-    if !editable {
-        return card;
+    if review.selection.selected(note) {
+        card = highlight::card(p, active, card::you_ink(p), card);
     }
-    let target = target.clone();
-    card.on_press(move |s: &mut App, tx: &mut rune::Tx| target.act(s, Action::Edit(line), tx))
+    card
 }
 
 // Typography and outside list markers follow packages/session-ui/src/components/markdown.css.
 // Keeping the marker separate also keeps wrapped text aligned under the first word.
 fn markdown_line(p: &Pal, line: &Line, source: &str) -> El {
-    let literal = |font, color| opencode_ui::style::readable(p, text(source.to_owned()).font(font).color(color).wrap());
+    let literal = |font, color| {
+        opencode_ui::style::readable(p, text(source.to_owned()).font(font).color(color).wrap())
+    };
     match line.kind {
         Kind::Code => return literal(CODE, p.muted).fill(p.code_bg),
         Kind::HeadingUnderline => return literal(CODE, p.faint),
@@ -199,92 +152,144 @@ fn markdown_line(p: &Pal, line: &Line, source: &str) -> El {
         .child(content)
 }
 
-fn line_row(app: &App, p: &Pal, target: &Target, review: &Review, line: usize, source: &str) -> El {
-    const GUTTER: f32 = 40.0;
-    let editable = matches!(review.phase, Phase::Reading | Phase::Failed(_));
-    let label = t!("ui.lineComment.add");
-    let mut number = text((line + 1).to_string())
-        .font(BODY.mono())
-        .color(p.faint)
-        .w(GUTTER);
-    if editable {
-        let target = target.clone();
+pub(super) const NUMBER_WIDTH: f32 = 40.;
+pub(super) const SELECTION_GUTTER: &str = "plan-selection-gutter";
+const GUTTER: f32 = NUMBER_WIDTH + 12.;
+
+fn line_row(p: &Pal, target: &Target, review: &Review, line: usize, active: bool) -> El {
+    let Some(source) = review.lines.line(line as u32 + 1) else {
+        return el();
+    };
+    let marked = review
+        .reference()
+        .is_some_and(|r| (r.first..=r.last).contains(&line));
+    let ink = if marked && (active || p.forced) {
+        highlight::blue(p)
+    } else {
+        p.faint
+    };
+    let mut number = col()
+        .w(NUMBER_WIDTH)
+        .pl(10.)
+        .pt(3.)
+        .child(text((line + 1).to_string()).font(BODY.mono()).color(ink));
+    if marked {
+        number = number.child(highlight::Mark::Strong(highlight::blue(p)).stripe(
+            p,
+            active,
+            (0., 0.),
+            true,
+        ));
+    }
+    if review.cursor() == Some(line) {
+        number = number.child(highlight::cursor_stripe(p, active, 0., 0.));
+    }
+    if review.editable() {
+        let add = target.clone();
+        let range = review.comment_range(line);
+        if review.text.range() == Some(range) {
+            // Like the toolbar in packages/desktop/features/annotations/src/line_comments/selection.rs,
+            // keep the excerpt through any redraw between pointer down and activation.
+            number = number.key(SELECTION_GUTTER).keeps_text_selection();
+        }
         number = number
             .role("button")
-            .label(format!("{label} · {}", line + 1))
-            .on_press(move |app: &mut App, tx: &mut rune::Tx| target.act(app, Action::Edit(line), tx));
+            .label(format!("{} · {}", t!("ui.lineComment.add"), line + 1))
+            .on_press(move |app: &mut App, tx: &mut Tx| add.act(app, Action::Add(range, line), tx));
     }
-    let row = row()
+    let mut code = row()
+        .key(format!("plan-source-{line}"))
         .w_full()
-        .min_h(24.0)
-        .py(3.0)
-        .items_start()
+        .min_h(24.)
+        .gap(12.)
         .child(number)
-        .child(col().min_w(0.0).grow(1.0).child(markdown_line(
+        .child(col().py(3.).min_w(0.).grow(1.).child(markdown_line(
             p,
             &review.formatted[line],
             source,
         )));
-    let mut item = col().key(format!("line-{line}")).w_full().child(row);
-    let note = review.notes.get(&line);
-    let annotation = match &review.phase {
-        Phase::Editing {
-            line: editing,
-            field,
-        } if *editing == line => Some(editor(app, p, target, field, line, note.is_some())),
-        _ => note.map(|body| bubble(p, target, line, body, editable)),
-    };
-    if let Some(annotation) = annotation {
-        item = item.child(notes::annotation_row(p, GUTTER, vec![annotation]));
+    if review.editable() {
+        let pick = target.clone();
+        code = code
+            .chain_on_background_press(move |app: &mut App, tx: &mut Tx| {
+                pick.act(app, Action::Select(Selection::Cursor(line)), tx);
+            })
+            .click_slop(4.);
+    }
+    let mut item = col().w_full().child(code);
+    let annotations: Vec<_> = review
+        .notes
+        .range(Note::on(line))
+        .map(|(&id, body)| bubble(p, target, id, body, review, active))
+        .collect();
+    if !annotations.is_empty() {
+        item = item.child(notes::annotation_row(p, GUTTER, annotations));
     }
     item
 }
 
-pub(crate) fn render(app: &App, p: &Pal, session: &str) -> El {
+pub(crate) fn render(app: &App, p: &Pal, ctx: &crate::panels::PanelViewCtx<'_>) -> El {
+    // Narrow windows keep the desktop pane mounted offscreen. Only the
+    // displayed viewer can own the editor's layout and reveal keys.
+    if ctx.mobile != app.narrow() {
+        return el();
+    }
+    let session = ctx.session_id;
     let owner = key(app, session);
     let Some(review) = app.kernel.slots.get(&REVIEWS).sessions.get(&owner) else {
         return el();
     };
-    let target = Target {
-        owner: Rc::new(owner),
-        proposal: Rc::from(review.id.as_str()),
-    };
-    // FileViewer mounts measured bands of source lines. An editor or wrapped
-    // comment changes its band's measured height without shifting line anchors.
+    let target = Target::new(owner, &review.id);
     let rows = target.clone();
     let pal = *p;
-    let band_lines = opencode_code_view::BAND_LINES as usize;
-    let count = review.lines.len() as usize;
-    let viewer = format!("plan-review-lines-{session}-{}", review.id);
-    let watch = viewer.clone();
-    let editable = matches!(review.phase, Phase::Reading | Phase::Failed(_));
+    let viewer = viewer(session, &review.id);
+    let active = super::keys_active(app);
     let content = col()
         .key("source-bands")
         .selection_group(true)
         .on_selection_change(move |app: &mut App, change, tx| {
-            let action = change.selection().filter(|_| editable && !change.dragging()).and_then(|sel| {
-                // Plan comments are anchored to one line, where the selection ends.
-                let mut texts = sel.texts().iter().filter(|t| t.is_selected());
-                let end = if sel.backward() { texts.next()? } else { texts.next_back()? };
-                let line = end.path().rsplit('/').find_map(|k| k.strip_prefix("line-")?.parse().ok())?;
-                let target = target.clone();
-                Some(external::Action {
-                    viewer: watch.clone(),
-                    backward: sel.backward(),
-                    label: t!("ui.lineComment.add"),
-                    open: Box::new(move |app, tx| target.act(app, Action::Edit(line), tx)),
-                })
-            });
-            external::update(app, &watch, action, tx);
+            let at = change
+                .selection()
+                .filter(|_| !change.dragging())
+                .and_then(|sel| {
+                    // Ignore card and menu text, even when it shares a virtual row.
+                    let mut lines =
+                        sel.texts()
+                            .iter()
+                            .filter(|t| t.is_selected())
+                            .filter_map(|t| {
+                                t.path().rsplit('/').find_map(|k| {
+                                    k.strip_prefix("plan-source-")?.parse::<usize>().ok()
+                                })
+                            });
+                    let first = lines.next()?;
+                    let range = Range::new(first, lines.next_back().unwrap_or(first));
+                    Some(TextSelection::Selected {
+                        range,
+                        backward: sel.backward(),
+                    })
+                });
+            if at.is_some()
+                || app
+                    .kernel
+                    .slots
+                    .untracked(&REVIEWS)
+                    .sessions
+                    .get(&*target.owner)
+                    .is_some_and(|r| r.text.range().is_some() && r.editable())
+            {
+                target.act(app, Action::Text(at.unwrap_or(TextSelection::None)), tx);
+            }
         })
         .w_full()
-        .padding(8.0)
+        .padding(8.)
         .growth(rune::GrowthSpec::default())
+        // A physical line is a reveal target, even before Rune measures its wrapped height.
         .virtual_rows(
-            count.div_ceil(band_lines),
-            26.0 * band_lines as f32,
-            |_: &App, band| format!("band-{band}").into(),
-            move |app: &App, band| {
+            review.lines.len() as usize,
+            26.,
+            |_: &App, line| format!("line-{line}").into(),
+            move |app: &App, line| {
                 let Some(review) = app
                     .kernel
                     .slots
@@ -295,20 +300,13 @@ pub(crate) fn render(app: &App, p: &Pal, session: &str) -> El {
                 else {
                     return el();
                 };
-                let first = band * band_lines;
-                col()
-                    .w_full()
-                    .children((first..(first + band_lines).min(count)).filter_map(|line| {
-                        let source = review.lines.line(line as u32 + 1)?;
-                        Some(line_row(app, &pal, &rows, review, line, source))
-                    }))
+                line_row(&pal, &rows, review, line, active)
             },
         )
         .virtual_rows_version(&review.id);
-    let scroll =
-        opencode_ui::scroller::scroller(viewer)
-            .stable_gutter()
-            .build::<App>(p, col().w_full().min_h(0.0).grow(1.0), content);
+    let scroll = opencode_ui::scroller::scroller(viewer)
+        .stable_gutter()
+        .build::<App>(p, col().w_full().min_h(0.0).grow(1.0), content);
     let mut panel = col().w_full().h_full().min_h(0.0).child(scroll);
     if let Phase::Failed(message) = &review.phase {
         panel = panel.child(

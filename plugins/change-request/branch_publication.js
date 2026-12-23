@@ -14,12 +14,19 @@ function sameAccount(a, b) {
     return a?.host === b.host && a.id === b.id && a.login === b.login;
 }
 
+function stale(tr) {
+    return Object.assign(new Error(tr("reselect")), {reselect: true});
+}
+
+function sameRevision(a, b) {
+    return a.base === b.base && a.head === b.head && a.source === b.source &&
+        (a.start ?? null) === (b.start ?? null) && (a.mergeRequestId ?? null) === (b.mergeRequestId ?? null);
+}
+
 async function verifyRevision(process, directory, request, expected, message) {
     const latest = await provider.revision(process, directory, request);
     if (expected) await provider.verify(process, directory, latest, expected);
-    if (latest.base !== request.base || latest.head !== request.head || latest.start !== request.start ||
-        latest.mergeRequestId !== request.mergeRequestId || latest.source !== request.source)
-        throw new Error(message);
+    if (!sameRevision(latest, request)) throw new Error(message);
 }
 
 // Retain the immutable evidence, never the projected source window.
@@ -33,7 +40,7 @@ function original(comments, sid, id, tr, context = false) {
     if (draft) return {id, author: {kind: "user"}, body: draft.comment,
         placement: {kind: "file", path: draft.file, side: draft.side,
             startLine: draft.startLine, endLine: draft.stopLine}};
-    throw new Error(tr("changed"));
+    throw stale(tr);
 }
 
 function unchanged(comments, sid, local, tr) {
@@ -60,8 +67,8 @@ async function source(comments, sid, id, active, tr) {
 }
 
 function pin(request) {
-    const {url, base, head, source} = request;
-    return {url, base, head, source};
+    const {url, base, head, start, mergeRequestId, source} = request;
+    return {url, base, head, start, mergeRequestId, source};
 }
 
 // One verified request and account can serve all selected items in a review.
@@ -74,20 +81,33 @@ async function open(ctx, job, displayed) {
     await provider.verify(process, directory, request, expected);
     if (!request.head || !request.base || !active()) throw new Error(tr("changed"));
     const owner = await account(process, directory, request);
-    const before = displayed?.request;
-    if (!active() || (displayed?.account && !sameAccount(displayed.account, owner)) ||
-        (before?.head && (before.url !== request.url || before.head !== request.head || before.base !== request.base ||
-            !provider.sameRepository(owner.host, request.source, before.source)))) throw new Error(tr("changed"));
+    verifyDisplayed(job, displayed, request, owner);
     return {request, account: owner, snapshot: provider.snapshot(request)};
+}
+
+function verifyDisplayed(job, displayed, request, owner) {
+    const before = displayed?.request;
+    if (!job.active() || (displayed?.account && !sameAccount(displayed.account, owner)) ||
+        (before?.head && (before.url !== request.url || before.head !== request.head || before.base !== request.base ||
+            !provider.sameRepository(owner.host, request.source, before.source)))) throw stale(job.tr);
+}
+
+// Match the finding card. Severity belongs to the badge, not the outgoing body.
+function displayedBody(local) {
+    if (local.author.kind !== "agent") return local.body;
+    const prefix = "[" + local.author.severity.toUpperCase() + "]";
+    return local.body.startsWith(prefix) ? local.body.slice(prefix.length).trimStart() || local.body : local.body;
 }
 
 async function prepareItem(ctx, job, view, sourceId) {
     const {sid, active, directory, tr} = job;
     const comments = ctx.GetService("Comments");
     const local = await source(comments, sid, sourceId, active, tr);
-    if (!active() || local?.author.kind !== "user" || !local.body.trim()) throw new Error(tr("changed"));
+    if (!active() || !["user", "agent"].includes(local?.author.kind) ||
+        local.placement.kind === "reply" || !local.body.trim()) throw new Error(tr("changed"));
+    const body = displayedBody(local);
     const target = forge.target(view.request.url);
-    if (target.cli === "glab" && /^\s*\/[a-z_]+\b/im.test(local.body))
+    if (target.cli === "glab" && /^\s*\/[a-z_]+\b/im.test(body))
         throw new Error(ctx.GetService("I18n").T("submit.commands"));
     const process = job.fixture ? null : ctx.GetService("Process");
     const p = await forge.locate(process, directory, view.request, view.snapshot, local);
@@ -95,7 +115,7 @@ async function prepareItem(ctx, job, view, sourceId) {
     const placement = p || {kind: local.placement.kind === "general" ? "general" : "unplaced"};
     const input = p ? {kind: "inline", path: local.placement.path, side: p.side, startLine: p.startLine,
         endLine: p.endLine, otherPath: p.side === "old" ? p.newPath : p.oldPath} : placement;
-    return {sourceId, local, body: local.body, placement, input};
+    return {sourceId, local, body, placement, input};
 }
 
 function sameItem(a, b) {
@@ -104,11 +124,25 @@ function sameItem(a, b) {
         (a.placement.kind === "unplaced" ? b.placement.kind === "unplaced" : samePlacement(a.placement, b.placement));
 }
 
+function sameCheckout(prior, job) {
+    return prior.sid === job.sid && prior.directory === job.directory && prior.expected.url === job.expected.url &&
+        prior.expected.source === job.expected.source && prior.expected.target === job.expected.target &&
+        prior.expected.headBranch === job.expected.headBranch && prior.expected.baseBranch === job.expected.baseBranch &&
+        prior.origin.reference === job.origin.reference &&
+        prior.origin.revision === job.origin.revision && prior.origin.branchBase === job.origin.branchBase &&
+        !!prior.fixture === !!job.fixture;
+}
+
+function sameSource(prior, job, sourceId) {
+    return prior.origin.sourceId === sourceId && sameCheckout(prior, job);
+}
+
 const idle = {kind: "idle"};
 function step(state, event) {
     switch (event.kind) {
         case "begin":
-            if (state.kind !== "submitting") return [{kind: "preparing", job: event.job}, "prepare"];
+            if (state.kind !== "submitting") return [{kind: "preparing", job: event.job,
+                displayed: event.displayed, prior: state.prepared || state.prior}, "prepare"];
             break;
         case "prepared":
             if (state.kind === "preparing" && event.job === state.job)
@@ -134,18 +168,53 @@ function attach(ctx, publish, reviewingGit) {
     const process = ctx.GetService("Process"), server = ctx.GetService("Server");
     const i18n = ctx.GetService("I18n"), tr = key => i18n.T("publish." + key);
     const uncertain = () => ({kind: "uncertain", message: i18n.T("submit.unconfirmed")});
-    let state = idle;
+    // A prepared ticket owns just its pinned evidence, never the loaded patch.
+    const posts = new Map();
+    let worker = idle;
+
+    // Keep the patch on this task's stack only while draining queued cards.
+    // Fallback dialogs run in order even if a pending card is edited or removed.
+    async function drain() {
+        let first, view;
+        try {
+            for (;;) {
+                const next = [...posts.values()].find(row => row.kind === "preparing");
+                if (!next) return;
+                const {job, displayed, prior} = next;
+                let result;
+                try {
+                    if (!view || job.fixture || !first.active() || !sameCheckout(first, job)) {
+                        view = await open(ctx, job, prior || displayed);
+                        first = job;
+                    } else verifyDisplayed(job, prior || displayed, view.request, view.account);
+                    result = await prepare(job, view, prior);
+                } catch (error) {
+                    result = {kind: "failed", message: String(error.message || error).slice(0, 1200)};
+                }
+                if (result) dispatch({kind: "finish", job, result});
+            }
+        } finally {
+            worker = idle;
+        }
+    }
 
     function dispatch(event) {
-        const old = state, [next, effect] = step(old, event);
-        state = next;
+        const ticket = event.job?.ticket || event.ticket;
+        const old = posts.get(ticket) || idle;
+        const [next, effect] = step(old, event);
+        if (next === idle) posts.delete(ticket);
+        else posts.set(ticket, next);
         if (effect === "notify") publish();
-        if (effect === "prepare" || effect === "submit") task.spawn(async () => {
+        if (effect === "prepare" && worker === idle) {
+            worker = {kind: "draining"};
+            task.spawn(drain);
+        }
+        if (effect === "submit") task.spawn(async () => {
             const job = next.job;
             let result;
             try {
                 if (!job.active()) throw new Error(tr("changed"));
-                result = effect === "prepare" ? await prepare(job, event.displayed) : await submit(job, old.prepared);
+                result = await submit(job, old.prepared);
             } catch (error) {
                 result = {kind: "failed", message: String(error.message || error).slice(0, 1200)};
             }
@@ -169,10 +238,9 @@ function attach(ctx, publish, reviewingGit) {
         }
     }
 
-    async function prepare(job, displayed) {
+    async function prepare(job, view, priorPreparation) {
         const {sid, origin, active} = job;
         const initial = original(comments, sid, origin.sourceId, tr);
-        const view = await open(ctx, job, displayed);
         const request = pin(view.request);
         const prior = !job.fixture && comments.ReviewList(sid, request.url).find(c => c.sourceId === origin.sourceId);
         if (prior) {
@@ -187,7 +255,13 @@ function attach(ctx, publish, reviewingGit) {
         }
         if (!active() || !unchanged(comments, sid, initial, tr)) throw new Error(tr("changed"));
         const item = await prepareItem(ctx, job, view, origin.sourceId);
-        if (item.placement.kind === "unplaced" && !await ctx.GetService("Dialog").ConfirmAsync({
+        // Editing text preserves explicit general consent only at the same
+        // source location, account and pinned request revision.
+        const approved = priorPreparation?.item.placement.kind === "unplaced" &&
+            JSON.stringify(priorPreparation.item.local.placement) === JSON.stringify(item.local.placement) &&
+            JSON.stringify(priorPreparation.request) === JSON.stringify(request) &&
+            (job.fixture || sameAccount(priorPreparation.account, view.account));
+        if (item.placement.kind === "unplaced" && !approved && !await ctx.GetService("Dialog").ConfirmAsync({
             title: tr("stale"), body: request.url + "\n" + tr("fallback"), confirmLabel: tr("previewGeneral"),
         })) return {kind: "cancelled"};
         if (!active() || !unchanged(comments, sid, initial, tr)) throw new Error(tr("changed"));
@@ -209,7 +283,7 @@ function attach(ctx, publish, reviewingGit) {
         const record = comments.ReviewPublication(id, "claim");
         if (!record) throw new Error(tr("busy"));
         try {
-            if (record.body !== item.body || record.author.kind !== "user" ||
+            if (record.body !== item.body || record.author.kind !== item.local.author.kind ||
                 record.snapshot.base !== prepared.request.base || record.snapshot.head !== prepared.request.head ||
                 !samePlacement(record.placement, placement)) throw new Error(tr("changed"));
             const result = await recover(job, view.account, record);
@@ -236,11 +310,19 @@ function attach(ctx, publish, reviewingGit) {
     }
 
     const cancelPost = ticket => dispatch({kind: "release", ticket});
-    const reset = () => cancelPost(state.job?.ticket);
+    const reset = () => posts.clear();
     sessions.RoutedChanged.Connect(reset);
     ctx.Disposing.Connect(reset);
     return {
-        dropPost(sid) { if (state.job?.sid === sid) reset(); },
+        dropPost(sid) {
+            for (const [ticket, state] of posts) if (state.job.sid === sid) cancelPost(ticket);
+        },
+        preparedPost(job, ref) {
+            const state = posts.get(ref.ticket);
+            if (state?.kind !== "confirming" || state.prepared.operation !== ref.operation ||
+                !sameSource(state.job, job, ref.sourceId) || !state.job.active()) throw stale(tr);
+            return state.prepared;
+        },
         preparePost(sid, ticket, origin, expected, displayed) {
             const session = sessions.Routed();
             if (!ticket || !origin?.sourceId || origin.threadId || !expected?.url?.startsWith("https://") ||
@@ -250,24 +332,27 @@ function attach(ctx, publish, reviewingGit) {
             const job = {sid, ticket, origin, expected, directory: session.directory, tr, fixture,
                 active() {
                     const now = sessions.Routed();
-                    return state.job === job && (fixture || server.IsLocal()) && now?.id === sid &&
+                    return posts.get(ticket)?.job === job && (fixture || server.IsLocal()) && now?.id === sid &&
                         now.serverId === session.serverId && now.directory === session.directory && reviewingGit(sid) &&
                         comments.ReviewLocalContext(sid)?.reference === origin.reference;
                 },
             };
+            const prior = posts.get(ticket)?.job;
+            if (prior ? !sameSource(prior, job, origin.sourceId) : posts.size >= 100) return false;
             return dispatch({kind: "begin", job, displayed});
         },
         postResult(ticket) {
-            if (!ticket || state.job?.ticket !== ticket) return null;
+            const state = posts.get(ticket);
+            if (!state) return null;
             if (state.kind === "complete") return state.result;
             if (state.kind !== "confirming") return {kind: state.kind};
             const {operation, request, account, item} = state.prepared;
             const placement = item.placement.kind === "unplaced" ? {kind: "general"} : item.placement;
             return {kind: "confirming", operation, ...request, account, sourceId: item.sourceId,
-                placement, body: item.body, fixture: !!state.job.fixture};
+                placement, body: item.local.body, fixture: !!state.job.fixture};
         },
         confirmPost(ticket, operation) { return dispatch({kind: "confirm", ticket, operation}); },
         cancelPost,
     };
 }
-module.exports = {attach, open, prepareItem, sameItem, unchanged, sameAccount, samePlacement, source, verifyRevision};
+module.exports = {attach, open, pin, prepareItem, sameItem, unchanged, sameAccount, samePlacement, source, sameRevision, verifyRevision, stale};

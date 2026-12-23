@@ -48,7 +48,7 @@ pub(crate) fn move_focus(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     side.active_pane_focus = pane;
     side.focus.focus();
     // Review's native cursor takes keys at window level, with no focused child.
-    if app.pane_shown_tab(pane).as_deref() == Some(crate::review::REVIEW_KEY) {
+    if matches!(app.pane_shown_tab(pane).as_deref(), Some(crate::review::REVIEW_KEY | crate::surfaces::plan_review::TAB)) {
         tx.blur();
     } else {
         tx.focus_when_shown("side-panel", true);

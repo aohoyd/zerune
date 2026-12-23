@@ -5,7 +5,11 @@
 mod composer;
 mod markdown;
 pub(crate) use composer::{cards, hint, send_ready, submit_composer};
+mod editor;
+mod selection;
 mod view;
+use selection::{Note, Range, Selection, TextSelection};
+pub(crate) use selection::{handle_key, keys_active};
 
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -44,22 +48,31 @@ struct Review {
     id: String,
     lines: SourceLines,
     formatted: Vec<markdown::Line>,
-    notes: BTreeMap<usize, String>,
+    notes: BTreeMap<Note, String>,
+    selection: Selection,
+    text: TextSelection,
     phase: Phase,
     submit: Rc<Submit>,
 }
 
 enum Phase {
     Reading,
-    Editing { line: usize, field: TextEdit },
+    Editing(Box<editor::Draft>),
     Sending,
     Failed(String),
 }
 
 #[derive(Clone, Copy)]
 enum Action {
-    Edit(usize),
-    Remove(usize),
+    Select(Selection),
+    Navigate(Selection),
+    Text(TextSelection),
+    Add(Range, usize),
+    Edit(Note),
+    FollowUp(Note),
+    Menu(Note),
+    Remove(Note),
+    Outside,
     Save,
     Cancel,
 }
@@ -73,43 +86,127 @@ enum Event {
 
 enum Effect {
     FocusEditor,
+    Clear,
+    Reveal(Selection),
+    Menu(Note),
     Deliver(Decision, crate::prompt_history::Entry),
     Close,
 }
 
 impl Review {
+    fn editable(&self) -> bool {
+        matches!(self.phase, Phase::Reading | Phase::Failed(_))
+    }
+
+    fn quote(&self, range: Range, feedback: &mut String, remaining: &mut usize) {
+        const PREFIX: &str = "\n> ";
+        for line in range.first..=range.last {
+            if *remaining <= PREFIX.len() {
+                feedback.push_str("\n[Plan text omitted]");
+                break;
+            }
+            let source = self.lines.line(line as u32 + 1).unwrap_or_default();
+            let end = source.floor_char_boundary(*remaining - PREFIX.len());
+            feedback.push_str(PREFIX);
+            feedback.push_str(&source[..end]);
+            *remaining -= PREFIX.len() + end;
+            if end < source.len() {
+                feedback.push_str("\n[Plan text truncated]");
+                break;
+            }
+        }
+    }
+
     fn step(&mut self, event: Event) -> Option<Effect> {
         match (&self.phase, event) {
-            (Phase::Reading | Phase::Failed(_), Event::Act(Action::Edit(line)))
-                if line < self.lines.len() as usize =>
-            {
-                let mut field = TextEdit::new(self.notes.get(&line).map_or("", String::as_str));
-                field.focused = true;
-                self.phase = Phase::Editing { line, field };
-                return Some(Effect::FocusEditor);
-            }
-            (Phase::Reading | Phase::Failed(_), Event::Act(Action::Remove(line))) => {
-                self.notes.remove(&line);
-            }
-            (Phase::Editing { line, field }, Event::Act(Action::Save))
-                if !field.text.trim().is_empty() =>
-            {
-                self.notes.insert(*line, field.text.trim().to_owned());
+            (Phase::Reading | Phase::Failed(_), Event::Act(action)) => match action {
+                Action::Select(at) | Action::Navigate(at) => {
+                    if let Selection::Comment(note) = at
+                        && !self.notes.contains_key(&note)
+                    {
+                        return None;
+                    }
+                    self.selection = at;
+                    self.text = TextSelection::None;
+                    if matches!(action, Action::Navigate(_)) {
+                        return Some(Effect::Reveal(at));
+                    }
+                    return Some(Effect::Clear);
+                }
+                Action::Text(text) => self.text = text,
+                Action::Add(range, line) if range.last < self.lines.len() as usize => {
+                    let note = self.next_note(range);
+                    self.phase = Phase::Editing(Box::new(editor::Draft::new(
+                        note,
+                        editor::Anchor::Source(line),
+                        "",
+                    )));
+                    return Some(Effect::FocusEditor);
+                }
+                Action::Edit(note) | Action::FollowUp(note) => {
+                    let body = self.notes.get(&note)?;
+                    self.selection = Selection::Comment(note);
+                    self.text = TextSelection::None;
+                    let (id, text) = match action {
+                        Action::FollowUp(_) => (self.next_note(note.range), ""),
+                        _ => (note, body.as_str()),
+                    };
+                    self.phase = Phase::Editing(Box::new(editor::Draft::new(
+                        id,
+                        editor::Anchor::Card(note),
+                        text,
+                    )));
+                    return Some(Effect::FocusEditor);
+                }
+                Action::Menu(note) if self.notes.contains_key(&note) => {
+                    return Some(Effect::Menu(note));
+                }
+                Action::Remove(note) => {
+                    self.notes.remove(&note);
+                    if self.selection.selected(note) {
+                        self.selection = Selection::Cursor(note.range.last);
+                    }
+                }
+                _ => {}
+            },
+            (Phase::Editing(d), Event::Act(Action::Save)) if !d.field.text.trim().is_empty() => {
+                self.notes.insert(d.note, d.field.text.trim().to_owned());
+                self.selection = Selection::Comment(d.note);
+                self.text = TextSelection::None;
                 self.phase = Phase::Reading;
+                return Some(Effect::Clear);
             }
-            (Phase::Editing { .. }, Event::Act(Action::Cancel)) => self.phase = Phase::Reading,
+            (Phase::Editing(d), Event::Act(action @ (Action::Cancel | Action::Outside)))
+                if matches!(action, Action::Cancel) || d.field.text.is_empty() =>
+            {
+                self.text = TextSelection::None;
+                self.phase = Phase::Reading;
+                return Some(Effect::Clear);
+            }
             (Phase::Reading | Phase::Failed(_), Event::Submit(draft)) => {
                 let mut feedback = draft.text.trim().to_owned();
-                for (line, body) in &self.notes {
+                // Limit copied plan text and quote prefixes to 64 KiB per decision.
+                // Range labels and user feedback are always sent in full.
+                let mut quote_bytes = 64 * 1024;
+                let mut previous_range = None;
+                for (note, body) in &self.notes {
                     if !feedback.is_empty() {
                         feedback.push_str("\n\n");
                     }
-                    feedback.push_str(&format!(
-                        "Line {}\n> {}\n{}",
-                        line + 1,
-                        self.lines.line(*line as u32 + 1).unwrap_or_default(),
-                        body
-                    ));
+                    let range = note.range;
+                    feedback.push_str(if range.first == range.last {
+                        "Line "
+                    } else {
+                        "Lines "
+                    });
+                    feedback.push_str(&range.label());
+                    // The note map orders follow-ups together by range.
+                    if previous_range != Some(range) {
+                        self.quote(range, &mut feedback, &mut quote_bytes);
+                        previous_range = Some(range);
+                    }
+                    feedback.push('\n');
+                    feedback.push_str(body);
                 }
                 let decision = if feedback.is_empty() {
                     Decision::Approve
@@ -184,6 +281,8 @@ pub(crate) fn present_on(
             lines: SourceLines::new(markdown),
             formatted: markdown::parse(markdown),
             notes: BTreeMap::new(),
+            selection: Selection::None,
+            text: TextSelection::None,
             phase: Phase::Reading,
             submit: Rc::new(submit),
         },
@@ -294,7 +393,27 @@ fn dispatch(app: &mut App, owner: &Session, proposal: &str, event: Event, tx: &m
     let effect = review.step(event);
     tx.instant();
     match effect {
-        Some(Effect::FocusEditor) => tx.focus(view::FIELD, true),
+        Some(Effect::FocusEditor) => {
+            app.composer.focused = false;
+            tx.focus_when_shown(editor::FIELD, tx.by_keys());
+        }
+        Some(Effect::Clear) => {
+            tx.clear_text_selection();
+            if tx.focused() == Some(editor::FIELD) {
+                tx.blur();
+            }
+        }
+        Some(Effect::Reveal(at)) => {
+            tx.clear_text_selection();
+            let viewer = view::viewer(&owner.1, proposal);
+            if let Some(line) = at.cursor() {
+                tx.scroll_into_view_in(&viewer, format!("line-{line}"));
+            }
+            if let Selection::Comment(note) = at {
+                tx.scroll_into_view_in(&viewer, note.key());
+            }
+        }
+        Some(Effect::Menu(note)) => view::Target::new(owner.clone(), proposal).menu(app, note, tx),
         Some(Effect::Deliver(decision, draft)) => {
             let submit = review.submit.clone();
             app.kernel
@@ -336,6 +455,7 @@ impl Feature<App> for PlanReviewFeature {
     }
     fn register(&self, builder: &mut KernelBuilder<App>) {
         builder.register_slot(&REVIEWS);
+        editor::register(builder);
     }
 }
 
@@ -345,8 +465,13 @@ rune_register::register!(crate::scenes::SCENE_LIST: crate::scenes::Scene = [
         crate::open_scene(app);
         app.finish_stream();
         if let Some(session) = app.active_session_id().map(str::to_owned) {
-            present(app, &session, "example-plan", "# Workspace search\n\n1. Add a search field above the file list.\n2. Filter files as the user types.\n3. Keep the current selection when it still matches.", |app, session, id, _, tx| {
+            present(app, &session, "example-plan", "# Workspace search\n\n1. Add a search field above the file list.\n2. Filter files as the user types.\n3. Keep the current selection when it still matches.", |app, session, id, decision, tx| {
                 complete(app, session, id, Ok(()), tx);
+                let (title, feedback) = match decision {
+                    Decision::Approve => ("Plan approved", None),
+                    Decision::Reject(text) => ("Revision requested", Some(text)),
+                };
+                crate::status_toast::show(app, crate::status_toast::Entry::new(title, feedback, true), None);
             });
         }
     })

@@ -138,6 +138,7 @@
   "rune.composer.planReview.feedback": "Отправьте комментарии к плану или дополните отзыв",
   "rune.composer.planReview.implement": "Нажмите Enter, чтобы начать выполнение плана, или напишите отзыв",
   "rune.composer.planReview.line": "План · Строка {{line}}",
+  "rune.composer.planReview.lines": "План · Строки {{lines}}",
   "rune.composer.planReview.sending": "Отправка отзыва о плане…",
   "rune.composer.shell.needsServer": "Для команд оболочки нужен сервер",
   "rune.composer.shell.needsSession": "Команды оболочки выполняются в сессии",

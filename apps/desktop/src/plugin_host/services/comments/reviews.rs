@@ -48,6 +48,7 @@ pub enum Change {
 }
 
 pub enum DraftAction {
+    Resolve,
     Attach,
     Collect,
 }
@@ -141,6 +142,7 @@ pub fn apply(app: &mut App, change: Change, tx: &mut Tx) {
                 return;
             }
             match action {
+                DraftAction::Resolve => review::resolve_draft(app, &server, &sid, &id, tx),
                 DraftAction::Attach => crate::line_comments::reattach_draft(app, &sid, &id, tx),
                 DraftAction::Collect => {
                     opencode_feature_annotations::line_comments::collect_draft(app, &sid, &id, tx);
@@ -417,6 +419,7 @@ pub fn build(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, obj: Val) -> JsResult<()> {
                 let store = app.kernel.slots.get(&LINE_COMMENTS);
                 let Some(c) = store.reviews.get(&id) else {
                     let action = match action.as_str() {
+                        "resolve" => DraftAction::Resolve,
                         "attach" => DraftAction::Attach,
                         "collect" => DraftAction::Collect,
                         _ => return Ok(Val::bool(false)),

@@ -190,6 +190,9 @@ fn overlays_and_shortcuts(s: &mut App, ev: &KeyEvent, tx: &mut Tx, include_panel
     {
         return true;
     }
+    if include_panels && s.narrow() && crate::surfaces::plan_review::handle_key(s, ev, tx) {
+        return true;
+    }
     if bare_escape {
         // Dismiss open panel menus/find bars and active questions, then page-level escape layers
         // (including `escape.permission`), strictly before user-overridable panel, add-menu,

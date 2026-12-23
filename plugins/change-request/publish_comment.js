@@ -1,6 +1,6 @@
 const forge = require("./post");
 const provider = require("./provider");
-const { source, samePlacement, sameAccount, verifyRevision } = require("./branch_publication");
+const { source, samePlacement, sameAccount, sameRevision, verifyRevision } = require("./branch_publication");
 const { account } = require("./drafts");
 const { single } = require("./branch_batch");
 
@@ -80,6 +80,7 @@ function attach(ctx) {
         if (!job.active()) throw new Error(tr("changed"));
         const r = await provider.load(process, cwd, job.request.url, { optionalPatch: true });
         await provider.verify(process, cwd, r, job.expected);
+        if (job.account && !sameRevision(job.request, r)) throw new Error(tr("changed"));
         if (!job.active() || !r.head || !r.base || r.head !== job.request.head ||
             r.base !== job.request.base || !provider.sameRepository(provider.address(r.url)[0].host, r.source, job.request.source))
             throw new Error(tr("changed"));
@@ -109,6 +110,12 @@ function attach(ctx) {
         return url || (p.kind === "inline" ? forge.reconcile(process, cwd, target, {...record, body}, owner) : null);
     }
 
+    async function verifiedOwner(cwd, target, job) {
+        const owner = await account(process, cwd, target);
+        if (job?.account && !sameAccount(job.account, owner)) throw new Error(tr("changed"));
+        return owner;
+    }
+
     async function resume(saved, cwd, job) {
         const record = comments.ReviewPublication(saved.id, "claim");
         if (!record) throw new Error(tr("busy"));
@@ -117,7 +124,7 @@ function attach(ctx) {
                 system.OpenExternal(record.publication.url);
                 return;
             }
-            const owner = await account(process, cwd, job.request);
+            const owner = await verifiedOwner(cwd, job.request, job);
             const url = await single(ctx, record, owner, job, tr).prior(saved => reconcile(record, cwd, job, owner, saved));
             if (url) return confirm(url, job);
             if (url === false) job.parent = null;
@@ -143,7 +150,7 @@ function attach(ctx) {
         return { id, placement, body };
     }
 
-    async function prepare(sid, cwd, job, initial) {
+    async function prepare(sid, cwd, job) {
         const { origin, request } = job;
         if (!job.active()) return;
         const prior = job.fixture ? null : comments.ReviewList(sid, request.url).find(c => c.sourceId === origin.sourceId);
@@ -181,7 +188,7 @@ function attach(ctx) {
             }
         }
         if (origin.threadId || saved?.placement.kind === "reply") throw new Error(tr("changed"));
-        const loaded = job.fixture ? request : initial || await load(cwd, job);
+        const loaded = job.fixture ? request : await load(cwd, job);
         const snapshot = job.fixture || provider.snapshot(loaded);
         const local = await source(comments, sid, job.origin.sourceId, job.active, tr);
         if (!job.active()) return;
@@ -214,7 +221,7 @@ function attach(ctx) {
             target.url !== job.request.url || record.snapshot.head !== job.request.head ||
             record.snapshot.base !== job.request.base)) throw new Error(tr("changed"));
         const reply = p.kind === "reply";
-        const owner = await account(process, cwd, target);
+        const owner = await verifiedOwner(cwd, target, job);
         const publication = single(ctx, record, owner, job, tr);
         let url = await publication.prior(saved => reconcile(record, cwd, job, owner, saved));
         if (url === false) throw new Error(tr("missing"));
@@ -251,18 +258,8 @@ function attach(ctx) {
         if ((!input.fixture && !server.IsLocal()) || session?.id !== sid) return;
         task.spawn(async () => {
             try {
-                let job = input.origin ? input : null;
-                let initial;
-                // Hidden or unavailable discussions have no pinned overlay. Resolve
-                // the checkout's request before preview, then recheck it at submit.
-                if (job?.kind === "local") {
-                    if (!job.active()) return;
-                    initial = await provider.load(process, session.directory, job.expected.url, { optionalPatch: true });
-                    await provider.verify(process, session.directory, initial, job.expected);
-                    if (!initial.head || !initial.base || !job.active()) throw new Error(tr("changed"));
-                    job = { ...job, kind: "pinned", request: initial };
-                }
-                const prepared = job ? await prepare(sid, session.directory, job, initial) : input;
+                const job = input.origin ? input : null;
+                const prepared = job ? await prepare(sid, session.directory, job) : input;
                 if (!prepared || (job && !job.active())) return;
                 const record = comments.ReviewPublication(prepared.id, "claim");
                 if (!record) throw new Error(tr("busy"));

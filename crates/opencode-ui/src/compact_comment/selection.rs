@@ -97,6 +97,8 @@ pub fn place(
 
 #[derive(Clone, Copy)]
 pub enum Delivery {
+    /// This editor saves feedback for a later decision, with no alternate send.
+    Save,
     Send,
     Queue,
     Steer,
@@ -136,6 +138,9 @@ fn submit(p: &Pal, cfg: &Row<'_>, review: bool) -> (El, Option<Action>) {
         Phase::Sending(_) | Phase::TooLong => (add, None),
         Phase::Offer if review => (t!("ui.lineComment.add"), Some(Action::Edit)),
         Phase::Editing(edit) | Phase::Failed(edit) if review => {
+            if edit.text.trim().is_empty() && matches!(cfg.delivery, Delivery::Save) {
+                return (el().key("selection-save-spacer").size(BUTTON, BUTTON), None);
+            }
             if edit.text.trim().is_empty() {
                 let hint = el().key("selection-enter").size(BUTTON, BUTTON).center()
                     .help(add).help_keys(keymap::caps(enter)).help_above()
@@ -162,6 +167,7 @@ fn submit(p: &Pal, cfg: &Row<'_>, review: bool) -> (El, Option<Action>) {
         .child(glyph);
     let send = match cfg.phase {
         Phase::Editing(edit) if !edit.text.trim().is_empty() => match cfg.delivery {
+            Delivery::Save => return (button, action),
             Delivery::Send => t!("rune.selection.send"),
             Delivery::Queue => t!("ui.promptInput.queue"),
             Delivery::Steer => t!("ui.promptInput.steer"),

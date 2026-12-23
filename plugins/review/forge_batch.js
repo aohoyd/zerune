@@ -1,4 +1,5 @@
 const ui = require("@opencode/ui");
+const {differs} = require("./forge_post");
 
 const closed = {kind: "closed"};
 const locked = row => ["staged", "uncertain", "busy"].includes(row.kind);
@@ -13,10 +14,18 @@ function step(state, event) {
         case "checked":
             if (state.kind === "checking") return [{kind: "preparing", job: state.job}, "prepare"];
             if (state.kind === "validating") return [{...state, kind: "submitting"}, "submit"];
+            if (state.kind === "retrying") return [closed, "retryDraft"];
+            break;
+        case "retryDraft":
+            if (state.kind === "selecting" && state.job.check && !state.job.o.fixture &&
+                state.preview.rows.some(row => row.sourceId === event.id && row.retryDraft))
+                return [{kind: "retrying", job: state.job, id: event.id, preview: state.preview}, "checkout"];
             break;
         case "selecting":
             if (state.kind === "preparing") return [{kind: "selecting", job: state.job,
-                preview: event.result, selected: new Set()}, state.job.check ? "refresh" : null];
+                preview: event.result, selected: new Set(event.result.rows
+                    .filter(row => row.kind === "eligible" && (!state.job.checked || state.job.checked.has(row.sourceId)))
+                    .map(row => row.sourceId))}, state.job.check ? "refresh" : null];
             break;
         case "toggle": {
             if (state.kind !== "selecting") break;
@@ -32,7 +41,7 @@ function step(state, event) {
             if (state.kind === "selecting" && !state.job.o.fixture && state.selected.size && state.selected.size <= 100)
                 return [{...state, kind: "validating"}, "checkout"];
             break;
-        case "reselect": return [closed, "reopen"];
+        case "reselect": return [closed, "reselect"];
         case "outcomes":
         case "interrupted": {
             if (state.kind !== "submitting") break;
@@ -43,7 +52,8 @@ function step(state, event) {
             });
             return [{kind: "complete", job: state.job, preview: {...state.preview, rows}}, "refresh"];
         }
-        case "failed": return [{kind: "failed", job: state.job, message: event.message}];
+        case "failed":
+            return [{kind: "failed", job: state.job, message: event.message, checked: state.selected || state.job.checked}];
     }
     return [state];
 }
@@ -62,26 +72,37 @@ function attach(ctx, env, live, owner, destination, redraw, posted, post) {
             task.defer(() => live.Get()?.releaseReview?.(ticket));
         }
         if (effect === "checkout") task.spawn(() => checkout(next));
+        if (effect === "retryDraft") {
+            const {o, origin} = old.job;
+            const {request, account} = old.preview;
+            if (!live.Get()?.publishLocal?.(o.sid, {...origin, sourceId: old.id}, o.request, {request, account}))
+                ctx.GetService("Toast").Error(o.request.url, env.I18n.T("forge.unavailable"));
+        }
         if (effect === "prepare" || effect === "submit") {
             const {job} = next, {o, ticket, origin, displayed, check} = job;
             const api = live.Get();
             const ok = effect === "prepare" ?
-                api?.prepareReview?.(o.sid, ticket, origin, o.request, displayed, check) :
+                api?.prepareReview?.(o.sid, ticket, origin, o.request, displayed, check, job.selection) :
                 api?.submitReview?.(ticket, next.preview.operation, [...next.selected]);
             if (!ok) return dispatch({kind: "failed", job, message: env.I18n.T("forge.unavailable")});
         }
-        if (effect === "refresh") return posted(next.job.o, next.preview.rows);
-        if (effect === "reopen") return open(old.job.o, null, null, event.message);
+        if (effect === "refresh") {
+            if (next.kind === "complete") post.reset();
+            return posted(next.job.o, next.preview.rows);
+        }
+        if (effect === "reselect") {
+            post.reset();
+            ctx.GetService("Toast").Error(old.job.o.request.url, event.message);
+        }
         if (paint) redraw();
     }
-    function open(o, data, check, message) {
+    function open(o, data, check, selection, checked) {
         if (destination(o.sid, o.doc) !== o.key) return;
-        post.cancel(false);
         const reference = env.comments.ReviewLocalContext(o.sid)?.reference;
         const origin = {reference, branchBase: o.base, revision: o.revision};
         const displayed = o.fixture ? {...(o.request.overlay || {request: o.request}), fixture: true} :
             data ? {request: data.request, account: data.account} : null;
-        dispatch({kind: "open", job: {o, ticket: system.RandomId(), origin, displayed, check, message}});
+        dispatch({kind: "open", job: {o, ticket: system.RandomId(), origin, displayed, check, selection, checked}});
     }
     async function checkout(pending) {
         const {job} = pending, {o, origin} = job;
@@ -92,7 +113,7 @@ function attach(ctx, env, live, owner, destination, redraw, posted, post) {
             if (info?.requestPending || verified?.key !== o.key || verified.fixture !== o.fixture ||
                 destination(o.sid, o.doc) !== o.key ||
                 env.comments.ReviewLocalContext(o.sid)?.reference !== origin.reference)
-                throw new Error(env.I18n.T("forge.changed"));
+                return dispatch({kind: "reselect", job, message: env.I18n.T("forge.changed")});
             dispatch({kind: "checked", job});
         } catch (error) {
             dispatch({kind: "failed", job, message: String(error.message || error)});
@@ -110,7 +131,7 @@ function attach(ctx, env, live, owner, destination, redraw, posted, post) {
             return dispatch({kind: "failed", job, message});
         }
         if (result.kind === "selecting" && (!result.operation || result.request.url !== o.request.url ||
-            !!result.fixture !== o.fixture)) return dispatch({kind: "failed", job, message: env.I18n.T("forge.changed")});
+            !!result.fixture !== o.fixture)) return dispatch({kind: "reselect", job, message: env.I18n.T("forge.changed")});
         dispatch({kind: result.kind, job, result, message: result.message});
     }
 
@@ -123,12 +144,11 @@ function attach(ctx, env, live, owner, destination, redraw, posted, post) {
             size: "small", variant: primary ? "primary" : "neutral", disabled: !!disabled, onPress: act(fn)});
         const text = (value, strong, color) => ui.text(value, {size: 13, lineHeight: 19, wrap: true,
             weight: strong ? "medium" : "regular", color: color || (strong ? "text-strong" : "text-weak")});
-        const fields = [text(tr("title"), true)], footer = [];
+        const fields = [text(tr(job.check ? "check" : "title"), true)], footer = [];
         const close = () => dispatch({kind: "close"});
-        if (job.message) fields.push(text(job.message, true, "status-danger"));
         if (view.kind === "failed") {
             fields.push(text(view.message, false, "status-danger"));
-            footer.push(button("close", close), button("retry", () => open(job.o, null, job.check), true));
+            footer.push(button("close", close), button("retry", () => open(job.o, job.displayed, job.check, job.selection, view.checked), true));
         } else if (view.kind !== "selecting" && view.kind !== "complete") {
             fields.push(text(tr(view.kind === "submitting" ? "sending" : job.check ? "checking" : "preparing")));
             if (view.kind !== "submitting") footer.push(button("cancel", close));
@@ -163,6 +183,10 @@ function attach(ctx, env, live, owner, destination, redraw, posted, post) {
                         text([row.path, first && where].filter(Boolean).join(" · ") || where)];
                 parts.push(text(body, true));
                 if (message) parts.push(text(message));
+                if (row.retryDraft && !job.o.fixture) parts.push(ui.button({
+                    key: "retry-" + sourceId, text: env.I18n.T("forge.retry"), size: "small", variant: "neutral",
+                    onPress: act(() => dispatch({kind: "retryDraft", id: sourceId})),
+                }));
                 fields.push(ui.col({key: "batch-item-" + sourceId, w: "full", gap: 6, pad: 10, radius: 7,
                     border: selected?.has(sourceId) ? "border-base" : "border-weak",
                     fill: selected?.has(sourceId) ? "surface-2" : undefined}, parts));
@@ -202,13 +226,16 @@ function attach(ctx, env, live, owner, destination, redraw, posted, post) {
 
     return {
         render, changed,
-        review(o, data) { if (state === closed) open(o, data); },
-        sync(o) {
-            if (state.job && (o?.key !== state.job.o.key || o.doc !== state.job.o.doc)) dispatch({kind: "close"}, false);
+        active() { return state !== closed; },
+        review(o, data, selection) { if (state === closed) open(o, data, null, selection); },
+        sync(o, data) {
+            const {job, preview} = state;
+            if (job && (o?.key !== job.o.key || o.doc !== job.o.doc || differs(preview || job.displayed, data)))
+                dispatch({kind: "close"}, false);
         },
-        button(o, data) {
-            return ui.button({key: "review-forge-batch", text: tr("title"), size: "small", variant: "primary",
-                onPress: () => { if (state === closed) open(o, data); }});
+        recovery(o, data, ids) {
+            return ui.button({key: "review-check-delivery", text: tr("check"), size: "small", variant: "neutral",
+                onPress: () => { if (state === closed) open(o, data, ids); }});
         },
     };
 }
