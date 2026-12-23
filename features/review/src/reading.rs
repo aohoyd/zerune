@@ -3,6 +3,7 @@
 mod position;
 mod sidebar;
 mod projection;
+mod selection;
 mod folds;
 pub(crate) mod gesture;
 pub use gesture::{Gap, press_gap};
@@ -20,6 +21,7 @@ pub struct Workflow {
     pub comparison_revision: Option<String>,
     pub branch_refs_revision: u64,
     pub(crate) viewed: Viewed,
+    selection: selection::Selection,
     sidebar: sidebar::State,
     pub(crate) anchors: Option<Box<crate::context::Anchors>>,
     marker: std::cell::OnceCell<std::rc::Rc<position::Marker>>,
@@ -126,12 +128,15 @@ impl Workflow {
     }
     pub(crate) fn reset_comparison(&mut self) {
         self.release();
+        self.selection.clear();
+        self.selection.cursor_side = Side::New;
         self.viewed = Viewed::default();
         self.sidebar = sidebar::State::Open;
         self.comparison_revision = None;
     }
     pub fn estimated_bytes(&self, seen: &mut HashSet<usize>) -> usize {
         self.viewed.bytes()
+            + self.selection.bytes()
             + self.sidebar.bytes()
             + self.anchors.as_deref().map_or(0, crate::context::Anchors::retained_bytes)
             + self.marker.get().map_or(0, |_| std::mem::size_of::<position::Marker>())
@@ -178,6 +183,9 @@ impl SessionReview {
 
     pub(crate) fn review_landed(&mut self) {
         self.revalidate_patches();
+        if self.payloads.is_full() {
+            self.refresh_target();
+        }
         if self.diffs.files().is_empty() {
             self.git.release();
         }
@@ -190,6 +198,7 @@ impl SessionReview {
 
     pub fn set_reading(&mut self, event: Reading, tx: &mut Tx) {
         let Some(effects) = self.step(event) else { return };
+        self.git.selection.reproject();
         effects.retired.dispose();
         tx.instant();
         match effects.scroll {
@@ -330,12 +339,18 @@ impl SessionReview {
             self.show(path);
         }
         self.tree.reveal(path, tx);
+        let reveal_card = self.target_reveal().is_some() && self.selected_path() == Some(path);
         let doc = self.display_mut();
         if doc.only().is_some() && doc.only() != Some(file) {
             doc.show_only(Some(file));
         }
         if doc.collapsed(file) {
             doc.state.set_collapsed(file, false);
+        }
+        // The viewer resolves the actual row and card together. A line still
+        // inside a gap needs Rune's expansion before that row can be keyed.
+        if reveal_card && at.is_none_or(|line| doc.row_of_line(file, line.side, line.line).is_some()) {
+            return true;
         }
         match at {
             Some(line) => doc.state.scroll_to_line(file, line, tx),

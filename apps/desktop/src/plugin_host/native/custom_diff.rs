@@ -323,6 +323,8 @@ pub(crate) fn version_impl(app: &App, id: u64) -> u64 {
     if let Some(e) = store.entries.get(&id) {
         (
             e.review.stamp,
+            e.review.target_version(),
+            e.review.selected_path().is_some() && super::diff::selection::focused(app),
             e.navigation.borrow().owner().is_some(),
             e.review.display().keys_rev(),
             e.review.display().rev(),

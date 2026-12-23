@@ -92,6 +92,16 @@ The comment button in the **Review** header shows the number of open comments wh
 
 In this view, each commented range appears with a few surrounding lines of code. Use the toolbar arrows to move to the previous or next comment, even within the same file.
 
+#### Select a hunk or comment
+
+Click a line inside a Git hunk to select it. Expanding nearby lines doesn’t extend the hunk. Drag to select text. With the diff focused, press `j` for the next hunk or `k` for the previous one. A cyan outline surrounds the selected hunk. Gutter stripes and line numbers are green for additions and red for deletions.
+
+Click a comment’s header to select it. Click the text of a local comment to edit it. The selected card glows in the color of its header. Blue gutter stripes and line numbers mark the exact range on the side the comment refers to. This includes deleted or unchanged lines. If Zerune can’t locate the range, only the card glows.
+
+In forced contrast, look for solid outlines and stripes in the text color.
+
+Scrolling keeps your selection. Moving focus to chat dims the highlight. Returning to **Review** restores it without scrolling.
+
 ### Review a chat turn
 
 In a local Codex or Claude Code chat in a Git worktree, open **Review**, click **Git changes** and choose **Chat turns**. Browse recent turns, newest first, including turns with **No changes**. Search matches the first 160 characters of each prompt.

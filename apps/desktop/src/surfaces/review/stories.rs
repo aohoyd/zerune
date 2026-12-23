@@ -64,6 +64,9 @@ pub fn init_review(s: &mut App) {
     *s.kernel.slots.get_mut(&crate::panels::SIDE) = Default::default();
     *s.kernel.slots.get_mut(&super::REVIEW) = Default::default();
     let Some(sid) = s.active_session_id().map(str::to_owned) else { return };
+    if s.fixture_run.stage.is_some() {
+        crate::plugin_host::boot_builtin(s, "review");
+    }
     s.show_side_tab(&sid, &panel_key("review", "changes"), None);
     match *s.fixture_run.variant {
         0 => s.set_review_diff_mode(DiffMode::Unified),
@@ -197,8 +200,8 @@ rune_register::register!(crate::stories::STORY_LIST: Story = [
     Story {
         path: "Review/Changes",
         scene: |s| {
-            init_review(s);
             stage(s, view_review_card);
+            init_review(s);
         },
         knobs: &[],
         keys: REVIEW_KEYS,

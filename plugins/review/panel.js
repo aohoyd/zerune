@@ -124,10 +124,7 @@ panel.setStyle = function (env, style) {
 // Shows `path` in session `sid`'s preview, and remembers it (`focusFile`).
 panel.focus = function (env, sid, path) {
     if (env.request) { env.request.focus(path); return; }
-    if (env.threads) {
-        if (panel.cachedTree(env,sid).order.includes(path)) env.threads.reset();
-        else env.threads.focusPath(sid,path);
-    }
+    env.threads?.focusPath(sid, path);
     if (!cards.virtual(path)) env.source.Set(sid, { file: path });
     panel.doc(env, sid).Focus(path);
 };

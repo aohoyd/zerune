@@ -366,6 +366,10 @@ fn original(placement: &review::Placement) -> String {
     }
 }
 
+pub(crate) trait ReviewControls: Controls {
+    fn local_card(&self, app: &App, p: &Pal, path: &str, id: &str, card: El, editable: bool) -> El;
+}
+
 pub(crate) fn review_drafts(
     app: &App,
     p: &Pal,
@@ -373,7 +377,7 @@ pub(crate) fn review_drafts(
     path: &str,
     side: Side,
     line: u32,
-    controls: &dyn Controls,
+    controls: &dyn ReviewControls,
 ) -> Vec<El> {
     let spot = Spot {
         server: drafts.server.clone(),
@@ -392,6 +396,7 @@ pub(crate) fn review_drafts(
         };
         let bubble = bubble.role("button").label(format!("{} · {}", chrome::you(), c.comment))
             .child(chrome::body(p, c.comment.clone()));
+        let bubble = controls.local_card(app, p, path, &c.id, bubble, true);
         // annotations_with binds EditOpened on its shell. Intercept the same
         // gesture while a confirmation is open so it cannot survive the editor.
         if let Some(cancel) = controls.interrupt() {
@@ -414,7 +419,7 @@ pub(crate) fn review_card(
     path: &str,
     id: &str,
     range: Option<Range>,
-    open: &dyn Controls,
+    open: &dyn ReviewControls,
 ) -> Option<El> {
     let c = app.line_comments().reviews.get(id)?;
     if c.author != review::Author::User
@@ -448,7 +453,7 @@ fn card(
     spot: Spot,
     id: &str,
     range: Option<Range>,
-    open: Option<&dyn Controls>,
+    open: Option<&dyn ReviewControls>,
 ) -> Option<El> {
     let c = local::owned(app, &spot.session, id)?;
     if c.resolution != review::Resolution::Open {
@@ -519,6 +524,9 @@ fn card(
             id, "edit"),
         _ => body,
     });
+    if let Some(controls) = open {
+        bubble = controls.local_card(app, p, &spot.path, id, bubble, range.is_some());
+    }
     if let Some(range) = range {
         let cancel = open.and_then(Controls::interrupt);
         let id = id.to_owned();

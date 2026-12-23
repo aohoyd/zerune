@@ -29,6 +29,7 @@ type Get<S> = Rc<dyn Fn(&S) -> &DiffDocState>;
 type GetMut<S> = Rc<dyn Fn(&mut S) -> &mut DiffDocState>;
 type FetchText<S> = Rc<dyn Fn(&mut S, usize)>;
 type FileCounts<S> = Rc<dyn Fn(&S, usize, &FileDiff) -> (usize, usize)>;
+type Decorate<S> = Rc<dyn Fn(&S, &Pal, DiffRowMeta, El) -> El>;
 
 const STATUS_TY: TextStyle = TextStyle::new(11.0, 530.0).lh(11.0).tracking(-0.04).features("'tnum' 1, 'lnum' 1");
 const NAME_TY: TextStyle = TextStyle::new(13.0, 530.0).lh(16.0).tracking(-0.04).features("'tnum' 1, 'lnum' 1");
@@ -67,14 +68,17 @@ pub struct DiffViewer<S> {
     on_fetch_text: Option<FetchText<S>>,
     file_counts: Option<FileCounts<S>>,
     notes: Option<Rc<dyn LineNotes<S>>>,
+    decorate: Option<Decorate<S>>,
 }
 
 impl<S: 'static> DiffViewer<S> {
     pub fn new(key: impl Into<String>, get: impl Fn(&S) -> &DiffDocState + 'static, get_mut: impl Fn(&mut S) -> &mut DiffDocState + 'static) -> Self {
-        Self { key: key.into(), get: Rc::new(get), get_mut: Rc::new(get_mut), source: None, sticky_headers: true, whole: false, overview: false, on_fetch_text: None, file_counts: None, notes: None }
+        Self { key: key.into(), get: Rc::new(get), get_mut: Rc::new(get_mut), source: None, sticky_headers: true, whole: false, overview: false, on_fetch_text: None, file_counts: None, notes: None, decorate: None }
     }
 
     pub fn notes(mut self, notes: Rc<dyn LineNotes<S>>) -> Self { self.notes = Some(notes); self }
+    /// Decorate virtual rows after inserting any annotations, before host controls.
+    pub fn decorate_row(mut self, f: impl Fn(&S, &Pal, DiffRowMeta, El) -> El + 'static) -> Self { self.decorate = Some(Rc::new(f)); self }
     /// Full patches for header totals and drag exports when the view shows excerpts.
     pub fn source(mut self, get: impl Fn(&S) -> &DiffDocState + 'static) -> Self { self.source = Some(Rc::new(get)); self }
     pub fn sticky_headers(mut self, enabled: bool) -> Self { self.sticky_headers = enabled; self }
@@ -99,7 +103,7 @@ impl<S: 'static> DiffViewer<S> {
         let opts = DiffBuildOpts { sticky_headers: self.sticky_headers, whole: self.whole, overview: self.overview };
         let hooks = DiffBuildHooks {
             s, get: &self.get, get_mut: &self.get_mut, on_fetch_text: &self.on_fetch_text,
-            file_counts: &self.file_counts, source: &self.source, notes: &self.notes,
+            file_counts: &self.file_counts, source: &self.source, notes: &self.notes, decorate: &self.decorate,
         };
         build_diff_inner(st, p, self.key, opts, &hooks)
     }
@@ -132,6 +136,7 @@ struct DiffBuildHooks<'a, S: 'static> {
     on_fetch_text: &'a Option<FetchText<S>>, file_counts: &'a Option<FileCounts<S>>,
     source: &'a Option<Get<S>>,
     notes: &'a Option<Rc<dyn LineNotes<S>>>,
+    decorate: &'a Option<Decorate<S>>,
 }
 
 impl<S: 'static> DiffBuildOps for DiffBuildHooks<'_, S> {
@@ -152,7 +157,10 @@ impl<S: 'static> DiffBuildOps for DiffBuildHooks<'_, S> {
                 .on_visible_rows(move |s: &mut S, rows| on_diff_visible_rows((gm_vis)(s), rows));
         }
         if let (Some(notes), Some(gutters)) = (self.notes.clone(), cfg.gutters) {
-            dv = bind_notes_hooks(dv, *p, self.get.clone(), notes, gutters);
+            dv = bind_notes_hooks(dv, *p, self.get.clone(), notes, gutters, self.decorate.clone());
+        } else if let Some(decorate) = self.decorate.clone() {
+            let pal = *p;
+            dv = dv.decorate_row(move |s, meta, row| decorate(s, &pal, meta, row));
         }
         dv.build(self.s, k)
     }
@@ -284,10 +292,12 @@ impl NoteGutters {
     }
 }
 
-fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, pal: Pal, get: Get<S>, notes: Rc<dyn LineNotes<S>>, gutters: NoteGutters) -> DiffView<S> {
+fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, pal: Pal, get: Get<S>, notes: Rc<dyn LineNotes<S>>, gutters: NoteGutters, decorate: Option<Decorate<S>>) -> DiffView<S> {
     let (sg, sn, mg, mn) = (get.clone(), notes.clone(), get.clone(), notes.clone());
     let visible = notes.clone();
-    dv.touch_select_code(true)
+    // Rune's bind_code_tap consumes mouse presses too, even though it only
+    // acts on touch. Let a desktop row decorator receive completed clicks.
+    dv.touch_select_code(decorate.is_none() || opencode_ui::style::touch_controls())
         .on_visible_file(move |s, file| visible.visible_file(s, file))
         .on_select_event(move |s: &mut S, ev: DiffSelectEvent, tx: &mut Tx| {
             let Some(path) = state_ops::files(&(sg)(s).state).get(ev.file).map(|f| f.path().to_owned()) else { return };
@@ -297,6 +307,7 @@ fn bind_notes_hooks<S: 'static>(dv: DiffView<S>, pal: Pal, get: Get<S>, notes: R
         .decorate_row(move |s: &S, meta: DiffRowMeta, row_el: El| {
             let doc = (get)(s);
             let line = decorate_notes_row::<S>(s, &pal, doc, notes.as_ref(), meta, &gutters, row_el);
+            let line = match &decorate { Some(f) => f(s, &pal, meta, line), None => line };
             notes.decorate_diff(s, &pal, doc, meta, line)
         })
 }

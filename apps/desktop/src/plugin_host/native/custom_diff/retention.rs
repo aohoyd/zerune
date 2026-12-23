@@ -20,18 +20,19 @@ pub(super) struct Position {
     pub file: Option<usize>,
     pub viewed: u64,
     pub offset: Option<f32>,
+    pub hunk: Option<(usize, usize, [u8; 32])>,
 }
 
 #[derive(Default)]
 pub(super) enum State {
     #[default]
     Created,
-    Visible(String, Press),
+    Visible(String, Option<Press>),
     Suspended(Instant),
 }
 
 pub(super) enum Event {
-    Bind(String, Press),
+    Bind(String, Option<Press>),
     Hide(Instant),
 }
 
@@ -63,7 +64,7 @@ impl State {
 
     pub(super) fn press(&self) -> Option<Press> {
         match self {
-            Self::Visible(_, press) => Some(press.clone()),
+            Self::Visible(_, press) => press.clone(),
             _ => None,
         }
     }
@@ -90,6 +91,7 @@ impl CustomDiffEntry {
             file: self.review.active_path.as_deref().and_then(|p| doc.file_index(p)),
             viewed,
             offset: self.review.display().scroll_offset(),
+            hunk: self.review.hunk_bookmark(),
         }));
     }
 

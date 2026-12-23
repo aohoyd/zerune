@@ -3,7 +3,7 @@
 use super::{AppliedProps, CUSTOM_DIFFS, MAX_RETAINED_BYTES_PER_PLUGIN, flush_pending};
 use crate::review::{Reading, SessionReview};
 use crate::{App, Route};
-use opencode_plugin_runtime::js::{Data, HostCtx, JsResult, Val, arg_str, data_to_val, map, method};
+use opencode_plugin_runtime::js::{Data, HostCtx, JsResult, Val, arg_decode, arg_str, data_to_val, map, method};
 use rune::{Key, KeyEvent, Tx};
 use rune_psychoscript::NodeArgs;
 
@@ -64,17 +64,28 @@ pub(super) fn path(a: &NodeArgs) -> Option<String> {
 pub(super) fn reading(app: &App, a: &mut NodeArgs, plugin: &str, id: u64, stamp: u64) -> Result<Option<Reading>, String> {
     if plugin != "review" { return Ok(None); }
     super::with_owned_entry(app, plugin, id, |e| {
-        if let Some((owner, press)) = a.string("reviewOwner").map(str::to_owned).zip(a.press_later("onAnnotation")) {
-            e.navigation.borrow_mut().step(Event::Bind(owner, press));
+        if let Some(owner) = a.string("reviewOwner") {
+            e.navigation.borrow_mut().step(Event::Bind(owner.to_owned(), a.press_later("onAnnotation")));
         }
         continuous::reading(app, a, &e.review, super::super::diff::gaps::Owner::Custom(id), stamp)
     }).unwrap_or(Ok(None))
 }
 
-pub(super) fn sync_continuous(
-    sr: &mut SessionReview, reading: Option<Reading>, previous: Option<&AppliedProps>, wanted: &AppliedProps, tx: &mut Tx,
+pub(super) fn take_reveal(
+    sr: &mut SessionReview, previous: Option<&AppliedProps>, wanted: &AppliedProps, review: bool,
 ) -> bool {
-    let reveal = wanted.2.as_deref().filter(|_| previous.is_none_or(|prev| prev.2 != wanted.2 || prev.3 != wanted.3));
+    if previous.is_some_and(|prev| prev.2 == wanted.2 && prev.3 == wanted.3) { return false; }
+    let Some((_, token)) = wanted.3.filter(|_| review) else { return true };
+    // A request can open directly at a source line without a thread. Later
+    // renders must still belong to the exact pick that requested this line.
+    (previous.is_none() && sr.selected_path().is_none())
+        || (sr.selected_path() == wanted.2.as_deref() && sr.target_reveal() == Some(token))
+}
+
+pub(super) fn sync_continuous(
+    sr: &mut SessionReview, reading: Option<Reading>, wanted: &AppliedProps, accepted: bool, tx: &mut Tx,
+) -> bool {
+    let reveal = wanted.2.as_deref().filter(|_| accepted);
     if let Some(mut event) = reading {
         if reveal.is_some() && let Reading::Annotations { anchor, .. } = &mut event {
             *anchor = None;
@@ -91,9 +102,40 @@ pub(super) fn sync_continuous(
 }
 
 pub(super) fn bind(ctx: &mut HostCtx<'_>, obj: Val, id: u64) -> JsResult<()> {
+    continuous::bind(ctx, obj, super::super::diff::gaps::Owner::Custom(id));
     let mark = with_app("DiffDocument.EvictedReview", |app| {
         Ok(super::with_owned_entry(app, "review", id, |e| e.bookmark.clone()).flatten())
     })?;
+    let saved = mark.clone();
+    method(ctx, obj, "ReviewHunk", move |ctx, _| {
+        with_app("DiffDocument.ReviewHunk", |app| {
+            let hunk = super::with_owned_entry(app, "review", id, |e| e.review.hunk_bookmark())
+                .unwrap_or_else(|| saved.as_ref()?.get()?.hunk);
+            let Some((file, count, digest)) = hunk else { return Ok(Val::NULL) };
+            Ok(data_to_val(ctx, &map([
+                ("file", Data::Integer(file as i64)),
+                ("count", Data::Integer(count as i64)),
+                ("digest", Data::List(digest.into_iter().map(|b| Data::Integer(b.into())).collect())),
+            ])))
+        })
+    });
+    method(ctx, obj, "RestoreReviewHunk", move |ctx, args| {
+        let path = arg_str(ctx, args, 0)?;
+        let count = arg_decode(ctx, args, 1, "line count")?;
+        let digest = arg_decode(ctx, args, 2, "hunk fingerprint")?;
+        with_app("DiffDocument.RestoreReviewHunk", |app| {
+            app.later(Box::new(move |s, tx| {
+                flush_pending(s);
+                if let Some(e) = s.kernel.slots.get_mut(&CUSTOM_DIFFS).entries.get_mut(&id)
+                    && e.plugin == "review"
+                {
+                    e.review.restore_hunk(&path, count, digest);
+                    tx.instant();
+                }
+            }));
+            Ok(Val::UNDEFINED)
+        })
+    });
     method(ctx, obj, "EvictedReview", move |ctx, _| {
         let Some(at) = mark.as_ref().and_then(|m| m.get()) else { return Ok(Val::NULL) };
         let viewed = (0..u64::BITS).filter(|i| at.viewed & (1 << i) != 0)
@@ -221,15 +263,16 @@ pub(in crate::plugin_host::native) fn key(app: &mut App, ev: &KeyEvent, tx: &mut
         return Some(false);
     }
     let id = e.id;
-    if ev.mods == rune::Mods::default() && matches!(ev.key, Key::Left | Key::Right) {
+    if ev.mods == rune::Mods::default() && matches!(ev.key, Key::Left | Key::Right)
+        && e.navigation.borrow().press().is_some() {
         let forward = (ev.key == Key::Right) ^ (opencode_i18n::direction() == opencode_i18n::Direction::Rtl);
         send(app, id, if forward { "next" } else { "previous" }, String::new(), tx);
         tx.instant();
         return Some(true);
     }
-    if !board && !app.kernel.slots.get(&crate::panels::SIDE).focus.is_focused() { return Some(false) }
+    if !board && !super::super::diff::selection::focused(app) { return Some(false) }
     if let Key::Text(t) = &ev.key && matches!(t.as_str(), "[" | "]") && ev.mods == rune::Mods::default()
-        && !e.review.git.continuous() {
+        && !e.review.git.continuous() && e.navigation.borrow().press().is_some() {
         send(app, id, if t == "]" { "next" } else { "previous" }, String::new(), tx);
         return Some(true);
     }
@@ -240,6 +283,9 @@ pub(in crate::plugin_host::native) fn key(app: &mut App, ev: &KeyEvent, tx: &mut
     }
     if ev.mods != rune::Mods::default() { return Some(false) }
     let entry = app.kernel.slots.get_mut(&CUSTOM_DIFFS).entries.get_mut(&id)?;
+    if let Some(result) = super::super::diff::selection::key(
+        &mut entry.review, super::super::diff::gaps::Owner::Custom(id), ev, tx,
+    ) { return Some(result); }
     let handled = entry.review.display_mut().state.key(ev, tx);
     if handled { tx.instant(); }
     Some(handled)

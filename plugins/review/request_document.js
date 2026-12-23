@@ -28,7 +28,7 @@ function bookmarks(web) {
         // the validated patch group order, even if admission split the group.
         const ready = preview ? e.groupPaths.map(p => e.context.get(p) === "ready") : undefined;
         const data = {path, offset: e.preview.SuspendReview() ?? e.resumeOffset, thread: picked?.draft ? undefined : picked?.id,
-            query, viewed: [...e.viewed], disclosure: [...e.disclosure], ready};
+            query, viewed: [...e.viewed], disclosure: [...e.disclosure], ready, hunk: e.hunk()};
         let text = JSON.stringify(data);
         const fixed = 1024 + (preview ? 4096 : 0) + 3 * (key.length + id.length);
         if (fixed + 3 * text.length > budget) {
@@ -96,6 +96,11 @@ function step(state, event) {
 
 function attach(e, key, files, live, redraw, current) {
     e.current = current;
+    e.hunk = () => {
+        const h = e.preview?.ReviewHunk();
+        const path = h && e.groupPaths[h.file];
+        return path ? {path, count: h.count, digest: h.digest} : undefined;
+    };
     const source = new Set(files.filter(f => !f.reason && ["modified", "renamed"].includes(f.status)).map(f => f.path));
     let state = idle;
     const context = e.context = new Map();

@@ -4,18 +4,22 @@ const automatic = {kind: "automatic"};
 function step(state, event) {
     switch (event.kind) {
         case "reset": return [automatic];
+        case "native":
+            if (state.id === event.id) break;
+            return [event.id ? {kind: "focused", id: event.id} : automatic];
         case "target":
             if (!event.id) return [automatic];
             return [{kind: event.offset == null ? "waiting" : "selected", id: event.id}];
         case "records":
             if (state.kind === "selected" && (event.available || !event.loading))
-                return [event.available ? {kind: "focused", id: state.id} : automatic];
+                return event.available ? [{kind: "focused", id: state.id}, "restore"] : [automatic];
             // A late discussion can restore selection, but may no longer move the reader.
             if (state.kind === "waiting")
                 return event.available ? [{kind: "focused", id: state.id}, "reveal"] :
                     [event.loading ? {kind: "selected", id: state.id} : automatic];
-            if (state.kind === "focused" && !event.available)
-                return [event.loading ? {kind: "selected", id: state.id} : automatic];
+            if (state.kind === "focused" && event.moved) return [state, "restore"];
+            if (state.kind === "focused" && !event.available && !event.loading)
+                return [automatic, "remove"];
             break;
         case "focus": return [{kind: "focused", id: event.id}, "reveal"];
     }
@@ -27,6 +31,7 @@ function attach(e, refresh, track) {
     let state = e.selectedThread ? {kind: "selected", id: e.selectedThread} :
         e.resumeThread ? {kind: "waiting", id: e.resumeThread} : automatic;
     const disclosure = e.disclosure;
+    const pathFor = row => row.projected?.path || row.displayPath || row.placement.path || cards.generalPath(e.env);
     function setDisclosure(id, field, value) {
         const next = {...disclosure.get(id), [field]: value};
         disclosure.delete(id);
@@ -37,23 +42,28 @@ function attach(e, refresh, track) {
     function dispatch(event) {
         if (!e.current()) return;
         const [next, effect] = step(state, event);
-        if (effect === "reveal") {
+        if (effect === "remove") e.preview.PickReview(null, state.id);
+        if (effect === "reveal" || effect === "restore") {
             const row = e.threads.byId.get(next.id);
             if (!row) return dispatch({kind: "reset"});
             const p = row.projected;
-            e.loadFile(p?.path || row.displayPath || cards.generalPath(e.env));
-            if (p) {
-                e.revealLine = p.endLine;
-                e.revealSide = p.side;
+            const path = pathFor(row);
+            if (effect === "reveal") {
+                e.loadFile(path);
                 e.revealToken = (e.revealToken || 0) + 1;
-            } else if (row.placement.kind === "inline") {
-                setDisclosure(row.id, "original", "expanded");
-                row.disclosure = disclosure.get(row.id);
+                if (p) {
+                    e.revealLine = p.endLine;
+                    e.revealSide = p.side;
+                } else if (row.placement.kind === "inline") {
+                    setDisclosure(row.id, "original", "expanded");
+                    row.disclosure = disclosure.get(row.id);
+                }
             }
+            e.preview.PickReview(path, row.id, effect === "reveal" ? e.revealToken : undefined);
         }
         if (state !== next) track?.(next.id);
         state = next;
-        if (effect && !event.rendering) refresh();
+        if (effect === "reveal" && !event.rendering) refresh();
     }
     e.resetThread = () => dispatch({kind: "reset"});
     e.focusThread = id => dispatch({kind: "focus", id});
@@ -102,6 +112,8 @@ function attach(e, refresh, track) {
             statusLabel: r.discussionState === "loading" && !r.discussionGeneration ? e.env.I18n.T("request.loadingDiscussions") :
                 r.discussionError ? e.env.I18n.T("request.discussionError") : undefined,
         };
+        const selected = e.preview.ReviewTarget();
+        if (selected || state.kind === "focused") dispatch({kind: "native", id: selected?.id});
         // A Changes mount already owns the destination group. Consume the
         // bookmark in this render so a later callback cannot undo user input.
         if (e.current() && target && target.token !== e.targetToken && (!target.reference || target.reference === r.reference)) {
@@ -110,7 +122,9 @@ function attach(e, refresh, track) {
             if (target.path && e.active !== target.path) e.loadFile(target.path);
             dispatch({kind: "target", id: target.id, offset: target.offset});
         }
-        dispatch({kind: "records", available: byId.has(state.id), rendering: true,
+        const row = byId.get(state.id);
+        dispatch({kind: "records", available: !!row, rendering: true,
+            moved: row && selected?.id === row.id && selected.path !== pathFor(row),
             loading: r.discussionState === "loading" || (board && r.draftRevision == null)});
         e.threads.picked = state.kind === "focused" ? byId.get(state.id) : undefined;
         if (e.current() && e.resumeOffset != null) {

@@ -106,6 +106,7 @@ function attach(ctx, local, panel, requests) {
         };
         const focus = path => {
             if (!current()) return;
+            preview.PickReview(path);
             if (info.continuous) preview.Focus(path);
             else action("single", path);
         };

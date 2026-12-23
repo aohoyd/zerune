@@ -2,6 +2,7 @@
 //! The scripted-event helpers below are shared with the timeline stories that replay server events.
 
 mod forge_comments;
+mod review_selection;
 mod pull_requests;
 pub mod status_activity;
 pub mod readability;

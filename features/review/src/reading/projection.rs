@@ -2,7 +2,7 @@
 //! patch used for Git counts, fingerprints or attachment revalidation.
 use super::{Excerpt, Filter, folds::{Fold, Patch}};
 use opencode_code_view::DiffDocState;
-use rune_kit::diff::{FileDiff, Hunk, Side, SplitRow, parse};
+use rune_kit::diff::{FileDiff, Hunk, LineRef, Side, SplitRow, parse};
 use std::collections::{BTreeMap, HashMap};
 
 pub(super) fn document(
@@ -90,6 +90,45 @@ pub(super) fn document(
 
 fn position(h: &Hunk) -> (u32, u32) {
     (h.first(Side::New), h.first(Side::Old))
+}
+
+fn contains(hunk: &Hunk, at: LineRef) -> bool {
+    hunk.first(at.side) <= at.line && u64::from(at.line) < hunk.end_u64(at.side)
+}
+
+impl crate::SessionReview {
+    /// Expanded context and comment windows outside the patch have no source hunk.
+    pub fn source_hunk(&self, path: &str, at: LineRef) -> Option<(usize, usize)> {
+        let source = self.diffs.files().iter().position(|f| f.path() == path)?;
+        let file = &self.diffs.files()[source];
+        let index = file.hunks.partition_point(|h| h.end_u64(at.side) <= u64::from(at.line));
+        let hunk = file.hunks.get(index)?;
+        (!hunk.lines.is_empty() && contains(hunk, at)).then_some((source, index))
+    }
+
+    /// Find the first mounted fragment, skipping empty placeholders in comments-only mode.
+    pub fn projected_hunk(&self, file: usize, source_file: usize, index: usize) -> Option<(usize, LineRef)> {
+        let original = self.diffs.files().get(source_file)?;
+        let source = original.hunks.get(index)?;
+        let doc = self.display();
+        let displayed = doc.files().get(file)?;
+        if original.path() != displayed.path() || doc.collapsed(file)
+            || doc.only().is_some_and(|only| only != file)
+        {
+            return None;
+        }
+        let start = displayed.hunks.partition_point(|h| position(h) < position(source));
+        // A leading fold can park every empty slot at the first visible line.
+        // Never walk those slots again for each earlier hidden source hunk.
+        let end = (source.end_u64(Side::New), source.end_u64(Side::Old));
+        let line = displayed.hunks[start..].iter()
+            .take_while(|h| (h.first_u64(Side::New), h.first_u64(Side::Old)) < end)
+            .find_map(|h| h.lines.first())?;
+        let at = line.new.map(|n| LineRef::new(Side::New, n))
+            .or_else(|| line.old.map(|n| LineRef::new(Side::Old, n)))?;
+        if !contains(source, at) { return None; }
+        Some((doc.row_of_line(file, at.side, at.line)?, at))
+    }
 }
 
 fn context(file: &FileDiff, notes: &[Excerpt]) -> Vec<Hunk> {

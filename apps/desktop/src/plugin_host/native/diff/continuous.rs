@@ -10,20 +10,90 @@ use rune_kit::diff::Side;
 use rune_psychoscript::{Data, NodeArgs, Prop};
 use serde::Deserialize;
 use super::gaps::Owner;
+use opencode_plugin_runtime::js::{HostCtx, Val, arg_opt_str, data_to_val, map, method};
+use crate::plugin_host::{cx::{self, Dep}, services::with_app};
+
+// Keep packages/desktop/plugins/review/panel.js's Focus independent of an
+// explicit pick. Initial file restoration and passive scrolling also use it.
+pub(in crate::plugin_host::native) fn bind(ctx: &mut HostCtx<'_>, obj: Val, owner: Owner<&str>) {
+    let read = owner.owned();
+    method(ctx, obj, "ReviewTarget", move |ctx, _| {
+        cx::read(match &read {
+            Owner::Session(sid) => Dep::DiffView(sid.to_string()),
+            Owner::Custom(id) => Dep::CustomDiff(*id),
+        });
+        with_app("DiffDocument.ReviewTarget", |app| {
+            let Some(sr) = review(app, &read) else { return Ok(Val::NULL) };
+            let Some(path) = sr.selected_path() else { return Ok(Val::NULL) };
+            Ok(data_to_val(ctx, &map([
+                ("path", Data::String(path.into())),
+                ("id", sr.selected_comment().map_or(Data::Nil, |id| Data::String(id.into()))),
+            ])))
+        })
+    });
+    let owner = owner.owned();
+    method(ctx, obj, "PickReview", move |ctx, args| {
+        let path = arg_opt_str(ctx, args, 0)?;
+        let comment = arg_opt_str(ctx, args, 1)?;
+        let token: Option<u64> = opencode_plugin_runtime::js::arg_opt_decode(ctx, args, 2, "revealToken")?;
+        with_app("DiffDocument.PickReview", |app| {
+            let origin = super::state::ServerOrigin::capture(app);
+            let before = review(app, &owner).map(|sr| (sr.document_generation(), sr.target_version()));
+            let owner = match &owner {
+                Owner::Session(sid) => Owner::Session(sid.to_string()),
+                Owner::Custom(id) => Owner::Custom(*id),
+            };
+            app.later(Box::new(move |app, tx| {
+                if !origin.matches(app) { return; }
+                let mut apply = |sr: &mut SessionReview| {
+                    // A publication or deletion discovered during rendering can
+                    // arrive after a native hunk click. Never replay that pick.
+                    if before.is_some_and(|v| v != (sr.document_generation(), sr.target_version())) { return; }
+                    match (path.as_deref(), comment.as_deref()) {
+                        (Some(path), Some(id)) => {
+                            sr.pick_comment(path, id);
+                            if let Some(token) = token { sr.begin_target_reveal(token); }
+                        }
+                        (Some(path), None) => sr.pick_file(path),
+                        (None, Some(id)) => sr.remove_comment(id),
+                        _ => return,
+                    }
+                    tx.instant();
+                };
+                match &owner {
+                    Owner::Session(sid) => super::with_review_mut(app, sid, apply),
+                    Owner::Custom(id) => {
+                        super::super::custom_diff::flush_pending(app);
+                        if let Some(e) = app.kernel.slots.get_mut(&super::super::custom_diff::CUSTOM_DIFFS)
+                            .entries.get_mut(id).filter(|e| e.plugin == "review")
+                        {
+                            apply(&mut e.review);
+                        }
+                    }
+                }
+            }));
+            Ok(Val::UNDEFINED)
+        })
+    });
+}
+
+pub(in crate::plugin_host::native) fn review<'a>(app: &'a App, owner: &Owner<std::rc::Rc<str>>) -> Option<&'a SessionReview> {
+    match owner {
+        Owner::Session(sid) => super::session_review(app, sid),
+        Owner::Custom(id) => app.kernel.slots.untracked(&super::super::custom_diff::CUSTOM_DIFFS)
+            .entries.get(id).filter(|e| e.plugin == "review").map(|e| e.review.as_ref()),
+    }
+}
 
 pub(in crate::plugin_host::native) fn mount(
-    view: rune::El, sr: Option<&SessionReview>, owner: Owner<&str>,
+    view: rune::El, sr: Option<&SessionReview>, owner: Owner<&str>, ready: bool,
 ) -> rune::El {
     let Some(sr) = sr else { return view };
     let view = sr.mark_review_view(view);
+    let view = if ready { super::selection::reveal_card(view, sr, owner) } else { view };
     let owner = owner.owned();
     view.on_mount(move |app: &mut App, tx: &mut rune::Tx| {
-        let sr = match &owner {
-            Owner::Session(sid) => app.kernel.slots.untracked(&REVIEW).sessions.get(&**sid),
-            Owner::Custom(id) => app.kernel.slots.untracked(&super::super::custom_diff::CUSTOM_DIFFS)
-                .entries.get(id).map(|e| e.review.as_ref()),
-        };
-        if let Some(sr) = sr {
+        if let Some(sr) = review(app, &owner).filter(|sr| sr.target_reveal().is_none()) {
             let key = match &owner {
                 Owner::Session(sid) => format!("review-diff-{sid}"),
                 Owner::Custom(id) => format!("custom-diff-{id}"),

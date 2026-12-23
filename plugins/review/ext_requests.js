@@ -85,6 +85,9 @@ function attach(ctx, panel, localEnv) {
             paths = require("./kinds").sorted(files.map(f => f.path));
         const update = key === "board" && e && r.previous?.reference === e.reference &&
             r.previous?.generation === e.generation ? require("./request_document").updatedBookmark(e, files, paths) : null;
+        const refresh = update && e.url === r.url && e.directory === r.directory &&
+            e.base === r.base && e.baseBranch === r.baseBranch && e.headBranch === r.headBranch;
+        const hunk = same || refresh ? e.hunk() : !update && mark?.hunk;
         const selected = same ? e.active : update?.path || (key === "board" && r.origin?.path) || mark?.path || r.origin?.path;
         const viewed = same ? e.viewed : update?.viewed || mark?.viewed || new Set();
         const query = same || update ? surface.editor.Text() : mark?.query || "";
@@ -99,6 +102,9 @@ function attach(ctx, panel, localEnv) {
             directory: r.directory,
             generation: r.generation,
             reference: r.reference,
+            base: r.base,
+            baseBranch: r.baseBranch,
+            headBranch: r.headBranch,
             paths,
             viewed,
             disclosure: new Map(mark?.disclosure || []),
@@ -152,7 +158,6 @@ function attach(ctx, panel, localEnv) {
             }
         }
         e.visible = path => {
-            e.resetThread?.();
             e.revealLine = undefined;
             e.active = path;
             const reason = reasons.get(path);
@@ -183,7 +188,11 @@ function attach(ctx, panel, localEnv) {
         }
         e.loadFile = loadFile;
         e.focus = (path) => {
-            if (views.get(key) === e && loadFile(path)) redraw();
+            if (views.get(key) === e && loadFile(path)) {
+                e.resetThread?.();
+                e.preview.PickReview(path);
+                redraw();
+            }
         };
         if (mark?.preview && selected === mark.path && windows.has(selected)) {
             e.preview = mark.preview;
@@ -197,10 +206,12 @@ function attach(ctx, panel, localEnv) {
             mark?.preview?.Close();
             if (paths.length) loadFile(paths.includes(selected) ? selected : paths[0]);
             else e.preview = env.Diff.FromFiles([]);
+            if (hunk && e.groupPaths.includes(hunk.path))
+                e.preview.RestoreReviewHunk(hunk.path, hunk.count, hunk.digest);
         }
         if (update) {
             e.targetToken = update.token;
-            e.resumeThread = update.thread;
+            e.selectedThread = update.thread;
         } else if (mark) {
             e.selectedThread = mark.thread;
             e.resumeOffset = r.resumeOffset ?? mark.offset;

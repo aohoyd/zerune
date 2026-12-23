@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use crate::App;
 use crate::code_view::notes::{Handoff, LineNotes, LineRange};
-use crate::line_comments::{card as chrome, external};
+use crate::line_comments::{card as chrome, external, projection};
 use crate::view::UI_SMALL;
 use opencode_ui::palette::Pal;
 use rune::{El, Tx, col, text};
@@ -15,8 +15,64 @@ use rune_kit::diff::Side;
 use rune_psychoscript::{Data, NodeArgs, Press};
 
 mod discussion;
-use super::super::diff::gaps::Owner;
+mod selection;
+use super::super::diff::{gaps::Owner, selection as navigation};
+use crate::review::SessionReview;
+use rune_kit::diff::DiffRowMeta;
+
+pub(in crate::plugin_host::native) fn decorate_selection(
+    app: &App, p: &Pal, sr: &SessionReview, meta: DiffRowMeta, mut row: El,
+    click: impl Fn(&mut App, &mut Tx) + 'static,
+) -> El {
+    // decorate_notes_row wraps annotated lines. Keep the card, editor
+    // and the blank space beside them outside the code click target.
+    let code = if row.children.first().is_some_and(|c| c.key_ref() == Some("line")) {
+        &mut row.children[0]
+    } else { &mut row };
+    *code = std::mem::replace(code, rune::el()).chain_on_background_press(click).click_slop(4.);
+    let selected = selection::Row::resolve(sr, meta);
+    let cursor = sr.display().cursor().and_then(|c| {
+        let line = match c.at.side { Side::Old => meta.old_line, Side::New => meta.new_line };
+        (c.file == meta.file && line == Some(c.at.line)).then_some(c.at.side)
+    });
+    if selected.is_some() || cursor.is_some() {
+        let active = navigation::focused(app);
+        selection::gutter(p, meta, selected.as_ref(), cursor, active, code);
+        if let Some(selection::Row::Hunk(hunk)) = selected {
+            return selection::outline(p, sr, meta, hunk, active, row);
+        }
+    }
+    row
+}
+
 impl Origin {
+    fn review<'a>(&self, app: &'a App) -> Option<&'a SessionReview> {
+        match self {
+            Self::Session(sid, _) => super::super::diff::session_review(app, sid),
+            Self::Custom(id) => Some(&app.kernel.slots.get(&super::CUSTOM_DIFFS).entries.get(id)?.review),
+        }
+    }
+
+    fn project(&self, app: &App, annotations: &[Annotation]) {
+        let Some(sr) = self.review(app) else { return };
+        let Some((id, path)) = sr.selected_comment().zip(sr.selected_path()) else { return };
+        let range = annotations.iter().find(|a| a.id == id && a.path == path && !a.legacy)
+            .map(|a| (if a.matches(path, Side::Old) { Side::Old } else { Side::New }, a.start_line, a.end_line))
+            .or_else(|| {
+                let Self::Session(sid, _) = self else { return None };
+                let session = app.kernel.slots.get(&crate::line_comments::LINE_COMMENTS)
+                    .session(&app.comment_server_for_session(sid), sid)?;
+                let range = session.on_file(path).find(|c| c.id == id)?.selection;
+                let (start, end) = range.ordered();
+                (!range.crosses_sides()).then_some((range.anchor_side(), start, end))
+            });
+        let doc = sr.display();
+        sr.project_comment(range.filter(|&(side, start, end)| {
+            start > 0 && start <= end && doc.file_index(path)
+                .is_some_and(|file| doc.row_of_line(file, side, end).is_some())
+        }));
+    }
+
     fn owner(&self) -> Owner<&str> {
         match self {
             Self::Session(sid, _) => Owner::Session(sid),
@@ -67,10 +123,12 @@ struct Notes {
 type StampedNotes = (Rc<dyn LineNotes<App>>, u64);
 
 pub(in crate::plugin_host::native) fn from_props(
-    a: &NodeArgs,
+    app: &App, a: &NodeArgs,
     document: Origin,
 ) -> Result<Option<StampedNotes>, String> {
+    let is_bundled_review = crate::plugin_host::cx::rendering().as_deref() == Some("review") && !a.flag("list");
     let Some(press) = a.press_later("onAnnotation") else {
+        if is_bundled_review { document.project(app, &[]); }
         return Ok(None);
     };
     let mut annotations: Vec<Annotation> = a
@@ -82,7 +140,7 @@ pub(in crate::plugin_host::native) fn from_props(
         .unwrap_or_default();
     let mut hash = DefaultHasher::new();
     annotations.hash(&mut hash);
-    let is_bundled_review = crate::plugin_host::cx::rendering().as_deref() == Some("review");
+    if is_bundled_review { document.project(app, &annotations); }
     let mut controls = HashMap::new();
     if is_bundled_review && matches!(document, Origin::Session(..)) {
         annotations.retain_mut(|a| {
@@ -144,7 +202,7 @@ pub(in crate::plugin_host::native) fn session(app: &App, a: &NodeArgs, sid: &str
     use crate::line_comments::{Surface, host};
     let surface = if a.flag("list") { Surface::Narrow } else { Surface::Review };
     let drafts = host::Notes::new(app.comment_server_for_session(sid), sid, surface);
-    Ok(from_props(a, Origin::Session(sid.into(), drafts.clone()))?.unwrap_or((drafts, 0)))
+    Ok(from_props(app, a, Origin::Session(sid.into(), drafts.clone()))?.unwrap_or((drafts, 0)))
 }
 
 fn press_range(press: &Press, id: u64, s: &mut App, path: &str, selected: LineRange, tx: &mut Tx) {
@@ -184,23 +242,47 @@ impl chrome::forge::Controls for Notes {
     }
 }
 
+impl projection::ReviewControls for Notes {
+    fn local_card(&self, app: &App, p: &Pal, path: &str, id: &str, card: El, editable: bool) -> El {
+        if !self.is_bundled_review {
+            return card;
+        }
+        let pick = |node| navigation::card(node, self.document.owner(), path, id).click_slop(4.);
+        let card = if editable { chrome::bind_header(card, pick) } else { pick(card) };
+        if self.selected_comment(app, path) == Some(id) {
+            self.highlight(app, p, chrome::you_ink(p), card)
+        } else {
+            card
+        }
+    }
+}
+
 impl Notes {
+    fn highlight(&self, app: &App, p: &Pal, ink: rune::Color, card: El) -> El {
+        let card = selection::card(p, navigation::focused(app), ink, card);
+        navigation::mark_card(card)
+    }
+
+    fn selected_comment<'a>(&'a self, app: &'a App, path: &str) -> Option<&'a str> {
+        if !self.is_bundled_review { return self.focused_draft.as_deref(); }
+        let sr = self.document.review(app)?;
+        sr.selected_comment().filter(|_| sr.selected_path() == Some(path))
+    }
+
     fn draft_rows(&self, app: &App, p: &Pal, path: &str, side: Side, line: u32) -> Vec<El> {
         let Origin::Session(sid, drafts) = &self.document else { return Vec::new() };
         // The Review plugin owns the session diff's action menu, including
         // older drafts that predate verified review locations.
-        let mut rows = if self.is_bundled_review && drafts.surface == crate::line_comments::Surface::Review {
-            crate::line_comments::projection::review_drafts(app, p, drafts, path, side, line, self)
-        } else {
-            drafts.annotations(app, p, path, side, line)
-        };
-        // The native renderer emits saved drafts in session order before the editor.
+        if self.is_bundled_review && drafts.surface == crate::line_comments::Surface::Review {
+            return projection::review_drafts(app, p, drafts, path, side, line, self);
+        }
+        let mut rows = drafts.annotations(app, p, path, side, line);
         if !rows.is_empty()
-            && let Some(id) = &self.focused_draft
+            && let Some(id) = self.selected_comment(app, path)
             && let Some(session) = app.kernel.slots.get(&crate::line_comments::LINE_COMMENTS).session(&app.comment_server_for_session(sid), sid)
             && let Some(i) = session.on_file(path)
                 .filter(|c| c.selection.anchor_side() == side && c.selection.anchor_line() == line)
-                .position(|c| c.id == *id)
+                .position(|c| c.id == id)
             && i < rows.len()
         {
             let card = rows.remove(i);
@@ -326,6 +408,15 @@ impl LineNotes<App> for Notes {
     }
 
     fn version(&self, app: &App, path: &str) -> u64 {
+        let base = self.saved_comments_version(app, path);
+        if self.is_bundled_review && let Some(sr) = self.document.review(app)
+            && sr.selected_path() == Some(path)
+        {
+            return base ^ sr.target_version().rotate_left(11) ^ (u64::from(navigation::focused(app)) << 63);
+        }
+        base
+    }
+    fn saved_comments_version(&self, app: &App, path: &str) -> u64 {
         match &self.document {
             Origin::Custom(_) => self.stamp,
             Origin::Session(_, drafts) => self.stamp ^ drafts.version(app, path).rotate_left(1),
@@ -338,7 +429,18 @@ impl LineNotes<App> for Notes {
                 .iter()
                 .any(|a| a.matches(path, side) && (a.start_line..=a.end_line).contains(&line))
     }
+    fn has_annotations(&self, app: &App, p: &Pal, path: &str, side: Side, line: u32) -> bool {
+        // packages/desktop/crates/opencode-code-view/src/diff/view.rs probes before
+        // rendering. Only the end of a range owns a card. Headers also host orphans.
+        if line == 0 {
+            return !self.file_annotations(app, p, path).is_empty();
+        }
+        self.annotations.iter().any(|a| a.end_line == line && a.matches(path, side))
+            || matches!(&self.document, Origin::Session(_, drafts) if drafts.has_annotations(app, p, path, side, line))
+    }
+
     fn annotations(&self, app: &App, p: &Pal, path: &str, side: Side, line: u32) -> Vec<El> {
+        let selected = self.selected_comment(app, path);
         let mut rows = self.draft_rows(app, p, path, side, line);
         let fallback = match &self.document {
             Origin::Custom(id) if line == 0 => app.kernel.slots.get(&super::CUSTOM_DIFFS).entries.get(id)
@@ -398,11 +500,22 @@ impl LineNotes<App> for Notes {
                         .then_some((a, true))
                 })
                 .map(|(a, missing)| {
+                    let decorate = |(card, ink)| {
+                        if !self.is_bundled_review {
+                            return a.mark_focus(card, p);
+                        }
+                        let card = navigation::card(card, self.document.owner(), path, &a.id).click_slop(4.);
+                        if selected == Some(&a.id) {
+                            self.highlight(app, p, ink, card)
+                        } else {
+                            card
+                        }
+                    };
                     if let Some(card) = &a.discussion {
-                        return a.mark_focus(card.view(p, a, &self.press, missing), p);
+                        return decorate(card.view(p, a, &self.press, missing));
                     }
                     if let Origin::Session(sid, _) = &self.document
-                        && let Some(row) = crate::line_comments::projection::review_card(
+                        && let Some(row) = projection::review_card(
                             app, p, sid, path, &a.id,
                             (!missing && a.start_line > 0).then_some(LineRange {
                                 start: a.start_line, end: a.end_line, side: Some(side), end_side: None,
@@ -410,7 +523,7 @@ impl LineNotes<App> for Notes {
                             self,
                         )
                     {
-                        return a.mark_focus(row, p);
+                        return if self.is_bundled_review { row } else { a.mark_focus(row, p) };
                     }
                     let context = missing.then(|| {
                         let saved = match &self.document {
@@ -460,9 +573,11 @@ impl LineNotes<App> for Notes {
                     let actions = chrome::tools().children(action).child(self.press.attach(
                         menu, vec![("value", Data::String(a.id.clone()))],
                     ));
-                    let card = chrome::finding(p, &a.id, &a.heading, a.severity.as_deref(), context, a.body.clone(), actions);
-                    self.press
-                        .attach(a.mark_focus(card, p), vec![("value", Data::String(a.id.clone()))])
+                    let (card, ink) = chrome::finding_with_ink(p, &a.id, &a.heading, a.severity.as_deref(), context, a.body.clone(), actions);
+                    let card = if self.is_bundled_review { card } else {
+                        self.press.attach(card, vec![("value", Data::String(a.id.clone()))])
+                    };
+                    decorate((card, ink))
                 }),
         );
         rows
@@ -491,6 +606,9 @@ impl LineNotes<App> for Notes {
         press_range(&self.press, *document, s, path, selected, tx);
     }
     fn handoff(&self, s: &mut App, path: &str, h: Handoff, tx: &mut Tx) {
+        if self.is_bundled_review {
+            navigation::choose_side(s, self.document.owner());
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if let (Origin::Custom(id), Handoff::Ended(Some(range))) = (&self.document, h) {
             super::super::diff::turns::attach(s, *id, path, range, tx);

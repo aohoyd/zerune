@@ -24,7 +24,7 @@ pub fn view(app: &App, a: &mut NodeArgs, id: u64, plugin: Option<&str>) -> Resul
         (LineRef::new(side, line as u32), a.number("revealToken").unwrap_or_default() as u64)
     });
     if let Some(m) = crate::files::split::ready_module(app) {
-        let notes = super::annotations::from_props(a, super::annotations::Origin::Custom(id))?;
+        let notes = super::annotations::from_props(app, a, super::annotations::Origin::Custom(id))?;
         let reading = request::reading(app, a, plugin, id, notes.as_ref().map_or(0, |n| n.1))?;
         return (m.custom_diff_view)(app, &pal, crate::files::split::CustomDiffViewArgs {
             id, plugin: plugin.to_owned(), mode: mode_prop, expand: expand_prop, file: file_prop, reveal, notes, reading,
@@ -65,7 +65,8 @@ pub(crate) fn render_impl(app: &App, pal: &crate::palette::Pal, args: crate::fil
                 .untracked(&CUSTOM_DIFFS)
                 .entries
                 .get(&id)
-                .is_some_and(|e| e.plugin == owner && e.navigation.borrow().suspended().is_none() && e.applied_props.as_ref() != Some(&wanted));
+                .is_some_and(|e| e.plugin == owner && e.navigation.borrow().suspended().is_none()
+                    && (reading.is_some() || e.applied_props.as_ref() != Some(&wanted)));
             if should_sync && let Some(e) = s.kernel.slots.get_mut(&CUSTOM_DIFFS).entries.get_mut(&id) {
                 let sr = &mut e.review;
                 let mut mutated = false;
@@ -81,7 +82,8 @@ pub(crate) fn render_impl(app: &App, pal: &crate::palette::Pal, args: crate::fil
                     sr.diffs.set_expand_mode(expand);
                     mutated = true;
                 }
-                if !request::sync_continuous(sr, reading, e.applied_props.as_ref(), &wanted, tx) {
+                let accepted = request::take_reveal(sr, e.applied_props.as_ref(), &wanted, owner == "review");
+                if !request::sync_continuous(sr, reading, &wanted, accepted, tx) {
                     if let Some(path) = file_prop.as_deref()
                         && let Some(idx) = sr.diffs.file_index(path)
                     {
@@ -100,8 +102,9 @@ pub(crate) fn render_impl(app: &App, pal: &crate::palette::Pal, args: crate::fil
                         mutated = true;
                     }
                     if let Some((at, _)) = reveal
-                        && e.applied_props.as_ref().is_none_or(|prev| prev.2 != wanted.2 || prev.3 != reveal)
+                        && accepted
                         && let Some(file) = sr.diffs.only()
+                        && (sr.target_reveal().is_none() || sr.diffs.row_of_line(file, at.side, at.line).is_none())
                     {
                         sr.diffs.state.scroll_to_line(file, at, tx);
                     }
@@ -135,9 +138,14 @@ pub(crate) fn render_impl(app: &App, pal: &crate::palette::Pal, args: crate::fil
     let viewer = match notes {
         Some((notes, _)) => viewer.notes(notes),
         None => viewer,
-    }.build(app, pal);
+    };
     let viewer = if plugin == "review" {
-        super::super::diff::continuous::mount(viewer, owned_in_entries.map(|e| e.review.as_ref()), super::super::diff::gaps::Owner::Custom(id))
+        super::super::diff::selection::viewer(viewer, super::super::diff::gaps::Owner::Custom(id))
+    } else { viewer }.build(app, pal);
+    let viewer = if plugin == "review" {
+        // The current viewer can still show the previous file until the
+        // deferred props above have accepted the matching reveal token.
+        super::super::diff::continuous::mount(viewer, owned_in_entries.map(|e| e.review.as_ref()), super::super::diff::gaps::Owner::Custom(id), !needs_sync)
     } else { viewer };
     Ok(col().w_full().grow(1.0).min_h(0.0).child(viewer))
 }

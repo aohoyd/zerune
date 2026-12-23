@@ -65,6 +65,12 @@ impl Position {
         None
     }
 
+    /// Resolve the first painted line below the sticky header for keyboard navigation.
+    pub fn line_row(&self, doc: &DiffDocState) -> Option<usize> {
+        let line = self.line?;
+        doc.row_of_line(self.index, line.side, line.line)
+    }
+
     pub fn path(&self) -> &str {
         &self.path
     }
@@ -187,6 +193,44 @@ struct Sample {
 }
 
 impl super::SessionReview {
+    /// Place the virtual row immediately below the sticky file header.
+    pub fn reveal_review_row(&self, scope: &str, row: DiffRowMeta, tx: &mut rune::Tx) {
+        let name = key(self.display(), row);
+        tx.scroll_key_to(format!("{scope}/scroll-scroll-area/scroll/rows/{name}"), HEADER_H);
+    }
+
+    pub fn review_comment_row(&self, path: &str, at: Option<LineRef>) -> Option<String> {
+        let doc = self.display();
+        let file = doc.file_index(path)?;
+        if doc.collapsed(file) || doc.only().is_some_and(|only| only != file) {
+            return None;
+        }
+        Some(at.and_then(|line| doc.row_of_line(file, line.side, line.line))
+            .and_then(|i| doc.row_meta(i))
+            .map_or_else(|| format!("df{file}"), |row| key(doc, row)))
+    }
+
+    pub fn review_card_anchor(&self, scope: &str) -> Option<(String, f32)> {
+        let line = self.selected_range().map(|(side, _, end)| LineRef::new(side, end));
+        let row = self.review_comment_row(self.selected_path()?, line)?;
+        let mut at = HEADER_H;
+        let id = self.selected_comment()?;
+        if let Some([_, y, _, h]) = ["review-note-", "line-comment-"].into_iter()
+            .find_map(|prefix| memo::layout_in(scope, &format!("{prefix}{id}")))
+            && let Some(viewport) = self.git.marker.get().map(|m| m.bounds.get())
+            && viewport[3] > 0.
+        {
+            let top = y - viewport[1] - self.display().scroll_offset().unwrap_or_default();
+            if top >= HEADER_H && top + h <= viewport[3] {
+                return None;
+            }
+            if top >= HEADER_H {
+                at = HEADER_H.max(viewport[3] - h);
+            }
+        }
+        Some((row, at))
+    }
+
     pub fn mark_review_view(&self, view: rune::El) -> rune::El {
         let marker = self.git.marker.get_or_init(|| {
             Rc::new(Marker {

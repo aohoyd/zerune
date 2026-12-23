@@ -29,6 +29,7 @@ impl crate::SessionReview {
             return false;
         }
         self.git.comparison_revision = revision;
+        self.clear_target();
         self.git.viewed = Default::default();
         self.generation = self.generation.wrapping_add(1);
         self.stamp += 1;

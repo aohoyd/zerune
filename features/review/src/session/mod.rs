@@ -765,6 +765,7 @@ impl SessionReview {
         let narrow_texts = self.narrow.attached_texts_for(files.as_slice());
         self.diffs.set_mode(diff_mode);
         self.diffs.set_shared_files(files);
+        self.refresh_target();
         self.file_text_failures.clear();
         for (path, text) in &diff_texts {
             self.diffs.attach_file_text(path, text);

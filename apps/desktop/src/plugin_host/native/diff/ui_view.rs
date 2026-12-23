@@ -135,9 +135,11 @@ pub(crate) fn view_impl(app: &App, pal: &crate::palette::Pal, args: crate::files
         })
         .overview(true)
         .on_fetch_text(|s: &mut App, f: usize| s.request_review_file_text(f))
-        .notes(notes)
-        .build(app, &pal);
-        let viewer = super::continuous::mount(viewer, sr, super::gaps::Owner::Session(&sid));
+        .notes(notes);
+        let viewer = if is_bundled_review {
+            super::selection::viewer(viewer, super::gaps::Owner::Session(&sid))
+        } else { viewer }.build(app, &pal);
+        let viewer = super::continuous::mount(viewer, sr, super::gaps::Owner::Session(&sid), true);
         let bar = sr.filter(|sr| sr.display().find_open()).map(|sr| {
             let d = sr.display();
             let bar = FindBar {

@@ -64,6 +64,7 @@ pub fn view_version(app: &App, session: &str) -> u64 {
 pub(crate) fn view_version_impl(app: &App, session: &str) -> u64 {
     let mut h = std::hash::DefaultHasher::new();
     version_impl(app, session).hash(&mut h);
+    session_review(app, session).map(|sr| (sr.target_version(), sr.selected_path().is_some() && super::selection::focused(app))).hash(&mut h);
     let server = app.comment_server_for_session(session);
     server.hash(&mut h);
     app.kernel.slots.get(&crate::line_comments::LINE_COMMENTS)

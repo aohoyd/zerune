@@ -11,6 +11,7 @@ pub(crate) mod companion;
 pub(super) mod continuous;
 pub(super) mod viewed;
 mod keys;
+pub(super) mod selection;
 mod state;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod turns;
@@ -283,6 +284,9 @@ fn document(ctx: &mut HostCtx<'_>, vmx: &Rc<Vmx>, sid: &str) -> JsResult<Val> {
     let obj = ctx.new_object(16);
     set_str_field(ctx, obj, "sessionId", sid);
     branch_base::install(ctx, obj, sid)?;
+    if vmx.half.is_builtin_or_override("review") {
+        continuous::bind(ctx, obj, gaps::Owner::Session(sid));
+    }
     #[cfg(not(target_arch = "wasm32"))]
     if vmx.half.is_builtin("review") {
         turns::install(ctx, obj, sid, vmx);

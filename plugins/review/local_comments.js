@@ -7,12 +7,8 @@ function step(state, event) {
     switch (event.kind) {
         case "reset":
             return idle;
-        case "resume":
-            return event.selection || idle;
         case "file":
             return {kind : "file", sid : event.sid, path : event.path};
-        case "thread":
-            return {kind : "thread", sid : event.sid, id : event.id};
         default:
             return state;
     }
@@ -35,7 +31,7 @@ function attach(ctx, env, refresh) {
         env.forge.batch.sync(null);
         if (save && displayed) {
             const {sid, key} = displayed;
-            const value = JSON.stringify({key, selection: state, query: env.filter.Text()});
+            const value = JSON.stringify({key, query: env.filter.Text()});
             // Eight 4 KiB bookmarks, including the key and map entry. Re-read local
             // records synchronously so drafts edited while hidden are immediately current.
             if (3 * (value.length + sid.length) + 256 <= 4096) {
@@ -59,7 +55,6 @@ function attach(ctx, env, refresh) {
         const mark = saved && JSON.parse(saved);
         const match = mark?.key === key;
         displayed = {sid, key};
-        state = step(state, {kind: "resume", selection: match && mark.selection});
         const query = match ? mark.query : "";
         if (env.filter.Text() !== query) env.filter.SetText(query);
     }
@@ -145,9 +140,12 @@ function attach(ctx, env, refresh) {
             {startLine : anchor.startLine, endLine : anchor.endLine} : {};
         workspace.OpenFile(sid, path, opts);
     }
-    function focusPath(sid, path) {
-        resume(sid, env.docs[sid] || require("./panel").doc(env, sid));
+    function focusPath(sid, path, id) {
+        const doc = env.docs[sid] || require("./panel").doc(env, sid);
+        resume(sid, doc);
         if (displayed?.sid !== sid) return;
+        // Local Focus handles the row. The viewer finishes on the measured card.
+        doc.PickReview(path, id, id ? 0 : undefined);
         update({kind : "file", sid, path});
     }
     function focusThread(sid, id, doc) {
@@ -160,7 +158,7 @@ function attach(ctx, env, refresh) {
         if (!record) {
             const draft = comments.ReviewLocalDrafts(sid, id)[0];
             if (!draft) return false;
-            update({kind : "thread", sid, id});
+            focusPath(sid, draft.file, id);
             // Keep the preview in Review (packages/gui-plugins/src/review/panel.tsx).
             // SetFocused opens the draft's original surface, which can be Files.
             if (require("./continuous").filtered(env, sid) && draft.displayRow == null) {
@@ -170,8 +168,8 @@ function attach(ctx, env, refresh) {
         }
         if (!remote && record.resolution !== "open") return false;
 
-        update({kind : "thread", sid, id});
         const anchor = record.context?.status === "ready" ? record.context : record.projected;
+        focusPath(sid, anchor?.path || record.displayPath || record.placement.path || cards.generalPath(env), id);
         if (anchor) doc.Focus(anchor.path, anchor.endLine, anchor.side);
         else doc.Focus(record.displayPath || record.placement.path || cards.generalPath(env));
         return true;
@@ -200,7 +198,7 @@ function attach(ctx, env, refresh) {
         const fresh = () => target && target === displayed && target.key === identity(sid, doc);
         const reference = owner(sid)?.reference;
         if (!reference && sessions.Routed()?.id !== sid) return null;
-        const selected = state.sid === sid ? state : idle;
+        const selected = doc.ReviewTarget();
         // The native viewer draws legacy drafts itself. Count them only if they
         // have no durable entry, and provide their ranges to the same document.
         const byId = new Map();
@@ -211,7 +209,7 @@ function attach(ctx, env, refresh) {
             if (!byId.has(draft.id)) byId.set(draft.id, draft);
         }
         const changed = new Set(paths);
-        let selectedId = selected.id;
+        let selectedId = selected?.id;
         for (const c of env.forge.rows(sid, doc, changed, byId)) {
             for (const id of c.sourceIds) {
                 // Older drafts are drawn independently by the native editor.
@@ -231,15 +229,18 @@ function attach(ctx, env, refresh) {
         }
         const virtual = cards.generalPath(env);
         const picked = byId.get(selectedId);
-        if (picked && selectedId !== selected.id) state = step(state, {kind: "thread", sid, id: selectedId});
         const statusLabel = env.forge.pendingLabel(sid, doc);
-        if (selected.kind === "thread" && !picked && !statusLabel) reset();
-        const pick =
-            selected.kind === "file" ? selected.path : picked?.file || picked?.projected?.path || picked?.displayPath || picked?.placement.path || (picked && virtual);
+        if (picked) {
+            const path = picked.file || picked.projected?.path || picked.displayPath || picked.placement.path || virtual;
+            if (selectedId !== selected.id || path !== selected.path) doc.PickReview(path, selectedId);
+        } else if (selectedId && !statusLabel && (reference || selectedId.startsWith("forge:"))) {
+            doc.PickReview(null, selectedId);
+        }
         const current = doc.Active();
-        // The document owns navigation once the requested file has mounted.
-        // The comments toolbar needs the ID even after the document reaches its file.
-        if (pick && pick === current && !(picked && require("./continuous").filtered(env, sid))) reset();
+        // As in packages/desktop/plugins/review/panel.js, Focus hands the file
+        // back to the document. A later scroll never replays the pick.
+        const pick = state.sid === sid ? state.path : null;
+        if (pick) reset();
         const auto = changed.has(current) || groups.has(current) ? current : paths[0] || extras[0] || (general.length ? virtual : null);
         const active = pick && groups.has(pick) ? pick : auto;
         function attachToChat(id) {
@@ -253,7 +254,8 @@ function attach(ctx, env, refresh) {
         function resolve(id) {
             if (!owns(sid, reference)) return;
             comments.ReviewAction(id, "resolve");
-            update(active ? {kind : "file", sid, path : active} : {kind : "reset"});
+            doc.PickReview(null, id);
+            refresh();
         }
         const destinationKey = env.forge.destination(sid, doc);
         function publication(c) {
@@ -346,6 +348,7 @@ function attach(ctx, env, refresh) {
             if (editable && answer === "remove") {
                 if (c.file) comments.Remove(c.id);
                 else comments.ReviewAction(c.id, "remove");
+                doc.PickReview(null, c.id);
                 return refresh();
             }
             if (answer === "choose") return env.bases.chooseRequest(sid, doc);
@@ -362,7 +365,6 @@ function attach(ctx, env, refresh) {
         forget,
         focusPath,
         focusThread,
-        reset,
         addFile : (sid, file) => safely(() => addFile(sid, file))(),
         available : (sid) => !!owner(sid)
     };

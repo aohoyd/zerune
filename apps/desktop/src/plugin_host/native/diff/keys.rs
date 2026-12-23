@@ -23,7 +23,7 @@ fn step_review_file(app: &mut App, sid: &str, forward: bool, tx: &mut Tx) -> boo
     };
     tx.instant();
     with_review_mut(app, sid, |sr| {
-        sr.navigate(&target, None, tx);
+        if sr.navigate(&target, None, tx) { sr.pick_file(&target); }
     });
     crate::review::request_missing_file_texts(app, sid);
     crate::plugin_host::bump_scope(crate::plugin_host::SurfaceScope::Panels);
@@ -113,7 +113,8 @@ pub(crate) fn key_impl(app: &mut App, ev: &KeyEvent, tx: &mut Tx) -> bool {
     }
     let mut handled = false;
     with_review_mut(app, &sid, |sr| {
-        handled = sr.display_mut().handle_key(ev, tx, &crate::code_view::DesktopKeys);
+        handled = super::selection::key(sr, super::gaps::Owner::Session(&sid), ev, tx)
+            .unwrap_or_else(|| sr.display_mut().handle_key(ev, tx, &crate::code_view::DesktopKeys));
     });
     handled
 }

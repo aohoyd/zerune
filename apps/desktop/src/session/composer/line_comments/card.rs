@@ -174,6 +174,16 @@ pub(crate) fn you() -> &'static str {
     label("comments.you", "You")
 }
 
+// packages/desktop/features/annotations/src/line_comments/view.rs::card_v2
+// binds edit to the entire shell. Give the Review header its own press so
+// selecting it won't also open the editor. The text still inherits edit.
+pub(crate) fn bind_header(mut card: El, bind: impl FnOnce(El) -> El) -> El {
+    if let Some(header) = card.children.first_mut() {
+        *header = bind(std::mem::replace(header, el()));
+    }
+    card
+}
+
 pub(crate) fn local(p: &Pal, key: String, actions: El) -> El {
     let ink = you_ink(p);
     frame(
@@ -196,10 +206,22 @@ pub(crate) fn finding(
     message: String,
     actions: El,
 ) -> El {
+    finding_with_ink(p, id, heading, severity, context, message, actions).0
+}
+
+pub(crate) fn finding_with_ink(
+    p: &Pal,
+    id: &str,
+    heading: &str,
+    severity: Option<&str>,
+    context: Option<El>,
+    message: String,
+    actions: El,
+) -> (El, Color) {
     let key = format!("review-note-{id}");
     let Some(level) = severity else {
         // Custom diff providers supply their own author and visibility labels.
-        return frame(
+        let card = frame(
             p,
             key,
             p.info,
@@ -210,6 +232,7 @@ pub(crate) fn finding(
         )
         .children(context)
         .child(body(p, message));
+        return (card, p.info);
     };
     let (ink, title, prefix) = match level {
         "critical" => (
@@ -243,7 +266,7 @@ pub(crate) fn finding(
         Some(rest) if !rest.is_empty() => rest.to_owned(),
         _ => message,
     };
-    frame(
+    let card = frame(
         p,
         key,
         ink,
@@ -253,5 +276,6 @@ pub(crate) fn finding(
         actions,
     )
     .children(context)
-    .child(body(p, message))
+    .child(body(p, message));
+    (card, ink)
 }

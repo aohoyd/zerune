@@ -87,7 +87,7 @@ fn reply_header(p: &Pal, reply: &Reply) -> El {
 }
 
 impl Card {
-    pub(super) fn view(&self, p: &Pal, a: &Annotation, press: &Press, missing: bool) -> El {
+    pub(super) fn view(&self, p: &Pal, a: &Annotation, press: &Press, missing: bool) -> (El, rune::Color) {
         let bind = |kind: &str, button: El| {
             press.attach(
                 button,
@@ -181,6 +181,6 @@ impl Card {
                     .child(card::body(p, reply.body.clone())),
             );
         }
-        card
+        (card, ink)
     }
 }

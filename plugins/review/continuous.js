@@ -27,10 +27,6 @@ function step(current, event) {
 function update(env, sid, event) {
     if (!env.request) env.forge?.post.cancel();
     const patch = step(state(env, sid), event);
-    if (patch && patch.comments === false) {
-        if (env.request) env.request.resetThread?.();
-        else env.threads.reset();
-    }
     if (patch) env.reading.Set(sid, {...env.reading.Get(sid), ...patch});
 }
 
@@ -135,11 +131,7 @@ function document(env, sid, doc, threads, order, file) {
         const content = cards.annotation(env, c, inline, threads.heading, body);
         const annotation = {id:c.id,path,side:"new",startLine:0,endLine:0,...bounds,...content};
         if (!request) annotation.post = threads.publication(c);
-        // Show the selected card first on a shared row without changing arrow order.
-        if ((commentsOnly || request) && c === threads.picked) {
-            annotation.focused = true;
-            annotations.unshift(annotation);
-        } else annotations.push(annotation);
+        annotations.push(annotation);
     }
     const surface = request ? request.renderProps(file, threads?.onAnnotation) : {
         diff: doc, file, attachHunkLabel: env.I18n.T("finding.attach"),
@@ -149,7 +141,6 @@ function document(env, sid, doc, threads, order, file) {
         ...surface, continuous: true, commentsOnly, reviewOrder: order, reviewRanges: ranges,
         reviewNotices: request?.notices(order),
         annotations: request && !threads ? request.annotations : annotations,
-        focusedDraft: commentsOnly && threads?.picked?.file ? threads.picked.id : undefined,
         mode: env.style.Get().diffStyle, expand: expandMode(env,sid) === "expand", grow: 1,
     });
     if (commentsOnly && !order.length) {
